@@ -1,6 +1,8 @@
 # Simurgh · The Last Slot
 
-[Watch the flight](Flight.mp4) · [Timed captions](Flight.vtt) · [Play the prototype](../prototype/index.html) · [Game design](../GAME.md)
+[Watch the flight](Flight.mp4) · [Timed captions](Flight.vtt) · [First-person game](../../index.html) · [Fixed-view player](../prototype/index.html) · [Sound credits](../audio/README.md)
+
+The 110-second arrival plays as a film. To fly the approach yourself, choose **Enter station**, visit the aircraft in the hangar and select **Fly final approach**. The [flight controls](../../README.md) cover steering and braking.
 
 ## Before takeoff
 

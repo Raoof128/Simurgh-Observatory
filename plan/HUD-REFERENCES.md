@@ -1,5 +1,7 @@
 # Simurgh / First-person HUD and wayfinding
 
+**In the released game** you can press **V** for Vega’s guidance, **M** for the deck chart and **L** for the engineer’s journal. Compare the [HUD with its concept art](../Art-review.html#hud), inspect the [chart](../game/views/chart.jpg) or read the [verification results](../CHANGELOG.md). The exercises below still need participant testing.
+
 **Proposed playtests** for [The last slot](PLAY-DESIGN.md). Keep the centre of the view clear for the story, then use the room itself to explain where to go. Offer the same route through a keyboard-accessible station list.
 
 ## Read the flight

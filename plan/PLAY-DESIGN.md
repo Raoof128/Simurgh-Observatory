@@ -1,9 +1,10 @@
 # The last slot
 
-**Walkable 3D deck · Design proposal**  
-[Full command sheet](GAME.md) · [Storyboard source](prototype/) · [Audit](audit/README.md) · [Pilot performance](PILOT.md) · [Walkthrough](BUILD-PLAN.md#an-80-second-sample-walkthrough) · [Three recorded cases](evidence/last-slot.json)
+**Walkable 3D deck · Original design proposal**
 
-**“Cancel A. I still need B.”** The courier took unassigned report C. Its credential still works. Rehearse withdrawal, investigate the missing B in two saved runs, then contain the fictional job. The storyboard selects authored outcomes. An independent receiver has yet to be built. The prototype uses fixed station views and a moment at the rail through **Log**. The room, movement and gestures below describe the planned 3D build.
+[Current game and walkthrough](../README.md) · [Fixed-view command sheet](GAME.md) · [Storyboard source](prototype/) · [Audit](audit/README.md) · [Pilot performance](PILOT.md) · [Proposed walkthrough](BUILD-PLAN.md#an-80-second-sample-walkthrough) · [Three recorded cases](evidence/last-slot.json)
+
+**“Cancel A. I still need B.”** The courier took unassigned report C. Its credential still works. Rehearse withdrawal, investigate the missing B in two saved runs, then contain the fictional job. The storyboard uses fixed station views and a moment at the rail through **Log**. The [released game](../CHANGELOG.md) lets you walk to the rail and use its local latch. Both editions use authored outcomes. The gestures below are design targets and the independent receiver remains proposed.
 
 ## Taking control at the console
 

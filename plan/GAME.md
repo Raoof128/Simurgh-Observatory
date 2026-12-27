@@ -1,7 +1,8 @@
 # Simurgh · The Last Slot
 
-**First-person investigation and control guide**  
-[Open the local player](prototype/index.html) · [Flight and radio](intro/STORY.md) · [Deck layout](PLAY-DESIGN.md) · [HUD references](HUD-REFERENCES.md) · [Research and reproduction](BUILD-PLAN.md#what-the-data-actually-says)
+**Fixed-view edition · Investigation and controls**
+
+[Open the fixed-view player](prototype/index.html) · [First-person game and controls](../README.md) · [Flight and radio](intro/STORY.md) · [Deck layout](PLAY-DESIGN.md) · [HUD references](HUD-REFERENCES.md) · [Research and reproduction](BUILD-PLAN.md#what-the-data-actually-says)
 
 > A courier took a job we never assigned. Its credential still works. Cancel report A. We still need B.
 
@@ -13,7 +14,7 @@ The courier is fictional. **Gone rogue** means it accepted work outside its assi
 
 The [local prototype](prototype/index.html) combines a skippable film, fixed first-person station views and a playable investigation. Click, tap or use the keyboard. No pointer capture, account, live model or external delivery. The 110-second arrival is optional. There is no countdown.
 
-The player uses stills, text, buttons and optional sound. Physical walking and glove interactions belong to the [planned 3D game](PLAY-DESIGN.md).
+This command sheet covers the stills, text, buttons and optional sound in the fixed-view player. To walk the station with Vega, open the [3D game](../index.html) and choose **Enter station**.
 
 ## From the cockpit to the console
 

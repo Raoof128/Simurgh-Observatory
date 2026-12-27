@@ -1,10 +1,10 @@
 # Simurgh / The Observatory
 
-**Walkable 3D design proposal** · [Game guide](GAME.md) · [Storyboard source](prototype/) · [Review](audit/README.md) · [Decisions](audit/DECISIONS.md)  
+**Original design proposal** · [First-person game guide](../README.md) · [Fixed-view controls](GAME.md) · [Storyboard source](prototype/) · [Review](audit/README.md) · [Decisions](audit/DECISIONS.md)
 [Story and dialogue](intro/STORY.md) · [Arrival film](intro/Flight.mp4) · [Captions](intro/Flight.vtt) · [Illustrated plan](output/pdf/Observatory.pdf) · [Illustrated audit](output/pdf/Observatory-Audit.pdf)  
-[Pilot animation](PILOT.md) · [The window](SKY.md) · [First-person game](PLAY-DESIGN.md) · [HUD and wayfinding](HUD-REFERENCES.md) · [Research](RESEARCH.md) · [Art and influences](art/REFERENCES.md) · [Three saved cases](evidence/last-slot.json)
+[Pilot animation](PILOT.md) · [The window](SKY.md) · [Deck design](PLAY-DESIGN.md) · [HUD and wayfinding](HUD-REFERENCES.md) · [Research](RESEARCH.md) · [Art and influences](art/REFERENCES.md) · [Three saved cases](evidence/last-slot.json)
 
-The playable storyboard uses fixed station views and authored choices. The sound edition keeps the original picture and narration, adds an instrumental score and brings music, room tone and effects to the deck. The continuous camera, rigged pilot, walking controls and independent receiver below are design goals. The review covers the earlier baseline. Its measurements do not verify the sound edition.
+**Release update · 27 December 2026.** The [first-person game](../index.html) now has a walkable hub, Vega, two lockdowns and a separate landing simulator. The [fixed-view edition](prototype/index.html) keeps the original picture and narration, adds a score and brings room tone and effects to the deck. Both use saved records. The continuous rigged arrival and independent receiver described below remain proposals. See the [release history and checks](../CHANGELOG.md) for implemented features.
 
 **Fictional mission briefing.** Show this on a plain screen before the optional story.
 

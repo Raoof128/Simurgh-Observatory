@@ -1,6 +1,8 @@
 # Simurgh Observatory · Design audit
 
-**27 December 2026 · Review complete**
+**27 December 2026 · Historical review of the fixed-view storyboard**
+
+For the first-person game, see the [play and test guide](../../README.md) and [release history](../../CHANGELOG.md). The [art review](../../Art-review.html) added in `76e178c` compares eight desktop views with the original artwork.
 
 [Updated fixed-view player](../prototype/index.html) · [Illustrated audit](../output/pdf/Observatory-Audit.pdf) · [Original plan](../output/pdf/Observatory.pdf) · [Edition decisions](DECISIONS.md)
 
@@ -8,7 +10,7 @@
 
 ## Which build did the reviewers test?
 
-The individual reports describe the **original fixed-view storyboard**. The linked source and media now open the Sound edition. Older line numbers, screenshots, file sizes and failed tests belong to the original review. The [3D mission](../../game/src/mission.js) adds Vesper, a station lockdown and paired filing choices. Both players use authored outcomes and a saved trace. The [human comparison](PILOT-PROTOCOL.md) and independent receiver experiment remain open.
+The individual reports describe the **original fixed-view storyboard**. The linked source and media now open the Sound edition. Older line numbers, screenshots, file sizes and failed tests belong to the original review. Both playable editions use authored outcomes and saved traces. The [human comparison](PILOT-PROTOCOL.md) and independent receiver experiment remain open.
 
 ## What changed in the updated storyboard
 
@@ -19,7 +21,7 @@ The individual reports describe the **original fixed-view storyboard**. The link
 | Receipt and error hints | The tablet receipt was 168 px low. Hints could fall below the screen. | In eight Chromium viewport runs the receipt differed from its target by under 0.02 CSS px per axis. The incorrect-answer hint stayed visible. |
 | Endings and sound | The original tests covered the model. | All eight runs exercised filing, review, both failures, retry, success and mute. A separate 110-second run reached the deck with all 27 caption cues. |
 
-These checks used desktop Chromium with simulated viewport sizes. They establish behavior in that player. The 3D game, physical mobile devices and human comprehension require separate testing.
+These results cover the fixed-view player in desktop Chromium at simulated viewport sizes. The first-person game has separate checks for [both lockdowns, filing and all three endings](../../tests/route.py) and [the flight simulator](../../tests/landing.py). Physical device testing and human comprehension remain open.
 
 ## How the archive check works
 

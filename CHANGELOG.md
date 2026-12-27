@@ -1,0 +1,32 @@
+# The Last Slot · Release history
+
+[Play and build instructions](README.md) · [Research sources](RESEARCH.md) · [Artwork comparison](Art-review.html)
+
+## 27 December 2026
+
+### Offline artwork review · [76e178c](https://github.com/Raoof128/Simurgh-Observatory/commit/76e178ceba0319fb228997f448b16c94e82517ca)
+
+The [review](Art-review.html) pairs eight game captures with concept art and indexes all 32 original plates. The images travel with the game. Open the HTML file after extracting the whole folder to compare the designs with the geometry, materials and lighting seen from the player’s camera. The review shows where the team adapted the designs for movement and legibility.
+
+### Compass, deck chart and journal · [a0e1f19](https://github.com/Raoof128/Simurgh-Observatory/commit/a0e1f195a184e1ebd474bde4db187a7696effdfd)
+
+The compass tracks the current objective. Open the [deck chart](game/views/chart.jpg) with **M** to see your heading, the accessible stations and the crossings Vesper has closed. The engineer’s journal (**L**) brings the order and recovered recordings together. The mission consoles, power puzzle and flight instruments share the revised controls and locally bundled [Outfit typeface](game/type/README.md).
+
+### First public build · [f1ddd8e](https://github.com/Raoof128/Simurgh-Observatory/commit/f1ddd8e4678fdf0ad94e6b839721a14987f97148)
+
+- Explore the hub and hangar in Three.js r180. Follow Vega, recover Control’s order and get through two lockdowns. Three dispatch decisions lead to different outcomes. Finding all four flight logs reveals a personal epilogue after a successful handover.
+- Visit the aircraft to fly a crosswind approach. The simulator is a separate activity. You can also watch the optional 110-second arrival film.
+- The [soundtrack](plan/audio/README.md) includes an original score, room tone, interaction cues and 17 spoken Vega lines. Vesper communicates through captions and a mechanical signal.
+- The [fixed-view edition](plan/prototype/index.html) remains playable. Both editions check the packaged record before accepting evidence. The [audit](plan/audit/README.md) documents what changed after the original storyboard tests.
+
+## Verification for this build
+
+| Check | Observed result |
+|---|---|
+| `npm test` with the revised HUD | 53 passed, including comparisons with the packaged records, failure handling, sound cues and a fresh in-memory bundle build. |
+| [First-person route](tests/route.py) in desktop Chromium at 1280 × 720 and 390 × 844 | Completed both lockdowns, incorrect filing and recovery, all three endings and all four logs. |
+| [Flight](tests/landing.py) | Paused and skipped the arrival film, flew a missed approach, docked successfully and returned to the investigation. |
+| Touch emulation | Entered and exited the simulator at 320 × 640, 844 × 390 and 390 × 844. Physical phone testing remains open. |
+| [Fixed-view regression checks](plan/audit/README.md) | Completed eight viewport runs and twelve startup pauses. Missing and altered records both prevented filing. All 27 captions appeared during uninterrupted playback. |
+
+The game replays three saved comparisons from Project Simurgh. The fictional mission adds choices around those records. These checks cover local game behavior. They do not establish how a live agent would behave or whether the interface improves human judgment.

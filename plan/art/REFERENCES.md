@@ -1,8 +1,8 @@
 # Simurgh art book · reference register
 
-Concept art · [Back to the plan](../BUILD-PLAN.md)
+Concept art · [Compare eight views with the running game](../../Art-review.html) · [Back to the plan](../BUILD-PLAN.md)
 
-All 32 PNGs were generated with OpenAI ImageGen. They set targets for the future model, lighting, framing and motion. No film still, game mesh, third-party logo, or soundtrack was supplied to the generator. The source references below are links to the artists’ work. None of these PNGs documents a running application, user study or completed 3D asset.
+All 32 PNGs were generated with OpenAI ImageGen. They guided the modeling, lighting, framing and motion. No film still, game mesh, third-party logo, or soundtrack was supplied to the generator. The source references below link to the artists’ work. The [game captures](../../game/views/) show how the designs translated to the playable space.
 
 ## Look at these first
 

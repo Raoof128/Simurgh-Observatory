@@ -21,7 +21,7 @@ Start by walking forward to the **Main console**. Use the reticle and objective 
 | Esc | Release mouse capture, close a panel or pause |
 | Tab · Enter | Select and activate console controls |
 
-On touchscreens, hold a direction and swipe the view. Tap a station name when it appears. Settings include reduced motion, sound and a lower detail mode.
+On touchscreens, hold a direction and swipe the view. Tap a station name when it appears. Open **Pause** to reduce motion, toggle sound or lower the detail level.
 
 ![The navigation chart with location and heading](game/views/chart.jpg)
 
@@ -30,7 +30,7 @@ On touchscreens, hold a direction and swipe the view. Tap a station name when it
 - **Vega** walks beside you and speaks as you investigate. Her route planner follows the walkable floor and adapts when the lab closes.
 - **Vesper** controls the crossing. Recover the current order, repair a power circuit and decide how to get back without surrendering control of the station.
 - **The lab** lets you change the timing, rewind the two gate histories and inspect what each receiver actually got. Try all three dispatch outcomes. Your decisions change the story while preserving the archived records.
-- **The hangar** has a separate flight simulator. Inspect the aircraft, then choose **Fly final approach**. Correct the crosswind with WASD or the arrows. At 30 m, hold Space to brake.
+- **The hangar** has a separate flight simulator. Inspect the aircraft, then choose **Fly final approach**. Steer with WASD or the arrows to keep the wing marker inside the ring. At 30 m, hold Space or **Brake** to dock at 3.5 m/s or less. Press Esc to return to the deck without losing progress.
 - **Four flight logs** unlock a personal ending after a successful handover. Explore before or after the shift.
 
 ![Vesper sealing the laboratory](game/views/lockdown.jpg)
@@ -41,10 +41,10 @@ On touchscreens, hold a direction and swipe the view. Tap a station name when it
 1. At Main, run the training copies. Try withdrawing A before release, then connect to the lab.
 2. Find the orange recorder on the left wall. Match Control 07, revision 18, A + B.
 3. At the rover in the hangar, start with a fresh grid. Rotate the top-right tile once, the center once and the bottom-right twice. Engage power.
-4. At the Gate, make a prediction. Step through Middle to the end. You can compare the other timings and return to Middle.
-5. At Archive, file the empty left inbox and one B on the right. The left host held A’s reservation and denied B capacity. The right retired A’s reservation.
-6. Use the local latch by the window. Return to Main, isolate C and recheck B.
-7. Search the aircraft, fuel pumps, orrery and window rail to hear the rest of the story.
+4. At the Gate overlook, make a prediction. Try the other timings if you like, then step through **Middle** to the end and select **Check receivers**.
+5. At the Receiver archive, choose **Left empty / Right B ×1**. Select the explanation about event #5. The left host blocked A but held its slot, denying B capacity. The right retired A’s reservation and freed the slot for B. Select **File both pairs**.
+6. At the Window rail, choose **Use the local latch**. Return to Main and choose **Isolate C and recheck B**.
+7. Inspect the aircraft, fuel pumps, orrery and window rail. Open the engineer’s log with L to read the epilogue.
 
 </details>
 
@@ -60,15 +60,18 @@ Read [the sources and the distinction between EIM-1 and this story](RESEARCH.md)
 
 ## Build and test
 
+See the [changelog](CHANGELOG.md) for release history and verification notes.
+
 Three.js r180 handles WebGL 2 rendering. The game uses JavaScript modules and builds a local browser bundle with esbuild. The included bundle runs directly from disk. For development use Node.js 24 or newer and npm.
 
 ```sh
 npm ci
-npm run build
 npm test
 ```
 
-Optional local browser checks use Python 3.10+ and Playwright. On macOS, add `--metal` to the route tests to use the hardware renderer.
+The tests compare the shipped bundle and license notices with a fresh in-memory build. After editing [game source](game/src/), run `npm run build` and repeat `npm test`.
+
+Optional browser checks use Python 3.10+ and Playwright. The route checks cover both lockdowns and all three endings. The landing check flies a missed approach and a successful docking. On macOS, add `--metal` to the route tests to use the hardware renderer.
 
 ```sh
 python3 -m pip install playwright

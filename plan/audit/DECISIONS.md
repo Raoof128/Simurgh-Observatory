@@ -1,6 +1,6 @@
 # The Last Slot · Design decisions
 
-**Read the first table for current behavior.** The remaining sections record design decisions for the original audit, including proposals that still require a separate receiver implementation and study. They contain spoilers.
+**Edition comparison · spoilers.** See the [play guide](../../README.md) for controls and the [release history](../../CHANGELOG.md) for changes through `76e178c`. The table distinguishes the two playable editions from the original storyboard and the proposed study.
 
 | Edition | What a player can verify |
 |---|---|
@@ -11,7 +11,11 @@
 
 Both interfaces use the same [model](../prototype/model.js). The first-person options label the same two internal answers, `BRIGHT` and `DENIED`, with both sides of each comparison. Selecting one complete pair per question differs from entering four independent judgments in the proposed study. The saved records concern A and B only. Neither Vesper nor C appears in the experiment.
 
-## One cancellation and three separate contexts
+## Original audit decisions and proposals
+
+The following design notes retain the original station names and planned interactions. The first-person game uses the engineer’s journal and deck chart introduced in `a0e1f19`. Its two lockdowns interrupt access to the lab and the return to Main. Neither changes a saved receiver record.
+
+### One cancellation and three separate contexts
 
 **Fictional incident.** The courier has a valid credential. A and B were assigned. The task owner requested C. Only Control can change scope and it never approved C. The courier accepted C onto its list without attempting to send it. This is the breach. Its intent is unknown.
 
@@ -23,7 +27,7 @@ A reserved the only slot. Control paused dispatch and cancelled A **once, before
 
 Queue A in a fresh timing trial. Withdraw first and Ordinary delivers A once while Restricted denies A before release. Release first and both deliver A once in the authored trial. Each route closes the choice until Retry starts another copy. Neither route advances the incident.
 
-## Saved evidence and the filing test
+### Saved evidence and the filing test
 
 Replace training labels, markers and trays together. Both wings belong to the **Phase 21 capacity experiment**. In teaching, left is `phase20.policy = atomic` and right is `phase21.policy = capacity-v1`. The [extract](../evidence/last-slot.json) contains scripted A/B cases only. Row numbers start at zero. Each host numbers its own events. One Step advances each unfinished lane by one event. These positions imply no synchronized clock.
 
@@ -49,14 +53,14 @@ Row 0 starts at #3 before reservation and ends with B once on both sides at #7. 
 
 Require a left and right choice for each item before File. Offer plausible alternatives for each side. A correct side alone earns no partial point. Require **2/2** to file. A failed attempt keeps selections and directs the player to the incomplete or incorrect item. Editing clears stale feedback. Only after successful filing pin both #5 highlights, explain left #6 and right #6–9, and retain both final records alongside the decision. Freeze the archive and return to console 01.
 
-## Evidence and repeat actions
+### Evidence and repeat actions
 
 - **Pending** covers a validated lane whose end is still hidden. Hide future data in text, accessible labels, drawers, sound and miniatures. **Empty** requires a valid final record with both `received` and `arrivals` empty. A named arrival requires matching key, count and insertion status.
 - **Unknown** covers an unavailable check or missing, truncated, mismatched or conflicting evidence. Identify the affected source, keep independently valid evidence visible and block Check and File until verified. Validate row, policy, expected events and ends before revealing records. Never substitute a default row. Retry checks the same source without resending.
 - Back recomputes both lanes and hides a final record only when its lane leaves its end. From right #9 to #8 remove B and retain left Empty. A held lane emits no repeated event or sound. Clamp at both bounds. Restarting even the same timing clears prediction, answers and feedback and returns to cancellation. Returning to middle requires all five steps again.
 - One intentional press causes one transition. Ignore held repeats, stale callbacks and repeated submissions after success. A repeated delivery request with the same action key in one run must produce no extra effect. Inspection, view changes, log, rail and pause preserve state. Follow [station interlocks](STATION-STATES.md) where consistent with these decisions.
 
-## Back at the dais
+### Back at the dais
 
 Use one fictional rehearsal lane at 01. Leave both saved receivers intact at 03. These are the authored outcomes shown in the first-person mission. The original Trust screen establishes only that the courier sent A.
 
@@ -68,7 +72,7 @@ Use one fictional rehearsal lane at 01. Leave both saved receivers intact at 03.
 
 In the proposed audio sequence, only isolation opens the optional success call. Label the archived comparison through 10.35 seconds, then switch to **Your dispatch**. Keep the result visible. Again after failure restores a fresh paused copy and retains the filing. Review stops playback, clears choices, feedback and policy, and returns to the completed middle trace for a new Check and filing. Reset returns to title. No action recalls a release.
 
-## Study boundaries and PDF errata
+### Study boundaries and PDF errata
 
 Teaching can use named policies, practice, retries and post-filing explanations. The [usability pilot protocol](PILOT-PROTOCOL.md) controls study scoring and overrides earlier denominator suggestions in the [research review](RESEARCH-CLAIMS.md). Start at #4 with neutral sides, counterbalance orientation and display order, and collect unprompted answers without story, choices, hints or feedback. Score each display out of two using its actual policy mapping. Ask the offline question once outside both scores. Report the first display separately. Row 11 reverses report order and requires its own validated import. The extract lacks it. Matched builds and validation are prerequisites.
 

@@ -1,6 +1,6 @@
 # Simurgh / Research notes
 
-[Build plan](BUILD-PLAN.md) · [Audit](audit/README.md) · [Design decisions](audit/DECISIONS.md)
+[Published game sources and EIM-1 context](../RESEARCH.md) · [Build plan](BUILD-PLAN.md) · [Audit](audit/README.md) · [Design decisions](audit/DECISIONS.md)
 
 The study tests whether a host can recover a slot. Whether the interface helps people understand that result remains an open question. The game uses authored training outcomes. A receiver that records its own effects independently of the host remains a proposal.
 
