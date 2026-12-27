@@ -14,38 +14,19 @@ import { createExhibits } from './exhibits.js';
 import { createHands } from './hands.js';
 import { clear, createFollower } from './motion.js';
 import { createMood } from './mood.js';
+import { createDust, createLight, createShadows, createVisibility } from './light.js';
 
-function reflections(renderer, lowQuality) {
+const EXPOSURE = 1.22;
+
+function reflections(renderer) {
   const room = new RoomEnvironment();
   const generator = new THREE.PMREMGenerator(renderer);
   try {
-    return generator.fromScene(room, .03, .1, 100, { size: lowQuality ? 64 : 128 });
+    return generator.fromScene(room, .03, .1, 100, { size: 128 });
   } finally {
     generator.dispose();
     room.dispose();
   }
-}
-
-function illuminate(scene) {
-  const sun = new THREE.DirectionalLight(0xffc282, 2.15);
-  sun.position.set(-5.55, 3.4, -10);
-  scene.add(sun, new THREE.HemisphereLight(0xbbd9ff, 0x785336, .57));
-
-  sun.castShadow = true;
-  sun.shadow.mapSize.set(1536, 1536);
-  sun.shadow.normalBias = .025;
-  sun.shadow.bias = -.00024;
-  Object.assign(sun.shadow.camera, { left: -11, right: 11, bottom: -8, top: 8, near: .1, far: 33 });
-  sun.shadow.camera.updateProjectionMatrix();
-
-  function lamp(color, intensity, range, x, y, z) {
-    const light = new THREE.PointLight(color, intensity, range);
-    light.position.set(x, y, z);
-    scene.add(light);
-  }
-  lamp(0xffb86c, 13, 7, 2.65, 3.15, 1.35);
-  lamp(0x4fcfff, 12, 6, -.35, 1.1, -1.0);
-  lamp(0xffc984, 42, 11, -2.6, 5.3, 7.5);
 }
 
 export function releaseScene(scene) {
@@ -72,22 +53,36 @@ export function releaseScene(scene) {
   scene.clear();
 }
 
+// Where Vega waits. A narrow view places the guide further ahead, inside the
+// right edge and clear of the Main display. `lean` turns the follower's fixed
+// shoulder offset onto the same spot.
+const SHOULDER = 1.04;
+export function framing(aspect, fov) {
+  if (aspect >= 1) return { offset: SHOULDER, lead: 1.52, lean: 0 };
+  const half = Math.tan(fov * Math.PI / 360) * aspect;
+  const lead = THREE.MathUtils.clamp(1.31 / half, 1.52, 2.87);
+  const offset = Math.min(SHOULDER, .7 * half * lead);
+  return { offset, lead, lean: Math.atan2(SHOULDER, lead) - Math.atan2(offset, lead) };
+}
+
 export function createWorld(canvas, lowQuality = false) {
   const renderer = new THREE.WebGLRenderer({
     canvas, antialias: !lowQuality, powerPreference: 'high-performance',
   });
   renderer.toneMapping = THREE.AgXToneMapping;
-  renderer.toneMappingExposure = 1.22;
+  renderer.toneMappingExposure = EXPOSURE;
   renderer.shadowMap.type = THREE.PCFShadowMap;
+  renderer.shadowMap.enabled = true;
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(69, 1, .035, 48);
   camera.position.set(0, 1.6, 3.35);
   scene.add(camera);
-  let environment, optics, disposed = false;
+  let environment, light, shadows, optics, frame, disposed = false;
 
   function dispose() {
     if (disposed) return;
     disposed = true;
+    shadows?.dispose();
     optics?.dispose();
     releaseScene(scene);
     environment?.dispose();
@@ -106,16 +101,21 @@ export function createWorld(canvas, lowQuality = false) {
     camera.aspect = width / height;
     camera.fov = THREE.MathUtils.clamp(61 + (1.6 - camera.aspect) * 25, 61, 90);
     camera.updateProjectionMatrix();
-    renderer.shadowMap.enabled = !low;
-    optics?.resize();
+    frame = framing(camera.aspect, camera.fov);
+    // The number of shadowed lights selects each material's program. Changing
+    // only the renderer's flag would leave the last shadow frozen on the deck.
+    if (light) light.sun.castShadow = !low;
+    if (low) {
+      shadows?.free();
+      optics?.release();
+    } else optics?.resize();
   }
 
   try {
     resize();
-    environment = reflections(renderer, lowQuality);
+    environment = reflections(renderer);
     scene.environment = environment.texture;
-    scene.environmentIntensity = .32;
-    illuminate(scene);
+    light = createLight(scene);
     const room = createRoom(scene);
     const sky = createSky(scene);
     const floor = createFloor(scene);
@@ -138,7 +138,17 @@ export function createWorld(canvas, lowQuality = false) {
     scene.traverse(mesh => {
       if (mesh.material?.isMeshStandardMaterial) mesh.receiveShadow = true;
     });
+    // The gallery shell casts as well, so daylight enters only by the window.
+    room.traverse(mesh => {
+      if (mesh.isMesh && !mesh.material.transparent) mesh.castShadow = true;
+    });
+    light.sun.castShadow = !lowQuality;
     optics = createOptics(renderer, scene);
+    const visibility = createVisibility(scene);
+    const dust = createDust(scene, light.sun);
+    shadows = createShadows(renderer, scene, light.sun);
+    // Matrices are refreshed once for all the passes of a frame.
+    scene.matrixWorldAutoUpdate = false;
     const hands = createHands(camera);
     const mood = createMood();
     let follow, state = { scene: 'deck' }, lanes = [], locked = false;
@@ -156,9 +166,7 @@ export function createWorld(canvas, lowQuality = false) {
         p.set(x, 0, z);
         return true;
       }
-      const offset = Math.min(1.04, camera.aspect * 1.05);
-      const lead = camera.aspect < 1 ? 1.57 : 1.52;
-      if (!place(offset, lead) && !place(-offset, lead)) {
+      if (!place(frame.offset, frame.lead) && !place(-frame.offset, frame.lead)) {
         // Narrow aisles can be oblique to the player's view after a jump.
         search: for (const distance of [1.05, .78, .62]) {
           for (let i = 0; i < 24; i++) {
@@ -186,21 +194,32 @@ export function createWorld(canvas, lowQuality = false) {
       const step = THREE.MathUtils.clamp(dt, 0, .1);
       camera.position.set(player.x, 1.6, player.z);
       camera.rotation.set(pitch, yaw, 0, 'YXZ');
-      const gait = follow(step, player, yaw, talking, camera.aspect, 1.52);
+      const p = vega.root.position;
+      const side = Math.sign((p.x - player.x) * Math.cos(yaw) - (p.z - player.z) * Math.sin(yaw)) || 1;
+      const gait = follow(step, player, yaw + side * frame.lean, talking, Math.max(1, camera.aspect), frame.lead);
       vega.animate(time, step, gait, talking);
       hands.update(time, step, reduced ? 0 : speed, true);
       const ambient = reduced ? 0 : time;
-      const light = mood.update(step, state.scene, locked, reduced);
-      sky.update(ambient, light);
-      room.update?.(ambient, light);
-      floor.update?.(ambient, light);
-      dock.update(ambient, light);
-      hangar.update(ambient, light);
-      exhibits.update(ambient, light);
-      instrument.update(time, state, lanes, light, reduced);
-      lock.update(ambient, reduced ? 1 : step, locked, light);
-      if (optics) optics.draw(camera, lowQuality);
+      const tone = mood.update(step, state.scene, locked, reduced);
+      sky.update(ambient, tone);
+      room.update?.(ambient, tone);
+      floor.update?.(ambient, tone);
+      dock.update(ambient, tone);
+      hangar.update(ambient, tone);
+      exhibits.update(ambient, tone);
+      instrument.update(time, state, lanes, tone, reduced);
+      lock.update(ambient, reduced ? 1 : step, locked, tone);
+      const daylight = sky.sun ?? light.horizon;
+      const look = light.update(tone, daylight);
+      scene.updateMatrixWorld();
+      const frustum = visibility.update(camera, Boolean(optics) && !lowQuality);
+      if (!lowQuality) shadows.draw(frustum);
+      dust(ambient, lowQuality ? 0 : look.shafts * 1.5, canvas.height, daylight);
+      // The flight trainer borrows this renderer. Hand it back as it was.
+      renderer.toneMappingExposure = look.exposure;
+      if (optics) optics.draw(camera, lowQuality, look, daylight);
       else renderer.render(scene, camera);
+      renderer.toneMappingExposure = EXPOSURE;
     }
 
     return { render, configure, snapMood: mood.snap, settled: () => mood.settled(state.scene, locked), resize, interact: hands.use, dispose, renderer, camera, resetVega, environment: environment.texture };
