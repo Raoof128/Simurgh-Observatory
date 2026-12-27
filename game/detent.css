@@ -21,14 +21,14 @@
 .mission-stopped {display:flex; align-items:center; gap:.4em; min-height:1.5em; color:var(--steel); font-size:var(--note); line-height:1.5; white-space:nowrap}
 
 .mission-meters {display:grid; grid-template-columns:minmax(0,1fr) 1.9rem minmax(0,1fr); align-items:end}
-.mission-slot,.mission-receipt {display:grid; grid-template-columns:1fr auto auto 1fr; align-items:center; gap:.3rem .5em}
-:is(.mission-slot,.mission-receipt) > .mission-label {grid-column:2}
+.mission-slot,.mission-receipt {display:grid; grid-template-columns:1fr auto auto 1fr; align-items:center; gap:.3rem 0}
+:is(.mission-slot,.mission-receipt) > .mission-label {grid-column:2; margin-inline-end:.5em}
 :is(.mission-slot,.mission-receipt) > strong {grid-column:3; display:flex; align-items:center; gap:.3em; min-height:1.5em}
 .mission-slot > svg,.mission-receipt > svg {grid-column:1/-1; display:block; width:min(100%,19vh); margin-inline:auto}
 .seat,.tray {display:block; height:auto; overflow:hidden}
 .mission-console svg text {font-family:Outfit,system-ui,sans-serif}
 :is(.mission-slot,.mission-receipt) strong {font-weight:580; color:var(--paper); white-space:nowrap}
-:is(.mission-slot,.mission-receipt) .report {font-size:.92em}
+:is(.mission-slot,.mission-receipt) .report {flex:none; font-size:.92em}
 .channel {display:grid; place-items:center; align-self:center; color:var(--steel)}
 .channel i {width:.75rem; height:.75rem; border:solid currentColor; border-width:3px 3px 0 0; rotate:45deg; opacity:.75}
 .channel .report {font-size:1.05rem}
@@ -37,28 +37,36 @@
 .mission-log {color:#b9ccd6; font-size:var(--note); line-height:1.32; font-variant-numeric:tabular-nums}
 .mission-event {display:grid; grid-template-columns:1.8em auto 1fr; align-items:baseline; gap:.45em; white-space:pre-wrap; overflow-wrap:anywhere; padding:.07em 0}
 .mission-event > b:first-child {font-weight:500; color:#92abb8}
-.mission-event .report {font-size:.86em; vertical-align:baseline}
+.mission-event .report {width:1.3em; height:1.3em; font-size:.92em}
 .mission-event:last-child {color:#fff}
 .mission-event:last-child > b:first-child {color:#fff}
 .mission-event.mission-pin {box-shadow:-.5em 0 #ffce7c2e,0 0 0 99em #ffce7c1c inset}
 .mission-events {border-top:1px solid var(--line)}
 .mission-events .mission-policy {margin:0 0 .4rem; color:var(--steel); font-size:var(--note)}
 
-.mission-cutaway {display:grid; grid-template-rows:1fr auto; margin:0; overflow:hidden; border:1px solid #c39a5f; border-radius:3px; background:#030a13}
+.mission-cutaway {position:relative; display:grid; margin:0; overflow:hidden; border:1px solid #c39a5f; border-radius:3px; background:#030a13}
 .mission-bench:has(.mission-cutaway[hidden]) {grid-template-columns:repeat(2,minmax(0,1fr))}
 .mission-cutaway canvas {display:block; width:100%; height:100%; min-height:14rem}
-.mission-cutaway figcaption {display:grid; grid-template-columns:1fr 1fr; gap:1rem; padding:.5rem .8rem; border-top:1px solid #c39a5f73; color:var(--steel); font-size:var(--note); line-height:1.3; text-wrap:balance}
-.mission-cutaway figcaption span + span {text-align:end}
+/* The lanes already say this in print. The line stays for a screen reader, which
+   has no other announcement when a step moves the instrument. */
+.mission-cutaway figcaption {position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap}
 
+/* The whole trace fits one screen, so nothing is cut by the edge of the plate. */
+#content:has(> [data-scene="trace"]) {padding-block:.8rem .3rem}
 /* Timing and stepping share one bar that never leaves the panel. */
-.mission-console[data-scene="trace"] {max-width:none; grid-template-columns:auto minmax(0,1fr); gap:.6rem 1.2rem}
+.mission-console[data-scene="trace"] {max-width:none; grid-template-columns:auto auto minmax(0,1fr); gap:.6rem 1.2rem}
 [data-scene="trace"] > * {grid-column:1/-1}
+[data-scene="trace"] > .mission-stamp {grid-column:1/3}
+[data-scene="trace"] > .mission-note {grid-area:1/3; align-self:end; text-align:end}
+/* The two folded records share the last line until one of them opens. */
+[data-scene="trace"]:not(:has(> details[open])) > .mission-sources {grid-column:1}
+[data-scene="trace"]:not(:has(> details[open])) > .mission-sources + details {grid-column:2/-1}
 .mission-timings,.mission-steps {display:flex; align-items:center; gap:.5rem}
 .mission-timings {grid-column:1; grid-row:3}
-.mission-steps {grid-column:2; grid-row:3; justify-content:flex-end}
+.mission-steps {grid-column:2/-1; grid-row:3; justify-content:flex-end}
 .mission-steps .mission-label {margin-inline:.4em; color:var(--white); white-space:nowrap}
 .mission-steps [data-action="STEP"] {min-width:7rem}
-[data-scene="trace"] > :is(.mission-timings,.mission-steps) {position:sticky; bottom:0; z-index:2; margin:0 -.6rem; padding:.5rem .6rem max(.5rem,env(safe-area-inset-bottom)); background:linear-gradient(transparent,#071625 16%)}
+[data-scene="trace"] > :is(.mission-timings,.mission-steps) {position:sticky; bottom:0; z-index:2; margin:0 -.6rem; padding:.35rem .6rem max(.35rem,env(safe-area-inset-bottom)); background:linear-gradient(transparent,#071625 .35rem)}
 
 /* A wide lane sets its record beside the seat instead of below it. */
 @container lane (width > 21.5rem) {
@@ -67,7 +75,7 @@
   .mission-pair .mission-bay > .mission-verdict {grid-column:2; font-size:1.25rem}
   .mission-pair .mission-meters {grid-template-columns:minmax(0,1fr) 1.4rem minmax(0,1fr)}
   .mission-pair :is(.mission-slot,.mission-receipt) {grid-template-columns:1fr; justify-items:center; row-gap:.1rem}
-  .mission-pair :is(.mission-slot,.mission-receipt) > * {grid-column:1}
+  .mission-pair :is(.mission-slot,.mission-receipt) > * {grid-column:1; margin-inline:0}
   .mission-pair .mission-bay > :is(.mission-log,details) {grid-column:2/-1; align-self:start}
 }
 @container lane (21.5rem < width < 25rem) {
@@ -84,20 +92,20 @@
   .mission-wing {flex-wrap:wrap; row-gap:0}
   .mission-verdict {font-size:1.15rem}
   :is(.mission-slot,.mission-receipt) {grid-template-columns:1fr; justify-items:center; row-gap:0}
-  :is(.mission-slot,.mission-receipt) > * {grid-column:1}
+  .mission-lane :is(.mission-slot,.mission-receipt) > * {grid-column:1; margin-inline:0}
 }
 /* On a phone the report drops from the seat into the tray below it. */
 @container lane (width < 13.5rem) {
-  .mission-bay {grid-template-columns:minmax(0,1fr); gap:.35rem; padding:.65rem .6rem 0}
+  .mission-bay {grid-template-columns:minmax(0,1fr); gap:.3rem; padding:.55rem .6rem 0}
   .mission-wing {justify-content:space-between}
   .mission-wing {flex-wrap:wrap; row-gap:0}
   .mission-wing .mission-policy {flex-basis:100%; gap:.3em; margin:0}
   .mission-policy span + span {padding-inline-start:.3em}
   .mission-verdict {font-size:1.12rem}
   .mission-meters {grid-template-columns:minmax(0,1fr)}
-  .mission-slot > svg {width:min(80%,15vh)}
-  .mission-receipt > svg {width:min(64%,12vh)}
-  .channel {height:1.7rem}
+  .mission-slot > svg {width:min(68%,13vh)}
+  .mission-receipt > svg {width:min(54%,10.5vh)}
+  .channel {height:1.35rem}
   .channel i {rotate:135deg; translate:0 -.15rem}
   .mission-event {grid-template-columns:1.7em auto 1fr; gap:.35em}
 }
@@ -114,6 +122,7 @@
   .mission-timings,.mission-steps {grid-column:1/-1; grid-row:auto}
   [data-scene="trace"] > .mission-timings {position:static; margin:0; padding:0}
   .mission-timings button {flex:1}
+  [data-scene="trace"] > :is(.mission-stamp,.mission-note) {grid-area:auto/1/auto/-1; text-align:start}
 }
 @container (max-width:31rem) {
   .mission-steps {gap:.35rem}
@@ -122,6 +131,10 @@
   .mission-steps .mission-label {margin-inline:0; white-space:normal; width:3.6em; text-align:center; flex:none}
 }
 
+@media (max-height:760px) {
+  .mission-bench .mission-bay {row-gap:.25rem; padding-block:.6rem .5rem}
+  .mission-bench :is(.mission-slot,.mission-receipt) > svg {width:min(100%,16.5vh)}
+}
 @media (max-height:540px) {
   .mission-console[data-scene="trace"] {gap:.35rem 1.2rem}
   [data-scene="trace"] .mission-bay {padding-block:.5rem .4rem}
@@ -141,9 +154,8 @@
 .seat:not([data-state="held"]) [data-jaw="left"] {transform:translateX(-36px)}
 .seat:not([data-state="held"]) [data-jaw="right"] {transform:translateX(36px)}
 .seat-leaving {opacity:0}
-.seat-print {opacity:.36}
-.seat-print :is(circle,rect,path) {fill:none; stroke-width:5}
-.seat-print text {fill:#fff}
+.seat-print :is(circle,rect,path) {fill:none; stroke:#1b2b36; stroke-width:5}
+.seat-print text {fill:#1b2b36}
 .tray-shutter {opacity:.9}
 [data-motion="hold"] [data-jaw="left"] {animation:jaw-grip .3s ease-out; --grip:7px}
 [data-motion="hold"] [data-jaw="right"] {animation:jaw-grip .3s ease-out; --grip:-7px}

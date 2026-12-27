@@ -93,7 +93,11 @@ export function drawSeat(id, state, key, leaving = '') {
   if (state === 'free') path('M62 62H138V138H62Z', 'none', '#9cf0edb0', 3).setAttribute('stroke-dasharray', '9 7.9');
   if (leaving) piece(svg, leaving, 100, 100, 46, 'seat-leaving');
   if (key && state === 'held') piece(svg, key, 100, 100, 46, 'seat-piece');
-  if (key && !['held', 'free'].includes(state)) piece(svg, key, 100, 100, 40, 'seat-print');
+  if (key && !['held', 'free'].includes(state)) {
+    // A plate closes the used seat and carries the print of the report that left.
+    path('M50 50H150V150H50Z', '#74899a', '#b9c9d2', 4, draw(svg, 'g', { class: 'seat-cover' }));
+    piece(svg, key, 100, 100, 37, 'seat-print');
+  }
   for (const side of ['left', 'right']) {
     const jaw = draw(svg, 'g', { class: 'seat-jaw', 'data-jaw': side });
     const shape = draw(jaw, 'g', side === 'right' ? { transform: 'matrix(-1 0 0 1 200 0)' } : {});

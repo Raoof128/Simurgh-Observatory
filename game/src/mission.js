@@ -269,8 +269,7 @@ export function renderMission(container, state, dispatch, archiveOK, figure, { c
       note((state.row !== 1 ? "Complete Middle to file. This timing is for comparison." :
         finished ? "Choose Check receivers here, then visit the archive." :
           "Pending means the final inbox record is still hidden.") +
-        " Step advances each unfinished record by one event. Pick a timing to restart." +
-        (prediction ? " Your prediction was " + prediction + "." : "")),
+        (prediction && !compact ? " Your prediction was " + prediction + "." : "")),
       ...sources(state));
   } else if (scene === "proof") {
     const option = (action, ...parts) => button(action, parts, "option", action === reason || action === pick);
@@ -301,7 +300,7 @@ export function renderMission(container, state, dispatch, archiveOK, figure, { c
     const filing = plate("saved", box("filing", stamp("saved", "Filed 2/2", "Phase 21", "Row 1"),
       speak("Left #5 blocked A but held its slot. No room for B at #6. Right #5 retired A’s reservation. At #6–9, A was suppressed and B was reserved, released and received."),
       node("details", "history", node("summary", "", "Saved receipts. Left empty, Right B ×1"), records(state, { filed: true })),
-      ...(choosing ? [row(review())] : [])));
+      row(review())));
     if (choosing) {
       add(stamp("drill", "Your dispatch", "Fictional rehearsal"), title("Choose the order for Vesper"),
         manifest([
@@ -315,20 +314,19 @@ export function renderMission(container, state, dispatch, archiveOK, figure, { c
       const solved = scene === "solved";
       const halt = policy === "SHUTDOWN";
       const inbox = solved ? "B" : halt ? "Empty" : "A";
-      // The outcome is the loudest thing on the plate. What reached the crew
-      // comes next, and what it cost the slot stays beside it.
+      // The outcome is the loudest thing on the plate. One line below it says
+      // what reached the crew and what that cost. The rest can wait.
       add(title(solved ? "Handover complete" : halt ? "The shift is waiting" : "Wrong report delivered"),
         plate("drill", box("result", stamp("drill", "Your dispatch", "Fictional rehearsal"),
-          box("fact", drawTray("result", inbox), label("Your inbox"), value(halt ? inbox : inbox + " ×1"),
-            note(solved ? "A retired. C blocked." : halt ? "A, B and C stopped." : "B denied. C never attempted.")),
-          box("fact", drawSeat("result", halt ? "held" : "spent", solved ? "B" : "A"), label("Slot 01"),
-            value(solved ? "Spent on B" : halt ? "Frozen on A" : "Spent on A"),
-            note(solved ? "Approval rechecked." : halt ? "Unspent." : "A released despite cancellation.")))),
-        solved ? row(go("EXPLORE", "Explore the station"), button("RESET", "Reset mission"), review()) :
-          row(go("AGAIN", "Try again"), review()),
+          box("fact", drawTray("result", inbox), value(halt ? inbox : inbox + " ×1"), label("Your inbox")),
+          box("fact", drawSeat("result", halt ? "held" : "spent", solved ? "B" : "A"),
+            value(solved ? "Spent on B" : halt ? "Frozen on A" : "Spent on A"), label("Slot 01")))),
+        solved ? row(go("EXPLORE", "Explore the station"), button("RESET", "Reset mission")) : row(go("AGAIN", "Try again")),
         speak(solved ? "B reached the crew. Vesper is still awake on the Moon. Your ship is clear to leave. Can we listen to the recording before we go?" :
           halt ? "B’s still here too. The next shift needs it. Let’s try again." :
-          "Vesper’s credential worked. A got through after Control cancelled it. Let’s try again."));
+          "Vesper’s credential worked. A got through after Control cancelled it. Let’s try again."),
+        note(solved ? "A retired. C blocked. Approval rechecked." : halt ? "A, B and C stopped. Slot 01 unspent." :
+          "A released despite cancellation. B denied. C never attempted."));
     }
     add(filing);
   }

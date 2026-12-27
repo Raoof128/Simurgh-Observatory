@@ -1,4 +1,4 @@
-/* The console plates. One mark per report, one signal per plate. */
+/* The console plates. One signal per plate. The report marks live in style.css. */
 
 .mission-console {
   --line:#7fa9b84d;
@@ -95,17 +95,18 @@
 .mission-choice:enabled:is(:hover,:focus-visible)::before {background:#fff; box-shadow:none}
 .mission-choice:enabled:active {translate:0 2px}
 
-/* A verdict, then what reached the crew, then the state of the slot. */
-.mission-result {position:relative; display:grid; grid-template-columns:1.25fr 1fr; gap:.4rem 1.4rem; padding:1rem 1.15rem .7rem; margin-top:.45rem}
-.mission-result .mission-stamp {position:absolute; top:-.75em; left:.9rem; padding-inline:.5rem; background:#0a1b28}
-.mission-fact {display:grid; grid-template-columns:auto 1fr; column-gap:.9rem; align-items:center; align-content:center}
-.mission-fact svg {grid-row:1/4; width:4.4rem}
-.mission-fact .mission-label {order:1}
-.mission-fact .mission-value {font-size:1.5rem; line-height:1.2}
-.mission-fact .mission-note {grid-column:2; order:2}
-.mission-fact + .mission-fact {padding-inline-start:1.4rem; border-inline-start:1px solid var(--line)}
-.mission-fact + .mission-fact svg {width:3.4rem}
-.mission-fact + .mission-fact .mission-value {font-size:1.15em; font-weight:500}
+/* A verdict, then one line: what reached the crew and the state of the slot. */
+.mission-result {display:flex; align-items:center; gap:.7rem 1.5rem; padding:.7rem 1.2rem}
+.mission-result .mission-stamp {display:grid; gap:0; order:1; margin-inline-start:auto}
+.mission-result .mission-stamp span {margin-inline-start:1.6em}
+.mission-result .mission-stamp span::before {display:none}
+.mission-fact {display:grid; grid-template-columns:auto auto; column-gap:.8rem; align-items:center}
+.mission-fact svg {grid-row:1/3; width:3.6rem}
+.mission-fact .mission-value {align-self:end; font-size:1.6rem; line-height:1.2; white-space:nowrap}
+.mission-fact .mission-label {align-self:start}
+.mission-fact + .mission-fact {padding-inline-start:1.5rem; border-inline-start:1px solid var(--line)}
+.mission-fact + .mission-fact svg {width:3.5rem}
+.mission-fact + .mission-fact .mission-value {font-size:1.2em; font-weight:500}
 .mission-filing {display:grid; gap:.7rem; padding:1rem 1.2rem}
 .mission-filing .mission-history {border:0}
 
@@ -121,14 +122,12 @@ summary::-webkit-details-marker {display:none}
 .mission-raw {display:block; padding:.5em 0; border-top:1px solid var(--line); color:#c3d3db; font:400 var(--note)/1.45 Outfit,system-ui,sans-serif; white-space:pre-wrap; overflow-wrap:anywhere}
 
 /* The sunrise and the birds play above this panel, so it stays short. */
-.vista #content:has(.mission-console) {padding-block:.6rem 0}
+.vista #content:has(.mission-console) {padding-block:.9rem 0}
 .vista .mission-title {font-size:min(var(--signal),2.2rem)}
 /* A low result panel keeps its choices in reach while the text scrolls. */
-.vista .mission-console {gap:.5rem}
-.vista .mission-result {padding:.85rem 1.15rem .45rem}
-.vista .mission-fact svg {width:3.8rem}
-.vista .mission-fact + .mission-fact svg {width:3.2rem}
-.vista .mission-console > .mission-row {position:sticky; bottom:0; z-index:2; padding-block:.35rem max(.35rem,env(safe-area-inset-bottom)); background:linear-gradient(transparent,#061422 22%)}
+.vista .mission-console {gap:.9rem}
+.vista .mission-result {padding-block:.45rem}
+.vista .mission-console > .mission-row {position:sticky; bottom:0; z-index:2; padding-block:.3rem max(.9rem,env(safe-area-inset-bottom)); background:linear-gradient(transparent,#061422 .3rem)}
 
 @container (max-width:41rem) {
   .mission-options {grid-template-columns:1fr; gap:.5rem}
@@ -149,24 +148,19 @@ summary::-webkit-details-marker {display:none}
   .mission-manifest .mission-slot > strong {grid-area:2/2; align-self:start; font-size:var(--title)}
   .mission-row button {flex-grow:1}
   .mission-row .mission-primary {flex-basis:100%}
-  .vista .mission-row {gap:.4rem}
-  .vista .mission-row button:not(.mission-primary) {flex:1 1 auto; padding:.5em .7em; font-size:.94rem}
+  .vista .mission-row {flex-wrap:nowrap}
+  .vista .mission-row button {flex:1 1 auto; padding-inline:.8em}
   .mission-choices {grid-template-columns:1fr}
   .mission-choice {min-height:4.6rem; padding:1.25rem .8rem .7rem}
   .mission-choice::before {top:.7rem}
-  .mission-result {gap:.4rem .7rem; padding:1rem .75rem .7rem}
-  .mission-fact {column-gap:.6rem; align-content:start}
-  .mission-fact + .mission-fact {padding-inline-start:.7rem}
-  .mission-fact svg,.mission-fact + .mission-fact svg {grid-row:1/3; width:2.9rem}
-  .mission-fact .mission-value {font-size:1.35rem}
-  .vista .mission-fact + .mission-fact {grid-template-columns:minmax(0,1fr)}
-  .vista .mission-fact + .mission-fact > * {grid-column:1}
-  .vista .mission-fact + .mission-fact svg {display:none}
-  .vista #content:has(.mission-console) {padding-top:.45rem}
-  .vista .mission-result {grid-template-columns:1fr 1.05fr; padding:.85rem .7rem .4rem}
-  .vista .mission-fact .mission-note {margin-top:.05rem; line-height:1.25}
-  .vista .mission-fact svg {width:2.5rem}
-  .mission-fact .mission-note {grid-column:1/-1; margin-top:.25rem}
+  .mission-result {display:grid; grid-template-columns:1fr 1.25fr; gap:.7rem 1rem; padding:.75rem 1rem}
+  .mission-result .mission-stamp {display:flex; gap:.2em 1.5em; order:0; grid-column:1/-1; margin:0}
+  .mission-result .mission-stamp span {margin:0}
+  .mission-result .mission-stamp span::before {display:block}
+  /* The marks say it already. The room goes to the space around them. */
+  .mission-fact svg {display:none}
+  .mission-fact {grid-template-columns:auto; justify-content:start}
+  .mission-fact + .mission-fact {padding-inline-start:1rem}
 }
 
 /* Receiver drills. Their markup belongs to the exercise, so the frame says
@@ -207,22 +201,21 @@ summary::-webkit-details-marker {display:none}
   .mission-title {font-size:min(var(--signal),2.3rem)}
 }
 @media (max-height:540px) {
+  .vista #content:has(.mission-console) {padding-top:.5rem}
+  .vista .mission-console {gap:.6rem}
   .vista .mission-console > .mission-row {position:static; padding:0; background:none}
   .vista .mission-title {font-size:1.5rem}
-  .vista .mission-result {padding:.55rem .9rem .3rem}
-  .vista .mission-fact {display:flex; flex-wrap:wrap; align-items:baseline; gap:0 .6rem}
-  .vista .mission-fact svg {display:none}
+  .vista .mission-result {padding:.5rem .9rem}
+  .vista :is(.mission-fact,.mission-fact + .mission-fact) svg {width:2.3rem}
   .vista .mission-fact .mission-value {font-size:1.15rem}
 }
 /* Lying on its side, a phone leaves room for two lines: the verdict beside its
    choices, then the result. */
 @media (max-height:540px) and (min-width:700px) {
-  .vista #content:has(.mission-console) {padding-top:.35rem}
-  .vista .mission-console {grid-template-columns:auto minmax(0,1fr); gap:.5rem 1rem}
+  .vista .mission-console {grid-template-columns:auto minmax(0,1fr)}
   .vista .mission-console > * {grid-column:1/-1}
   .vista .mission-console > .mission-title {grid-area:1/1; align-self:center}
-  .vista .mission-console > .mission-row {grid-area:1/2; flex-wrap:nowrap; justify-content:flex-end; gap:.4rem}
-  .vista .mission-row button {padding:.4em .8em; font-size:.94rem; white-space:nowrap}
+  .vista .mission-console > .mission-row {grid-area:1/2; justify-content:flex-end}
 }
 @media (forced-colors:active) {
   .mission-console button[aria-pressed="true"] {border:3px double Highlight}
