@@ -137,13 +137,15 @@ function drawSight(ctx, radius, page, time) {
   ctx.restore();
 }
 
-export function showStarBrief(host, reduced, finish) {
+export function showStarBrief(host, reduced, finish, behind) {
   const events = new AbortController();
   const { signal } = events;
   let page = 0, frame = 0, last = 0, elapsed = 0;
   host.replaceChildren();
   host.hidden = false;
   host.setAttribute('aria-label', 'Arrival briefing');
+  // The deck is already there behind the story. Nothing can reach it yet.
+  if (behind) behind.inert = true;
   function add(parent, tag, name, text = '') {
     const node = document.createElement(tag);
     node.className = name;
@@ -262,6 +264,7 @@ export function showStarBrief(host, reduced, finish) {
     cancelAnimationFrame(frame);
     host.hidden = true;
     host.replaceChildren();
+    if (behind) behind.inert = false;
   }
   enter.addEventListener('click', () => { cleanup(); finish(); }, { signal, once: true });
   back.addEventListener('click', () => display(page - 1), { signal });

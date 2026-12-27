@@ -23,8 +23,13 @@ def enter_hub(page: Page, *, touch: bool = False) -> None:
     briefing = page.locator("#briefing")
     expect(briefing).to_be_visible()
     expect(page.locator("#map")).to_be_hidden()
+    # The deck waits behind the story, so Tab must never reach it.
+    for _ in range(6):
+        page.keyboard.press("Tab")
+        expect(page.locator("#world")).not_to_be_focused()
     _activate(briefing.locator("#brief-finish"), touch)
     expect(briefing).to_be_hidden()
+    expect(page.locator("#world")).to_be_focused()
     expect(page.locator("#map")).to_be_visible()
 
 

@@ -655,7 +655,7 @@ function createFlight(destination) {
     dismissBrief = showStarBrief($('briefing'), reduced, () => {
       dismissBrief = undefined;
       if (mode === 'briefing') enterDeck(false);
-    });
+    }, canvas);
   }, () => reduced, destination);
   return flight;
 }
