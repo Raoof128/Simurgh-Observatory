@@ -1,5 +1,5 @@
 export const intro =
-  "You’re the engineer on call. Control cancelled report A. The next shift is still waiting for B. Meet Vega at the main console.";
+  "Take the controls. A crew is waiting for you in orbit. Beyond the station, someone on the Moon is listening.";
 
 export const logs = {
   plane: {

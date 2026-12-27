@@ -4,6 +4,14 @@
 
 ## 27 December 2026
 
+### Lunar crossing
+
+- Start in the cockpit. Dock at the Observatory and read the [arrival briefing](game/src/star-brief.js) against the stars. The aircraft in the hangar stays grounded until a successful handover at Main. Its only outbound route leads to Vesper’s lunar data centre.
+- Both [approaches](game/src/replay.js) support manual steering, touch controls, flight assist, pause and retry. The lunar approach requires earlier braking and a slower arrival. Esc pauses the current leg. The old free-flight simulator is disabled.
+- The Moon is visible from the station. [Vega](game/src/motion.js) keeps pace alongside the engineer and meets their gaze. On the [lunar deck](game/src/lunar-world.js), she follows the walkable routes around the racks.
+- The [three lunar consoles](game/src/lunar-tasks.js) ask you to protect the air supply, corroborate a relay reading and preserve the crew archive. Vesper speaks in [six new recordings](plan/audio/README.md) about her mission and her right to live. You can ask her about your sister and about forgiveness at the core. Removing the battery ends her last transmission. The lunar story runs separately from the three saved dispatch comparisons.
+- The [manual landing check](tests/landing.py) exercises a missed approach and retry. The [offline campaign check](tests/campaign.py) covers both assisted flights, the departure lock, rejected actions at the lunar consoles, shutdown and restart. See the [play and test instructions](README.md#build-and-test).
+
 ### The Gate and the three endings
 
 - Finishing Middle keeps the pilot at the Gate until **Check receivers** opens the archive. An early visit points back to the console. Vega skips recordings the player already found.

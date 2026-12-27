@@ -88,7 +88,7 @@ test('Vega greets, walks in step, and settles facing the player', () => {
     move(player,0,-.03);
     step(player);
   }
-  assert.ok(Math.abs(pos.z-player.z)<.3 && pos.x>.9);
+  assert.ok(player.z-pos.z>.65 && pos.x>.65);
   for (let i=0;i<180;i++) step(player,0,true);
   assert.equal(step(player,0,true),0);
   assert.ok(pos.x>.9 && pos.z>.32);
@@ -117,13 +117,46 @@ test('Vega follows around obstacles and replans after a sealed passage reopens',
   }
 });
 
-test('in the tight wing aisle Vega takes a trailing position off camera', () => {
+test('in the tight wing aisle Vega steps diagonally ahead', () => {
   const {pos,step} = follower();
   const player = point(-4.58,12.93);
   const yaw = 1.35;
   for (let i=0;i<600;i++) step(player,yaw);
   assert.ok(clear(pos,player));
   const forward = -(pos.x-player.x)*Math.sin(yaw)-(pos.z-player.z)*Math.cos(yaw);
-  assert.ok(forward<0);
+  assert.ok(forward > .55);
   assert.equal(step(player,yaw),0);
+});
+
+test('looking at Vega plants her feet instead of pulling her around the player', () => {
+  for (const aspect of [.46, 1.78]) {
+    const root = new Group();
+    const p = point(0, 3.35);
+    root.position.set(1.04, 0, 2);
+    const update = createFollower(root);
+    for (let i = 0; i < 120; i++) update(1/60, p, 0, false, aspect);
+    const initial = root.position.clone();
+    const yaw = Math.atan2(p.x - initial.x, p.z - initial.z);
+    for (let i = 1; i <= 240; i++) update(1/60, p, yaw * Math.min(1, i/30), i > 40, aspect);
+    assert.ok(root.position.distanceTo(initial) < .055);
+    assert.equal(root.userData.pilot.looking, true);
+  }
+});
+
+test('shoulder stays ahead through a straight walk and sprint, even at 30 Hz', () => {
+  for (const hz of [30, 60, 120]) for (const aspect of [.46, 1.78]) {
+    const root = new Group(), player = point(3, 4.8);
+    root.position.set(3 + (aspect < 1 ? .48 : 1.04), 0, 3.3);
+    const follow = createFollower(root);
+    for (let i = 0; i < hz; i++) follow(1/hz, player, 0, false, aspect);
+    for (let i = 0; i < hz * 1.5; i++) {
+      move(player, 0, -(i < hz/2 ? 2.8 : 4.6)/hz);
+      follow(1/hz, player, 0, false, aspect);
+      const offset = root.position.x - player.x;
+      const lead = player.z - root.position.z;
+      assert.ok(lead > .75 && offset >= .38 && offset < lead * (aspect < 1 ? .47 : 1.05),
+        JSON.stringify({hz,aspect,offset,lead}));
+      assert.ok(clear(root.position, player));
+    }
+  }
 });

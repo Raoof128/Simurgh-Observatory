@@ -19,6 +19,7 @@ from playwright.sync_api import (
 )
 
 from audio import LISTEN
+from docking import dock_at_observatory
 from route import ENTRY, TIMEOUT_MS
 
 
@@ -88,8 +89,7 @@ def exercise(page: Page, touch: bool) -> None:
     sound = page.locator("#title [data-sound]")
     activate(sound)
     expect(sound).to_have_attribute("aria-pressed", "false")
-    activate(page.locator("#enter"))
-    expect(page.locator("#map")).to_be_visible()
+    dock_at_observatory(page, touch=touch)
     if touch:
         # The first frame on a small touch viewport must use Low already.
         # Switching later cannot undo an expensive initial renderer allocation.
@@ -245,8 +245,7 @@ def exercise(page: Page, touch: bool) -> None:
     activate(panel.get_by_role("button", name="Restart…"))
     activate(panel.get_by_role("button", name="Clear and return to title"))
     expect(sound).to_have_attribute("aria-pressed", "false")
-    activate(page.locator("#enter"))
-    expect(page.locator("#map")).to_be_visible()
+    dock_at_observatory(page, touch=touch)
     journal()
     expect(notes).to_have_count(0)
     expect(content).not_to_contain_text("Filing corrected")

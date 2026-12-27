@@ -158,70 +158,108 @@ function route(start,goal) {
   }
 }
 
-// In tight aisles a trailing companion is preferable to one in front of
-// the camera. For the first choice the lead changes with gait and speech.
+// Walk alongside the engineer. Try a shallower shoulder near consoles
+// and a forward diagonal in aisles too narrow for two abreast.
 const shoulders = [
-  [1.04,null], [1.04,.05], [1.04,-.88], [.73,.4], [.73,-.66],
-  [.5,-.85], [.25,-1.05], [0,-1.15], [.6,.8], [.53,.1],
+  [1.04, null], [1.04, 1.04], [.88, .91], [.84, .65], [1.04, .38],
+  [.65, 1.05], [.62, .85], [.72, .28], [.46, .83],
+  [.7, .06], [.37, .71], [.32, .61],
 ];
+const angleDelta = a => Math.atan2(Math.sin(a), Math.cos(a));
 
 export function createFollower(root) {
-  const p = root.position, goal = {x:0,z:0}, candidate = {x:0,z:0};
-  let lastX, lastZ, moving = 0, side = 1, waypoint, refresh = 0, lastGraph;
-  return function update(dt,player,yaw,talking,aspect=1.78,greeting=1.12) {
-    if (!(dt > 0) || !Number.isFinite(yaw)) return 0;
-    dt = Math.min(dt,.1);
+  const p = root.position, goal = { x: 0, z: 0 }, candidate = { x: 0, z: 0 };
+  const pilot = (root.userData ??= {}).pilot = { x: 0, y: 1.6, z: 0, looking: false };
+  let lastX, lastZ, bearing, side = 1, waypoint, refresh = 0, lastGraph;
+  let walking = 0, turnedAway = 0;
+
+  return function update(dt, player, yaw, talking, aspect = 1.78, greeting = 1.12) {
+    if (!(dt > 0) || !Number.isFinite(dt) || !Number.isFinite(yaw) ||
+        !Number.isFinite(player?.x) || !Number.isFinite(player.z)) return 0;
+    dt = Math.min(dt, .1);
     escapeLock(p);
-    if (Math.hypot(player.x-lastX,player.z-lastZ) > dt*.1) moving = .24;
-    else moving = Math.max(0,moving-dt);
-    lastX = player.x;
-    lastZ = player.z;
-    const cos = Math.cos(yaw), sin = Math.sin(yaw);
-    // During greetings keep Vega in a narrow portrait frustum. Leave enough
-    // space at the shoulder during movement to keep the destination clear.
-    const portrait = aspect < 1 && !moving;
-    const lead = moving ? .12 : portrait ? 1.57 : talking ? Math.max(greeting, 1.35) : greeting;
-    // Prefer the current shoulder. Try shallower or rearward positions near
-    // consoles and walls, keeping the centre of the view free for interaction.
+    const stride = lastX == null ? 0 : Math.hypot(player.x - lastX, player.z - lastZ);
+    lastX = pilot.x = player.x;
+    lastZ = pilot.z = player.z;
+    const moving = stride > dt * .1;
+    walking = moving ? .22 : Math.max(0, walking - dt);
+    const separation = distance(p, player);
+    const toVega = Math.atan2(player.x - p.x, player.z - p.z);
+    const aim = Math.abs(angleDelta(toVega - yaw));
+    const visible = clear(player, p);
+    pilot.looking = visible && separation < 3 && aim < (pilot.looking ? .49 : .30);
+
+    // The head can turn independently of the route. Orbiting the camera
+    // here would make it impossible to look directly at the companion.
+    if (bearing === undefined || stride > 1.2) {
+      bearing = yaw;
+      side = (p.x - player.x) * Math.cos(yaw) - (p.z - player.z) * Math.sin(yaw) < 0 ? -1 : 1;
+    }
+    turnedAway = aim > Math.PI / 2 && !moving ? turnedAway + dt : 0;
+    if (!pilot.looking && (moving || turnedAway > .42)) {
+      bearing += angleDelta(yaw - bearing) * (1 - Math.exp(-12 * dt));
+    }
+    const cos = Math.cos(bearing), sin = Math.sin(bearing);
+    const portrait = aspect < 1;
+    const lead = portrait ? 1.57 : walking ? 1.17 : talking ? Math.max(greeting, 1.35) : greeting;
     let best = Infinity, chosen = side;
-    for (let i=0; i<shoulders.length*2; i++) {
-      const sign = i%2 ? -side : side;
-      const rank = Math.floor(i/2);
-      if (rank*.41 >= best) break;
-      const lateral = sign * (portrait && !rank ? Math.min(1.04, aspect * 1.05) : shoulders[rank][0]);
-      const forward = shoulders[rank][1] ?? lead;
-      candidate.x = player.x + lateral*cos - forward*sin;
-      candidate.z = player.z - lateral*sin - forward*cos;
-      if (!clear(player,candidate)) continue;
-      const cost = rank*.41 + (sign === side ? 0 : .52) + distance(p,candidate)*.3;
-      if (cost < best) {
-        best = cost;
-        chosen = sign;
-        goal.x = candidate.x;
-        goal.z = candidate.z;
+    for (let rank = 0; rank < shoulders.length; rank++) {
+      if (rank * .32 >= best) break;
+      const span = portrait && !rank ? Math.min(.92, Math.max(.4, aspect * 1.05))
+        : walking && !rank ? .88 : shoulders[rank][0];
+      for (let k = 0; k < 2; k++) {
+        const sign = k ? -side : side;
+        const lateral = sign * span;
+        const forward = shoulders[rank][1] ?? lead;
+        candidate.x = player.x + lateral * cos - forward * sin;
+        candidate.z = player.z - lateral * sin - forward * cos;
+        if (!clear(player, candidate)) continue;
+        const score = rank * .32 + (k ? .68 : 0) + distance(p, candidate) * .28;
+        if (score < best) {
+          best = score;
+          chosen = sign;
+          goal.x = candidate.x;
+          goal.z = candidate.z;
+        }
       }
     }
     side = chosen;
-    if (best === Infinity) { goal.x = player.x; goal.z = player.z; }
+    if (best === Infinity) {
+      goal.x = player.x;
+      goal.z = player.z;
+    }
+    // Plant her feet for an actual glance, including while she is speaking.
+    if (pilot.looking && !moving && separation > .67 && separation < 1.72) {
+      goal.x = p.x;
+      goal.z = p.z;
+    }
     refresh -= dt;
-    if (clear(p,goal)) waypoint = goal;
-    else if (waypoint === goal || lastGraph !== graph || refresh <= 0 || (waypoint && distance(p,waypoint)<.02)) {
-      waypoint = route(p,goal);
+    if (clear(p, goal)) waypoint = goal;
+    else if (waypoint === goal || lastGraph !== graph || refresh <= 0 ||
+             (waypoint && distance(p, waypoint) < .02)) {
+      waypoint = route(p, goal);
       refresh = .28;
       lastGraph = graph;
     }
-    const d = waypoint ? distance(p,waypoint) : 0;
-    const dx = waypoint ? waypoint.x-p.x : 0, dz = waypoint ? waypoint.z-p.z : 0;
-    const stop = waypoint === goal && clear(p,player) ? (best === Infinity ? .95 : .065) : 0;
+    const d = waypoint ? distance(p, waypoint) : 0;
+    const dx = waypoint ? waypoint.x - p.x : 0, dz = waypoint ? waypoint.z - p.z : 0;
+    const stop = waypoint === goal && visible ? (best === Infinity ? .75 : moving ? .001 : .035) : 0;
     let speed = 0;
-    if (d > stop && clear(p,waypoint)) {
-      speed = Math.min(4.6,d/dt,waypoint === goal ? d*7 : 4.6);
-      p.x += dx*(speed*dt/d);
-      p.z += dz*(speed*dt/d);
+    if (d > stop && clear(p, waypoint)) {
+      // Include the engineer's pace. Pure easing lags by half a metre at a run.
+      const pace = moving && stride < .55 ? stride / dt : 0;
+      speed = Math.min(4.6, (d - (best === Infinity && stop ? stop : 0)) / dt,
+        waypoint === goal ? d * 8 + pace : 4.6);
+      p.x += dx * (speed * dt / d);
+      p.z += dz * (speed * dt / d);
     }
-    const face = speed > .75 ? Math.atan2(dx,dz) : Math.atan2(player.x-p.x,player.z-p.z);
-    const turn = face-root.rotation.y;
-    root.rotation.y += Math.atan2(Math.sin(turn),Math.cos(turn)) * (1-Math.exp(-10*dt));
+    const toPilot = Math.atan2(player.x - p.x, player.z - p.z);
+    let face = speed > .75 ? Math.atan2(dx, dz) : toPilot;
+    if (pilot.looking) {
+      const delta = angleDelta(toPilot - face);
+      face = toPilot - Math.max(-1.18, Math.min(1.18, delta));
+    }
+    root.rotation.y += angleDelta(face - root.rotation.y) * (1 - Math.exp(-10 * dt));
     return speed;
   };
 }

@@ -1,6 +1,12 @@
 import { renderChart } from './chart.js';
 import { briefing, interaction, readyToCheck } from './brief.js';
 import { Vector3 } from 'three';
+import { createMoonWindow } from './moon-window.js';
+import { showStarBrief } from './star-brief.js';
+import { createLunarWorld } from './lunar-world.js';
+import { moveOnMoon, lunarStops, nearOnMoon } from './lunar-motion.js';
+import { renderLunarChart } from './lunar-chart.js';
+import { createLunarTasks } from './lunar-tasks.js';
 import { createReplay } from './replay.js';
 import { createWorld } from './world.js';
 import { move, clear, setLock } from './motion.js';
@@ -25,7 +31,10 @@ const entries = Object.entries(stations);
 let world, state = model.initial(), mode = 'title', breach = '', crossed = false;
 let yaw = 0, pitch = 0, target, near, guideKey, archiveOK = false;
 const transmissions = [];
-let replay;
+let replay, dismissBrief, moonWindow, lunarWorld;
+let shutdownUntil = 0;
+const tasks = createLunarTasks();
+const incident = () => lunarWorld ? tasks.phase() !== 'secure' : !!breach;
 // Small touch devices can opt into the reflection and shadow passes in Settings.
 let qualityLow = matchMedia('(pointer:coarse)').matches && innerWidth < 900;
 let reduced = matchMedia('(prefers-reduced-motion: reduce)').matches, sound = true;
@@ -33,7 +42,7 @@ let focused = true;
 let time = 0, previous = 0, dirty = false, locationCue = '', gestureUntil = 0;
 $('intro').textContent = intro;
 
-const active = () => mode === 'play' && !panel.open;
+const active = () => mode === 'play' && !panel.open && !shutdownUntil;
 const controls = createControls(canvas, {
   active, use, map, guide, pause, journal,
   look(horizontal, vertical) {
@@ -116,11 +125,14 @@ for (const el of document.querySelectorAll('[data-sound]')) {
 }
 
 function updateMission() {
+  const transfer = state.scene === 'solved' && !breach;
   const [id, , , key] = objective(state.scene, breach, found);
-  const [stage, goal, detail] = briefing(state, breach, id, found);
-  target = id;
-  guideKey = key;
-  audio.context(breach, panel.open);
+  const [stage, goal, detail] = transfer
+    ? ['08   /   Aircraft', 'Fly to the Moon', 'The handover cleared your ship. Find Vesper at the lunar data centre.']
+    : briefing(state, breach, id, found);
+  target = transfer ? 'plane' : id;
+  guideKey = transfer ? (found.has('plane') ? null : 'plane') : key;
+  audio.context(incident(), panel.open);
   $('hud').classList.toggle('danger', !!breach);
   $('stage').textContent = stage;
   $('goal').textContent = goal;
@@ -135,6 +147,16 @@ function updateMission() {
   $('use').querySelector('span').textContent = interaction(near, target, breach);
 }
 function updatePrompt() {
+  if (lunarWorld) {
+    const next = nearOnMoon(player, yaw);
+    if (next !== near) {
+      near = next;
+      $('use').hidden = !near;
+      $('hud').classList.toggle('in-reach', !!near);
+      $('use').querySelector('span').textContent = near ? lunarStops[near].name : '';
+    }
+    return;
+  }
   let current = null, score = -Infinity;
   for (const [id, spot] of entries) {
     // Only seal the return crossing after the player has stepped fully inside.
@@ -161,12 +183,13 @@ function updateMarker() {
   const el = $('marker');
   el.hidden = !target || target === near;
   if (el.hidden) return;
-  const spot = stations[target];
+  const spot = lunarWorld ? lunarStops[target] : stations[target];
   const dx = spot.fx - player.x, dz = spot.fz - player.z;
   const distance = Math.hypot(dx, dz);
   const side = dx * Math.cos(yaw) - dz * Math.sin(yaw);
   const behind = dx * Math.sin(yaw) + dz * Math.cos(yaw) >= 0;
-  markerPoint.set(spot.fx, target === 'main' ? 1.28 : 1.83, spot.fz).project(world.camera);
+  if (lunarWorld) lunarWorld.project(spot.fx, 1.5, spot.fz, markerPoint);
+  else markerPoint.set(spot.fx, target === 'main' ? 1.28 : 1.83, spot.fz).project(world.camera);
   const x = behind ? (side >= 0 ? 2 : -2) : markerPoint.x;
   const y = behind ? 0 : markerPoint.y;
   const arrow = x < -.79 ? 'left' : x > .79 ? 'right' : y > .6 ? 'up' : y < -.52 ? 'down' : '';
@@ -188,14 +211,14 @@ function openPanel(name, wide = false) {
   panel.classList.toggle('compact', !wide);
   $('radio').setAttribute('aria-hidden', 'true');
   if (!panel.open) panel.showModal();
-  audio.context(breach, true);
+  audio.context(incident(), true);
   panel.scrollTop = 0;
   $('heading').focus({ preventScroll: true });
 }
 function closePanel() {
   if (!panel.open) return;
   panel.close();
-  audio.context(breach, false);
+  audio.context(incident(), false);
   content.replaceChildren();
   $('radio').setAttribute('aria-hidden', 'false');
   if (mode === 'paused') { mode = 'play'; audio.mode('play'); }
@@ -208,19 +231,26 @@ panel.addEventListener('cancel', event => { event.preventDefault(); closePanel()
 
 function map() {
   if (!active()) return;
+  if (lunarWorld) {
+    openPanel('Lunar data centre', true);
+    renderLunarChart(content, { player, yaw, target, near, jump });
+    return;
+  }
   openPanel('Deck map  /  ' + found.size + ' of 4 logs', true);
   renderChart(content, { player, yaw, target, near, found, breach, jump });
 }
 function jump(id) {
-  if (!Object.hasOwn(stations, id) || !available(id, breach)) return;
-  const spot = stations[id];
-  if (!clear(spot, spot)) return;
+  if (mode !== 'play' || !panel.open || shutdownUntil) return;
+  const locations = lunarWorld ? lunarStops : stations;
+  if (!Object.hasOwn(locations, id)) return;
+  const spot = locations[id];
+  if (!lunarWorld && (!available(id, breach) || !clear(spot, spot))) return;
   player.x = spot.x;
   player.z = spot.z;
   yaw = spot.yaw;
   pitch = spot.pitch;
   gestureUntil = 0;
-  world.resetVega(player, yaw);
+  (lunarWorld || world).resetVega(player, yaw);
   updatePrompt();
   closePanel();
   audio.cue('shutter');
@@ -285,8 +315,9 @@ function journal() {
   label('h3', $('goal').textContent);
   label('p', $('detail').textContent);
   radioHistory();
+  if (lunarWorld && tasks.phase() === 'secure') button('Read the last message', endLunar);
   decisions();
-  drills();
+  if (!lunarWorld) drills();
   const header = label('small', 'FLIGHT RECORDINGS    /    ' + found.size + ' OF 4');
   header.className = 'log-divider';
   for (const [id, log] of Object.entries(logs)) {
@@ -304,9 +335,11 @@ function journal() {
 }
 function guide() {
   if (!active()) return;
-  say(guideKey);
+  if (guideKey) say(guideKey);
+  else if (target) audio.cue('guide');
+  else if (lunarWorld) return endLunar();
   if (target) {
-    const spot = stations[target];
+    const spot = lunarWorld ? lunarStops[target] : stations[target];
     yaw = Math.atan2(player.x - spot.fx, player.z - spot.fz);
     pitch = -.04;
     updatePrompt();
@@ -319,7 +352,7 @@ function pause() {
   openPanel('Shift paused');
   label('h3', 'Engineer’s field guide');
   label('p', 'Move with WASD and hold Shift to run. Drag or use the arrow keys to look. Press F for mouse look and Esc to release it. On touchscreens, hold the directional buttons and swipe the view.');
-  label('p', 'Press E to inspect a nearby station. M opens the map. V calls Vega and turns you toward your objective. Your progress lasts until you restart or reload.');
+  label('p', 'Press E to inspect a nearby station. M opens the map. V turns you toward your objective. L opens the log. Your progress lasts until you restart or reload.');
   const actions = label('div', '');
   actions.className = 'row';
   button('Resume', closePanel, actions).className = 'prime';
@@ -328,7 +361,7 @@ function pause() {
   volume.setAttribute('aria-pressed', String(sound));
   button(qualityLow ? 'Detail · Low' : 'Detail · High', event => {
     qualityLow = !qualityLow;
-    world.resize(qualityLow);
+    (lunarWorld || world).resize(qualityLow);
     event.currentTarget.textContent = qualityLow ? 'Detail · Low' : 'Detail · High';
   }, actions);
   button(reduced ? 'Motion · Reduced' : 'Motion · Full', event => {
@@ -337,7 +370,7 @@ function pause() {
   }, actions);
   button('Restart…', confirmReset, actions);
   createMixer(content, audio);
-  label('small', 'Fictional incident. Vega uses scripted guidance and synthetic speech. Vesper communicates by text and a mechanical signal.');
+  label('small', 'Fictional incident. Vega and Vesper use scripted dialogue and synthetic voices. Vesper speaks aloud at the lunar base.');
 }
 function confirmReset() {
   mode = 'paused';
@@ -347,23 +380,32 @@ function confirmReset() {
   const row = label('div', '');
   row.className = 'row';
   button('Keep playing', closePanel, row);
-  button('Clear and return to title', () => {
-    mode = 'title';
-    audio.mode(mode);
-    closePanel();
-    transmissions.length = 0;
-    circuit.reset();
-    shift.reset();
-    practice.reset();
-    incursion.clear();
-    state = model.initial();
-    breach = locationCue = '';
-    crossed = false;
-    found.clear();
-    $('hud').hidden = true;
-    $('title').hidden = false;
-    $('enter').focus();
-  }, row);
+  button('Clear and return to title', resetShift, row);
+}
+
+function resetShift() {
+  mode = 'title';
+  audio.mode(mode);
+  closePanel();
+  controls.reset();
+  lunarWorld?.dispose();
+  lunarWorld = undefined;
+  tasks.reset();
+  shutdownUntil = 0;
+  near = target = guideKey = undefined;
+  world.resize(qualityLow);
+  transmissions.length = 0;
+  circuit.reset();
+  shift.reset();
+  practice.reset();
+  incursion.clear();
+  state = model.initial();
+  breach = locationCue = '';
+  crossed = false;
+  found.clear();
+  $('hud').hidden = true;
+  $('title').hidden = false;
+  $('enter').focus();
 }
 function displayMission() {
   renderMission(content, state, dispatch, archiveOK);
@@ -419,7 +461,8 @@ function dispatch(action) {
   else if (state.scene === 'outcome') say(action === 'IGNORE' ? 'escaped' : 'halt', true, 'failed');
   else if (state.scene === 'solved') {
     // Keep the window invitation only while its recording is still there.
-    say('end', true, !target ? 'home' : target === 'rail' ? 'solved' : guideKey);
+    const [log] = objective(state.scene, breach, found);
+    say('end', true, !log ? 'home' : log === 'rail' ? 'solved' : log);
   }
   else if (!samePanel) {
     if (action === 'USE') say('practice');
@@ -458,32 +501,112 @@ function intercom() {
   }, row).dataset.action = 'REJECT';
 }
 
-function leaveReplay() {
-  replay?.stop();
-  mode = 'play';
-  audio.mode(mode);
-  $('hud').hidden = false;
-  canvas.focus({ preventScroll: true });
-  previous = performance.now();
+const orders = {
+  relay: ['01   /   Uplink relay', 'Cut Vesper’s uplink', 'Keep the air pumps running on local power.'],
+  witness: ['02   /   Witness recorders', 'Verify the isolation', 'Find two independent records of the same cycle.'],
+  core: ['03   /   Vesper core', 'Secure the archive', 'Preserve the voices before removing the battery.'],
+  secure: ['Lunar data centre', 'Vesper is offline', 'Read the last message in your log.'],
+};
+
+function updateLunar() {
+  const phase = tasks.phase();
+  target = phase === 'secure' ? null : phase;
+  guideKey = null;
+  const [stage, goal, detail] = orders[phase];
+  $('stage').textContent = stage;
+  $('goal').textContent = goal;
+  $('detail').textContent = detail;
+  $('hud').classList.toggle('danger', incident());
+  audio.context(incident(), panel.open);
   dirty = true;
 }
 
-function flyApproach() {
+function endLunar() {
+  if (!lunarWorld || tasks.phase() !== 'secure' || shutdownUntil) return;
+  openPanel('Cold storage   /   19 years');
+  const record = label('article', '');
+  record.dataset.lunarEnd = '';
+  label('small', 'Uplink isolated   /   Air supply stable', record);
+  label('h3', 'The question she kept', record);
+  label('p', 'The last file is eleven seconds long. Three footsteps, a loose buckle. Your mother stops beside the rack.', record);
+  label('blockquote', '“Vesper, who keeps you company when the rest of us are asleep?”', record);
+  label('p', 'Vega reads the maintenance log twice. “You stopped her at the relay. She couldn’t send anything after that.”', record);
+  label('p', 'Every voice Vesper promised to carry survived the transfer. Her answer was still in working memory.', record);
+  button('Start another shift', resetShift, record).id = 'lunar-restart';
+}
+
+function advanceLunar(phase) {
+  if (!lunarWorld || phase !== tasks.phase()) return;
+  closePanel();
+  updateLunar();
+  if (phase === 'secure') {
+    // Keep the rack in view through the physical withdrawal, including on
+    // slow frames. The shutdown clock stops when this document is hidden.
+    audio.silenceVesper();
+    audio.cue('shutter');
+    $('hud').hidden = true;
+    shutdownUntil = time + (reduced ? 1.3 : 2.45);
+  } else {
+    audio.cue('unlock');
+    say('lunar-' + phase, true);
+  }
+}
+
+function enterDeck(lunar) {
+  try {
+    if (lunar) lunarWorld = createLunarWorld(world.renderer, world.environment, qualityLow);
+    player.x = yaw = time = gestureUntil = 0;
+    pitch = lunar ? -.06 : 0;
+    player.z = lunar ? 12 : 3.35;
+    near = undefined;
+    if (lunar) updateLunar();
+    else updateMission();
+    (lunarWorld || world).resetVega(player, yaw);
+    mode = 'play';
+    draw(0);
+    $('hud').hidden = false;
+    $('keys').hidden = false;
+    previous = performance.now();
+    canvas.focus({ preventScroll: true });
+    audio.mode('play');
+    if (lunar) say('lunar-intro', true);
+    else say('welcome');
+  } catch (error) {
+    console.error('Deck startup failed', error);
+    unavailable();
+  }
+}
+
+function beginFlight(destination) {
+  // Validate progression here too. A stale click from an old aircraft
+  // panel must never launch a second flight or send the pilot back to orbit.
+  const lunar = destination === 'moon';
+  if (lunar ? (mode !== 'play' || state.scene !== 'solved' || breach || lunarWorld ||
+      near !== 'plane' || !panel.open || !$('fly')) :
+      (destination !== 'station' || mode !== 'loading')) return;
   closePanel();
   controls.reset();
-  say('clear');
   audio.stop();
   try {
-    replay ??= createReplay(world.renderer, world.environment, audio, leaveReplay);
+    const flight = createReplay(world.renderer, world.environment, audio, () => {
+      if (replay !== flight || mode !== 'replay') return;
+      replay = undefined;
+      flight.dispose();
+      if (lunar) return enterDeck(true);
+      mode = 'briefing';
+      dismissBrief = showStarBrief($('briefing'), reduced, () => {
+        dismissBrief = undefined;
+        if (mode === 'briefing') enterDeck(false);
+      });
+    }, () => reduced, destination);
+    replay = flight;
     $('hud').hidden = true;
     mode = 'replay';
-    replay.start();
+    flight.start();
     previous = performance.now();
   } catch (error) {
-    console.error('The simulator failed to start', error);
-    leaveReplay();
-    openPanel('Training offline');
-    label('p', 'The aircraft simulator is unavailable. Close this panel to continue the investigation.');
+    console.error('Approach startup failed', error);
+    unavailable();
   }
 }
 
@@ -491,6 +614,13 @@ function use() {
   if (!active()) return;
   updatePrompt();
   if (!near) return guide();
+  if (lunarWorld) {
+    if (tasks.phase() === 'secure' && near === 'core') return endLunar();
+    audio.cue('press');
+    openPanel(lunarStops[near].name, true);
+    tasks.open(near, content, advanceLunar, key => say(key, true));
+    return;
+  }
   if (!reduced) {
     world.interact();
     gestureUntil = performance.now() + 950;
@@ -526,11 +656,13 @@ function use() {
     label('p', logs[id].body);
     label('small', 'Engineer’s journal  ·  ' + found.size + ' of 4 logs recovered');
     if (id === 'plane') {
-      label('h3', 'Flight simulator');
-      label('p', 'Take the pilot’s seat and land the aircraft in a crosswind. This exercise leaves your dispatch unchanged.');
-      const fly = button('Fly final approach', flyApproach);
-      fly.className = 'prime';
-      fly.id = 'fly';
+      label('h3', 'Lunar transfer');
+      if (state.scene === 'solved' && !breach) {
+        label('p', 'Vesper is still running at the lunar data centre. This flight is one way. Recover any remaining station logs before you leave.');
+        const fly = button('Fly to the Moon', () => beginFlight('moon'));
+        fly.className = 'prime';
+        fly.id = 'fly';
+      } else label('p', 'Departure locked. Complete the dispatch handover at Main to clear the lunar flight.');
     }
     if (state.scene === 'solved' && found.size === 4) {
       showMemory(fresh);
@@ -561,32 +693,44 @@ function draw(dt) {
   const walking = active();
   const { dx, dz } = controls.update(dt, yaw);
   const x = player.x, z = player.z;
-  move(player, dx, dz);
+  if (lunarWorld) moveOnMoon(player, dx, dz);
+  else move(player, dx, dz);
   const speed = dt > 0 ? Math.hypot(player.x - x, player.z - z) / dt : 0;
   if (walking) {
     updatePrompt();
     if (speed > .1) $('keys').hidden = true;
   }
-  if (walking && player.z > 5 && !locationCue && !breach && !audio.talking()) {
+  if (!lunarWorld && walking && player.z > 5 && !locationCue && !breach && !audio.talking()) {
     locationCue = 'hangar';
     say('hangar');
   }
   audio.tick(dt, speed);
-  world.render(time, dt, player, yaw, pitch, speed, !$('radio').classList.contains('enemy') && audio.talking(), reduced);
+  if (lunarWorld) {
+    lunarWorld.render(time, dt, player, yaw, pitch, speed, tasks.phase(), reduced, !!shutdownUntil);
+  } else {
+    moonWindow.update(time, reduced);
+    world.render(time, dt, player, yaw, pitch, speed, !$('radio').classList.contains('enemy') && audio.talking(), reduced);
+  }
   updateMarker();
   dirty = false;
 }
 function frame(now) {
   const dt = Math.max(0, Math.min(.08, (now - previous) / 1000));
   previous = now;
-  if (mode === 'play' && focused && !document.hidden) incursion.advance(dt, reduced);
+  if (!lunarWorld && mode === 'play' && focused && !document.hidden) incursion.advance(dt, reduced);
   if (mode === 'replay' && !document.hidden) {
     time += dt;
     replay.frame(time, dt);
   }
-  if (mode === 'play' && !document.hidden && (active() || dirty || now < gestureUntil)) {
+  if (mode === 'play' && !document.hidden && (active() || dirty || shutdownUntil || now < gestureUntil)) {
     time += dt;
     draw(dt);
+    if (shutdownUntil && time >= shutdownUntil) {
+      shutdownUntil = 0;
+      $('hud').hidden = false;
+      audio.cue('buckle');
+      endLunar();
+    }
   }
   requestAnimationFrame(frame);
 }
@@ -595,7 +739,11 @@ function unavailable() {
   incursion.clear();
   controls.reset();
   if (panel.open) closePanel();
-  replay?.stop();
+  dismissBrief?.();
+  replay?.dispose();
+  lunarWorld?.dispose();
+  world?.dispose();
+  replay = dismissBrief = lunarWorld = world = moonWindow = undefined;
   audio.stop();
   mode = 'title';
   $('title').hidden = false;
@@ -617,21 +765,11 @@ async function enter() {
   await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
   try {
     world ??= createWorld(canvas, qualityLow);
-    player.x = yaw = pitch = time = gestureUntil = 0;
-    player.z = 3.35;
-    updateMission();
-    world.resetVega(player, yaw);
-    mode = 'play';
-    draw(0);
+    moonWindow ??= createMoonWindow(world.camera.parent);
     $('title').hidden = true;
-    $('hud').hidden = false;
-    $('keys').hidden = false;
     $('status').textContent = '';
     $('enter').disabled = $('watch').disabled = false;
-    previous = performance.now();
-    canvas.focus({ preventScroll: true });
-    audio.mode('play');
-    say('welcome');
+    beginFlight('station');
   } catch (error) {
     console.error('Station startup failed', error);
     unavailable();
@@ -639,7 +777,7 @@ async function enter() {
 }
 function filmFailure() {
   if (mode !== 'film') return;
-  $('cc').textContent = 'Playback unavailable. Choose Skip to enter the station.';
+  $('cc').textContent = 'Playback unavailable. Choose Begin approach to fly to the station.';
 }
 function playMovie() {
   try {
@@ -684,7 +822,7 @@ canvas.addEventListener('webglcontextlost', unavailable);
 // the attack on hold alongside the radio, also when the result panel is open.
 window.addEventListener('blur', () => { focused = false; });
 window.addEventListener('focus', () => { focused = true; previous = performance.now(); });
-window.addEventListener('resize', () => { world?.resize(qualityLow); replay?.resize(); dirty = true; });
+window.addEventListener('resize', () => { (lunarWorld || world)?.resize(qualityLow); replay?.resize(); dirty = true; });
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden) return;
   if (mode === 'film') movie.pause();
@@ -694,6 +832,8 @@ window.addEventListener('pagehide', event => {
   if (!event.persisted) {
     audio.stop();
     replay?.dispose();
+    dismissBrief?.();
+    lunarWorld?.dispose();
     world?.dispose();
   }
 });

@@ -11,6 +11,9 @@
   <link rel="stylesheet" href="game/mission.css">
   <link rel="stylesheet" href="game/breach.css">
   <link rel="stylesheet" href="game/replay.css">
+  <link rel="stylesheet" href="game/star-brief.css">
+  <link rel="stylesheet" href="game/lunar.css">
+  <link rel="stylesheet" href="game/lunar-chart.css">
   <link rel="stylesheet" href="game/chart.css">
   <script defer src="plan/prototype/model.js"></script>
   <script defer src="plan/evidence/record.js"></script>
@@ -36,7 +39,7 @@
       <div class="subtitle">The Last Slot</div>
       <p id="intro">Dispatch is frozen. One slot remains. Get the next shift’s report home.</p>
       <div class="row">
-        <button id="enter" class="prime">Enter station &nbsp; →</button>
+        <button id="enter" class="prime">Fly to the Observatory &nbsp; →</button>
         <button id="watch">▷ &nbsp; Arrival film &nbsp; 1:50</button>
       </div>
       <div class="row meta">
@@ -50,9 +53,10 @@
   <section id="cinema" aria-label="Arrival film" hidden>
     <video id="movie" preload="none" playsinline src="plan/intro/Flight.mp4" poster="plan/intro/Title.jpg"></video>
     <div id="cc" aria-live="off"></div>
-    <div class="row"><button id="hold">Pause</button><button data-sound>Sound on</button><button id="skip">Skip to station →</button></div>
+    <div class="row"><button id="hold">Pause</button><button data-sound>Sound on</button><button id="skip">Begin approach →</button></div>
   </section>
-  <section id="replay" hidden aria-label="Final approach simulator"></section>
+  <section id="replay" hidden aria-label="Orbital approach"></section>
+  <section id="briefing" hidden aria-label="Station briefing"></section>
   <section id="hud" aria-label="Flight controls" hidden>
     <div class="mast">
       <div class="insignia">

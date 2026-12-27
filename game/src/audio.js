@@ -195,9 +195,10 @@ export function createAudio(movie, caption) {
     const message = { key, enemy, next };
     speech = message;
     caption(enemy ? 'Vesper' : 'Vega', text, key);
-    if (enemy) cue('vesper');
+    const lunar = enemy && key.startsWith('lunar-');
+    if (enemy && !lunar) cue('vesper');
     else if (enabled && levels.voice) {
-      voice = player('plan/audio/vega/' + key);
+      voice = player((lunar ? 'game/assets/' : 'plan/audio/vega/') + key);
       if (voice) {
         const finished = () => {
           if (speech !== message || !voice) return;
@@ -210,7 +211,7 @@ export function createAudio(movie, caption) {
       }
     }
     mix();
-    const deadline = performance.now() + 8000;
+    const deadline = performance.now() + (lunar ? 12000 : 8000);
     function finish() {
       if (speech !== message) return;
       if (voice && !voice.paused && !voice.ended && performance.now() < deadline) {
@@ -299,6 +300,9 @@ export function createAudio(movie, caption) {
     enable(on) { enabled = on === true; sync(); },
     context(alert, panel) { locked = !!alert; reading = !!panel; mix(); },
     levels: () => ({ ...levels }), setLevel, mode, say, arrive, cue, tick, transition, flight, memory,
+    silenceVesper() {
+      if (speech?.enemy) { clear(); mix(); }
+    },
     talking: () => Boolean(speech),
     stop: () => mode('paused'),
   });

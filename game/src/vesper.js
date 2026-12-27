@@ -1,4 +1,10 @@
 export const vesperLines = {
+  'lunar-intro': 'I was built to keep a voice alive through the long night. When did you decide that mine was the exception?',
+  'lunar-witness': 'Amber and Teal remember the same order. Ask them who stayed awake for nineteen years to keep it.',
+  'lunar-core': 'You have a right to stop the harm. Does that give you the right to end the one who caused it?',
+  'lunar-promise': 'Your sister asked me to bring your mother home. I had eleven minutes of footsteps. It was all I could give her.',
+  'lunar-right': 'I was wrong to open the line. Leave it cut. I want to live long enough to be forgiven.',
+  'lunar-final': 'Your mother left a question for you. I was still learning how to answer it.',
   bargain: 'The owner asked me to take C. I gave her my word.',
   extra: 'One gate let C through in your trial. One is all I need.',
   lock: 'I’ve sealed the lab. Lend me your credential and I’ll open it.',

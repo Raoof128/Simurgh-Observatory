@@ -1,0 +1,70 @@
+.lunar-chart {
+  display: grid;
+  grid-template-columns: 1.35fr 1fr;
+  gap: clamp(1rem, 3vw, 2.4rem);
+  align-items: center;
+}
+.lunar-chart svg {
+  display: block;
+  width: 100%;
+  max-height: 66svh;
+  font-family: var(--mono);
+}
+.lunar-pin {color: #b1ccd9; cursor: pointer; touch-action: manipulation}
+.lunar-pin.complete {color: #84c7bb}
+.lunar-pin.objective {color: var(--gold)}
+.lunar-pin rect {stroke: currentColor; stroke-width: .14; fill: #0c1a26}
+.lunar-pin text {fill: currentColor; font-size: 1.72px; font-weight: 600}
+.lunar-pin.objective rect {fill: var(--gold)}
+.lunar-pin.objective text, .lunar-pin:is(.lit,:hover) text {fill: var(--night)}
+.lunar-pin:is(.lit,:hover) rect {fill: var(--ice); stroke: var(--ice)}
+.lunar-chart p {margin: 0 0 1rem; color: #d8e7ec}
+.lunar-chart button {
+  --ink: #acc5d0;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  text-align: left;
+  align-items: center;
+  gap: .22em 1.2em;
+  width: 100%;
+  padding: .9em 1em;
+  background: transparent;
+  box-shadow: none;
+  border: 0;
+  border-top: 1px solid #385163;
+  border-radius: 0;
+}
+.lunar-chart button span {grid-row: 1/3; font: 500 .94rem var(--mono); color: var(--ink)}
+.lunar-chart button strong {font-weight: 540; font-size: 1.06rem}
+.lunar-chart button small {grid-column: 2; font: .82rem/1.3 var(--mono); color: var(--ink)}
+.lunar-chart button.complete {--ink: #9bd7ca}
+.lunar-chart button[aria-current] {
+  --ink: var(--gold);
+  color: var(--gold);
+  background: #3a2e20;
+  border-color: #b78e51;
+}
+.lunar-chart button:enabled:is(:hover,:focus-visible) {--ink: var(--ice); background: #163343; color: white}
+.lunar-position {
+  display: flex;
+  align-items: center;
+  gap: .65em;
+  color: var(--ice);
+  padding-top: 1rem;
+  border-top: 1px solid #385163;
+  font-size: .94rem;
+}
+.lunar-position::before {
+  content: "";
+  width: .9em;
+  height: 1.1em;
+  background: currentColor;
+  clip-path: polygon(50% 0,100% 100%,50% 80%,0 100%);
+}
+@media (max-width: 42rem) and (orientation: portrait), (max-width: 32rem) {
+  .lunar-chart {grid-template-columns: 1fr; gap: .7rem}
+  .lunar-chart svg {max-height: min(37svh, 23rem)}
+  .lunar-chart p {margin-bottom: .7rem}
+  .lunar-chart button {padding: .68em .85em}
+  .lunar-position {padding-top: .65rem}
+}

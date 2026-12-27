@@ -307,8 +307,20 @@ export function createVega(scene) {
     root.add(side.contact);
   }
 
+  // The boots keep their travel direction. Let the chassis share a side
+  // glance so the gimbal never has to spin all the way round.
+  head.rotation.order = 'YXZ';
+  head.rotation.x = -.225;
+  const aim = new THREE.Vector3(), inverse = new THREE.Quaternion();
+  let twist = 0, attention = 0;
+
+  function turn(angle, target, step) {
+    const delta = (target - angle) * (1 - Math.exp(-14 * step));
+    return angle + THREE.MathUtils.clamp(delta, -5.5 * step, 5.5 * step);
+  }
+
   let cycle = 0, stride = 0, duty = .5, speech = 0, inflection = 0;
-  function animate(time, dt, speed, talking) {
+  function animate(time, dt, speed, talking, mood, viewer) {
     const v = THREE.MathUtils.clamp(speed, 0, 4.6);
     const step = THREE.MathUtils.clamp(dt, 0, .1);
     const cadence = .87 + .43*v;
@@ -329,17 +341,39 @@ export function createVega(scene) {
     // inside the two links' reach, including the overshoot after toe-off.
     body.position.y = .59 + .004*breath + moving*(.005-.013*Math.cos(phase*2)-.092*(.5-duty));
     torso.position.x = .014*lift*moving;
-    torso.rotation.y = .103*swing*moving;
+    const pilot = root.userData.pilot;
+    const target = viewer ?? pilot;
+    const looking = (target?.looking ?? pilot?.looking ?? !!viewer) === true &&
+      Number.isFinite(target?.x) && Number.isFinite(target.y) && Number.isFinite(target.z);
+    let bearing = 0;
+    if (looking) {
+      body.worldToLocal(aim.copy(target)).sub(torso.position);
+      bearing = Math.atan2(aim.x, aim.z);
+    }
+    attention = THREE.MathUtils.damp(attention, looking ? 1 : 0, 14, step);
+    twist = THREE.MathUtils.damp(twist, THREE.MathUtils.clamp(.28*bearing, -.45, .45), 8, step);
+    torso.rotation.y = twist + .103*swing*moving;
     torso.rotation.x = .09*moving;
-    head.rotation.y = -.75*torso.rotation.y + (.058+.047*speech)*Math.sin(1.85*time);
-    head.rotation.x = -.225 - torso.rotation.x + .11*moving + .024*breath +
+    let yaw = -.75*torso.rotation.y + (.058+.047*speech)*Math.sin(1.85*time);
+    let pitch = -.225 - torso.rotation.x + .11*moving + .024*breath +
       speech*(.049*Math.sin(time*8)+.031*Math.sin(time*4.3));
+    if (looking) {
+      // Work in the moving chassis frame. The optics sit above the pivot,
+      // so aim their forward axis at eye height even at arm's length.
+      aim.applyQuaternion(inverse.copy(torso.quaternion).invert()).sub(head.position);
+      const elevation = Math.atan2(aim.y, Math.hypot(aim.x, aim.z));
+      const offset = Math.asin(eyes.position.y / Math.max(.4, aim.length()));
+      yaw = THREE.MathUtils.clamp(Math.atan2(aim.x, aim.z), -1.35, 1.35);
+      pitch = THREE.MathUtils.clamp(offset - elevation, -.8, .45);
+    }
+    head.rotation.y = turn(head.rotation.y, yaw, step);
+    head.rotation.x = turn(head.rotation.x, pitch, step);
     head.rotation.z = .025*Math.cos(time*1.7) + .078*speech*Math.sin(time*3);
     aerial.rotation.x = -.54-.43*moving+.53*inflection+.047*breath+.09*lift*moving;
     aerial.rotation.z = -.082+.048*speech*Math.sin(time*8);
     const blink = Math.min(Math.abs(time%4.91-3.71), Math.abs(time%10.1-2.33));
     eyes.scale.y = .086 + .914*THREE.MathUtils.smoothstep(blink, .017, .108);
-    eyes.position.x = .009*Math.tanh(3*Math.sin(time*1.61))*(1-.68*speech);
+    eyes.position.x = .009*Math.tanh(3*Math.sin(time*1.61))*(1-.68*speech)*(1-attention);
     eyes.position.y = .166+.007*inflection+.003*breath;
     amber.emissiveIntensity = .94+1.4*inflection;
     signal.emissiveIntensity = 1.2+2.3*pulse;

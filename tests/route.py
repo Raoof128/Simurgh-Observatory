@@ -20,6 +20,8 @@ from playwright.sync_api import (
     sync_playwright,
 )
 
+from docking import dock_at_observatory
+
 ENTRY = Path(__file__).resolve().parents[1] / "index.html"
 TIMEOUT_MS = 20_000
 
@@ -75,8 +77,7 @@ def exercise(page: Page, snapshot: Callable[[str], None], *, low: bool = False) 
     page.goto(ENTRY.as_uri(), wait_until="domcontentloaded")
     expect(page.locator("#enter")).to_be_visible()
     snapshot("title")
-    page.locator("#enter").click()
-    expect(page.locator("#map")).to_be_visible()
+    dock_at_observatory(page)
     expect(use).to_be_hidden()
     if low:
         # Select detail through the pilot's controls, including on a device
