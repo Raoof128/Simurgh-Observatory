@@ -17,6 +17,8 @@ from playwright.sync_api import (
     sync_playwright,
 )
 
+from docking import dock_at_observatory
+
 ENTRY = Path(__file__).resolve().parents[1] / "index.html"
 TIMEOUT_MS = 20_000
 
@@ -91,7 +93,7 @@ def exercise(page: Page, screens: Path | None) -> None:
 
     page.add_init_script(LISTEN)
     page.goto(ENTRY.as_uri(), wait_until="domcontentloaded")
-    page.locator("#enter").click()
+    dock_at_observatory(page)
     wait_for_media("() => mediaProbe.played.includes('welcome.mp3')")
     expect(page.locator("#radio b")).to_have_text("Vega")
     welcome = page.locator("#radio span").inner_text()
@@ -159,7 +161,7 @@ def exercise(page: Page, screens: Path | None) -> None:
     pause()
     panel.get_by_role("button", name="Restart…").click()
     panel.get_by_role("button", name="Clear and return to title").click()
-    page.locator("#enter").click()
+    dock_at_observatory(page)
     expect(page.locator("#radio b")).to_have_text("Vega")
     page.keyboard.press("l")
     expand(history)

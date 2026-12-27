@@ -1,0 +1,270 @@
+"""Fly the offline campaign and shut down Vesper through the public controls.
+
+Run python3 tests/campaign.py --metal on macOS after building the game.
+Add --width 390 --height 844 --reduced to exercise the touch layout.
+"""
+
+import argparse
+import re
+import time
+from pathlib import Path
+
+from playwright.sync_api import Browser, Locator, Page, Route, expect, sync_playwright
+
+from audio import LISTEN
+from route import ENTRY, TIMEOUT_MS
+
+DOCK_TIMEOUT_MS = 100_000
+
+
+def exercise(page: Page, touch: bool, voiced: bool) -> None:
+    panel = page.locator("#panel")
+    content = panel.locator("#content")
+    briefing = page.locator("#briefing")
+    flight = page.locator("#replay")
+    deck_map = page.locator("#map")
+    enter = page.locator("#enter")
+    sound = page.locator("#title [data-sound]")
+    ending = content.locator("[data-lunar-end]")
+
+    def activate(button: Locator) -> None:
+        if touch:
+            button.tap()
+        else:
+            button.click()
+
+    def verify_voice(key: str) -> None:
+        if not voiced:
+            return
+        clip = f"lunar-{key}.mp3"
+        deadline = time.monotonic() + TIMEOUT_MS / 1000
+        while clip not in page.evaluate("mediaProbe.played"):
+            if time.monotonic() >= deadline:
+                raise AssertionError(f"No playback event for {clip}")
+            page.wait_for_timeout(50)
+
+    def silent() -> None:
+        if voiced:
+            return
+        played = page.evaluate("window.mediaProbe.played")
+        if played:
+            raise AssertionError(f"Muted campaign started playback: {played}")
+
+    def flight_leg(destination: str) -> None:
+        def cockpit_only(phase: str) -> None:
+            expect(flight).to_be_visible()
+            expect(flight).to_have_attribute("data-destination", destination)
+            expect(flight).to_have_attribute("data-phase", phase)
+            expect(enter).to_be_hidden()
+            expect(deck_map).to_be_hidden()
+            expect(briefing).to_be_hidden()
+            expect(panel).to_be_hidden()
+            if phase != "docked":
+                expect(proceed).to_be_hidden()
+
+        proceed = flight.locator('[data-flight="continue"]')
+        distance = flight.locator(".flight-data strong").first
+        cockpit_only("ready")
+        expect(distance).to_have_text("139 m")
+        expect(flight.locator('[data-flight="start"]')).to_be_enabled()
+        page.keyboard.press("Escape")
+        cockpit_only("ready")
+        activate(flight.locator('[data-flight="assist"]'))
+        cockpit_only("flying")
+        # Keep the normal flight simulation active. No private game hooks,
+        # forced landings, clock changes or shortcuts to the next chapter.
+        expect(distance).not_to_have_text("139 m")
+        page.keyboard.press("Escape")
+        cockpit_only("paused")
+        paused_at = distance.inner_text()
+        page.keyboard.press("m")
+        page.keyboard.press("e")
+        cockpit_only("paused")
+        expect(distance).to_have_text(paused_at)
+        activate(flight.locator('[data-flight="resume"]'))
+        cockpit_only("flying")
+        expect(proceed).to_be_visible(timeout=DOCK_TIMEOUT_MS)
+        cockpit_only("docked")
+        expect(distance).to_have_text("0 m")
+        page.keyboard.press("Escape")
+        cockpit_only("docked")
+        silent()
+        activate(proceed)
+        expect(flight).to_be_hidden()
+        print(f"{destination} approach, pause, resume and docking passed", flush=True)
+
+    def visit(station: str) -> None:
+        expect(panel).to_be_hidden()
+        expect(deck_map).to_be_visible()
+        activate(deck_map)
+        activate(panel.locator(f'[data-jump="{station}"]'))
+        expect(panel).to_be_hidden()
+        expect(page.locator("#use")).to_be_visible()
+        page.keyboard.press("e")
+        expect(panel).to_be_visible()
+        expect(ending).to_be_hidden()
+
+    def action(name: str) -> Locator:
+        return content.locator(f'[data-action="{name}"]')
+
+    def act(*names: str) -> None:
+        for name in names:
+            activate(action(name))
+
+    def locked_aircraft() -> None:
+        visit("plane")
+        expect(content).to_contain_text(re.compile(r"\blocked\b", re.IGNORECASE))
+        expect(content.locator("#fly")).to_have_count(0)
+        expect(flight).to_be_hidden()
+        page.keyboard.press("Escape")
+        expect(panel).to_be_hidden()
+
+    page.add_init_script(LISTEN)
+    page.goto(ENTRY.as_uri(), wait_until="domcontentloaded")
+    if not voiced:
+        activate(sound)
+    expect(sound).to_have_attribute("aria-pressed", str(voiced).lower())
+    activate(enter)
+    flight_leg("station")
+    expect(briefing).to_be_visible()
+    expect(deck_map).to_be_hidden()
+    activate(page.locator("#brief-finish"))
+    expect(briefing).to_be_hidden()
+    locked_aircraft()
+
+    visit("main")
+    act("USE", "PAIR", "EXTRA", "QUEUE", "WITHDRAW", "ARCHIVE")
+    visit("recorder")
+    activate(content.locator('[data-record="1"]'))
+    act("confirm")
+    visit("rover")
+    for tile in (2, 4, 8, 8):
+        activate(content.locator(f'[data-tile="{tile}"]'))
+    act("confirm")
+    visit("gate")
+    act("UNSURE", "STEP", "STEP", "STEP", "STEP", "STEP", "CHECK")
+    visit("archive")
+    act("BRIGHT", "DENIED", "FILE")
+    visit("rail")
+    act("REJECT")
+    # Opening the crossing is insufficient. The crew needs the actual handover.
+    locked_aircraft()
+    visit("main")
+    act("ISOLATE")
+    expect(content.locator(".mission-console")).to_have_attribute("data-scene", "solved")
+    act("EXPLORE")
+    visit("plane")
+    activate(content.locator("#fly"))
+    print("Star briefing, hub investigation and departure lock passed", flush=True)
+
+    flight_leg("moon")
+    status = content.get_by_role("status")
+    verify_voice("intro")
+    visit("core")
+    expect(action("L_STOP")).to_have_count(0)
+    page.keyboard.press("Escape")
+    visit("relay")
+    act("L_UPLINK")
+    expect(status).to_contain_text("No supply would remain")
+    expect(action("L_UPLINK")).to_have_attribute("aria-pressed", "true")
+    act("L_LOCAL", "L_UPLINK", "L_RELAY")
+    verify_voice("witness")
+    visit("witness")
+    act("L_AMBER", "L_ORDER", "L_RELEASE")
+    expect(status).to_contain_text("Vesper signed")
+    act("L_ORDER", "L_TEAL", "L_RELEASE")
+    verify_voice("core")
+    visit("core")
+    for key, line in (("promise", "eleven minutes"), ("right", "forgiven")):
+        activate(content.locator(f'[data-ask="lunar-{key}"]'))
+        expect(content.locator(".mission-voice")).to_contain_text(line)
+        verify_voice(key)
+    stop = action("L_STOP")
+    expect(stop).to_be_disabled()
+    act("L_PURGE")
+    expect(status).to_contain_text("Erase blocked")
+    act("L_TRIP")
+    expect(status).to_contain_text("Interlock closed")
+    expect(stop).to_be_disabled()
+    act("L_SEAL", "L_VAULT", "L_TRIP")
+    expect(ending).to_be_hidden()
+    expect(content.locator("#lunar-last")).to_contain_text("Your mother")
+    verify_voice("final")
+    expect(stop).to_be_enabled()
+    act("L_STOP")
+    expect(ending).to_be_visible()
+    expect(flight).to_be_hidden()
+    silent()
+    assert not page.evaluate(
+        "Array.from(mediaProbe.active).some(clip => clip.currentSrc.includes('/lunar-'))"
+    ), "Vesper was still speaking after shutdown"
+    page.keyboard.press("Escape")
+    activate(page.locator("#journal"))
+    activate(content.get_by_role("button", name="Read the last message"))
+    expect(ending).to_be_visible()
+    activate(page.locator("#lunar-restart"))
+    expect(enter).to_be_visible()
+    expect(ending).to_be_hidden()
+    expect(deck_map).to_be_hidden()
+    expect(flight).to_be_hidden()
+    expect(sound).to_have_attribute("aria-pressed", str(voiced).lower())
+    silent()
+    print("Lunar interlocks, evidence retention, shutdown and restart passed", flush=True)
+
+
+def check(browser: Browser, args: argparse.Namespace) -> None:
+    errors: list[str] = []
+    touch = args.width < 900
+    context = browser.new_context(
+        viewport={"width": args.width, "height": args.height},
+        reduced_motion="reduce" if args.reduced else "no-preference",
+        has_touch=touch,
+        service_workers="block",
+    )
+
+    def block_network(route: Route) -> None:
+        errors.append("Unexpected network request in offline campaign")
+        route.abort()
+
+    try:
+        context.route(re.compile(r"^https?://"), block_network)
+        context.set_offline(True)
+        page = context.new_page()
+        page.set_default_timeout(TIMEOUT_MS)
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        page.on("websocket", lambda _: errors.append("Unexpected WebSocket in offline campaign"))
+        page.on("console", lambda msg: errors.append(msg.text) if msg.type == "error" else None)
+        exercise(page, touch, args.voiced)
+        if errors:
+            raise AssertionError(errors)
+        print(f"Passed offline on Chromium {browser.version} at {args.width} × {args.height}")
+    finally:
+        context.close()
+
+
+def main() -> None:
+    cli = argparse.ArgumentParser(description=__doc__)
+    cli.add_argument("--browser", type=Path)
+    cli.add_argument("--metal", action="store_true")
+    cli.add_argument("--voiced", action="store_true", help="Verify all six lunar audio files play.")
+    cli.add_argument("--width", type=int, default=1280)
+    cli.add_argument("--height", type=int, default=720)
+    cli.add_argument("--reduced", action="store_true")
+    args = cli.parse_args()
+    if min(args.width, args.height) < 1:
+        cli.error("Width and height must be positive")
+    expect.set_options(timeout=TIMEOUT_MS)
+    flags = (
+        ["--enable-gpu", "--use-angle=metal"] if args.metal
+        else ["--enable-unsafe-swiftshader", "--use-angle=swiftshader"]
+    )
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(executable_path=args.browser, headless=True, args=flags)
+        try:
+            check(browser, args)
+        finally:
+            browser.close()
+
+
+if __name__ == "__main__":
+    main()

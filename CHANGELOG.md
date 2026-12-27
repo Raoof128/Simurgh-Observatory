@@ -4,6 +4,26 @@
 
 ## 27 December 2026
 
+### Combined lunar edition
+
+- The game prepares the station behind the title screen and the lunar data centre after docking. Both flights use the new cockpit.
+- Vega’s visor follows the pilot’s gaze in both locations. Her head and torso turn together while her feet keep pace beside the pilot.
+
+### Light at the lunar data centre
+
+- [Fly over the crater field](game/src/lunar-approach.js) and follow the approach lights to a raised dock. The ridges, dock and equipment cast shadows in the same direction on both sides of the airlock.
+- Walk past the equipment bays to see recessed aisles through eight windows. Scuffed deck plates catch highlights along exposed edges. Shadows under the rails, feet and consoles stay visible on Low.
+- The active console lights the deck on High. Removing Vesper’s battery extinguishes the lens, its reflected light and the server indicators. Reduced motion skips the moving reflection and settles the shutters immediately.
+- The [graphics guide](plan/lunar/GRAPHICS.md) covers the rendering techniques and the [offline lighting check](tests/lunar-light.py) measures the change in the iris and on the deck.
+
+### Lunar crossing
+
+- Start in the cockpit. Dock at the Observatory and read the [arrival briefing](game/src/star-brief.js) against the stars. The aircraft in the hangar stays grounded until a successful handover at Main. Its only outbound route leads to Vesper’s lunar data centre.
+- Both [approaches](game/src/replay.js) support manual steering, touch controls, flight assist, pause and retry. The lunar approach requires earlier braking and a slower arrival. Esc pauses the current leg. The old free-flight simulator is disabled.
+- The Moon is visible from the station. [Vega](game/src/motion.js) keeps pace alongside the engineer and meets their gaze. On the [lunar deck](game/src/lunar-world.js), she follows the walkable routes around the racks.
+- The [three lunar consoles](game/src/lunar-tasks.js) ask you to protect the air supply, corroborate a relay reading and preserve the crew archive. Vesper speaks in [six new recordings](plan/audio/README.md) about her mission and her right to live. You can ask her about your sister and about forgiveness at the core. Removing the battery ends her last transmission. The lunar story runs separately from the three saved dispatch comparisons.
+- The [manual landing check](tests/landing.py) exercises a missed approach and retry. The [offline campaign check](tests/campaign.py) covers both assisted flights, the departure lock, rejected actions at the lunar consoles, shutdown and restart. See the [play and test instructions](README.md#build-and-test).
+
 ### Raouf: Visual edition, third integration
 
 Still in progress on `art/last-slot-edition`. The public build on `main` is unchanged.

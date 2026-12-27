@@ -12,6 +12,7 @@ from pathlib import Path
 from playwright.sync_api import Browser, Page, Route, expect, sync_playwright
 
 from audio import LISTEN
+from docking import dock_at_observatory
 from route import ENTRY, TIMEOUT_MS
 
 # Observe the public integration event, never the private mission or frame clock.
@@ -87,8 +88,7 @@ def exercise(page: Page, reduced: bool) -> None:
     sound = page.locator("#title [data-sound]")
     sound.click()
     expect(sound).to_have_attribute("aria-pressed", "false")
-    page.locator("#enter").click()
-    expect(page.locator("#map")).to_be_visible()
+    dock_at_observatory(page, touch=reduced)
     visit("main")
     act("USE", "PAIR", "EXTRA", "QUEUE", "WITHDRAW", "ARCHIVE")
     visit("recorder")

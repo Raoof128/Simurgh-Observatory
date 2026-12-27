@@ -1,0 +1,43 @@
+/* Cold storage keeps the transcript separate from live radio traffic. */
+[data-lunar-end] {
+  color: #dce6e9;
+  font-size: clamp(1rem, 1.28vw, 1.12rem);
+  line-height: 1.5;
+}
+[data-lunar-end] h3 {
+  color: #f8ebd0;
+  margin: .28em 0 .65em;
+  font: 400 clamp(1.68rem, 3vw, 2.24rem)/1.1 Georgia, serif;
+}
+[data-lunar-end] small { color: #8ddcd4; letter-spacing: .055em; }
+[data-lunar-end] p { margin: .85em 0; text-wrap: pretty; }
+[data-lunar-end] blockquote {
+  margin: 1.3em 0;
+  padding-inline-start: 1em;
+  border-inline-start: 2px solid #d9a15a;
+  color: #f6e3bf;
+  font: italic 1.21em/1.39 Georgia, serif;
+}
+#lunar-restart { margin-top: .65em; }
+[data-lunar-task] .mission-voice { --signal: #ffac80; }
+[data-lunar-task] [role="status"]:empty { display: none; }
+[data-lunar-task="core"] [data-action="L_STOP"]:enabled {
+  color: #30170c;
+  background: #ffb488;
+  border-color: #ffe2c2;
+}
+[data-lunar-task="witness"] .mission-pair { grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr)); }
+@media (max-width: 540px) {
+  [data-lunar-task] .mission-row button { flex: 1 1 9rem; }
+  [data-lunar-task] .mission-row .mission-primary { flex-basis: 100%; }
+}
+[data-lunar-task] .mission-last {
+  color: #ffceac;
+  font: italic 1.1em/1.35 Georgia, serif;
+  text-wrap: pretty;
+}
+[data-lunar-task] .mission-row [data-ask] {
+  border-color: #728994;
+  background: #10212b;
+  font-weight: 450;
+}

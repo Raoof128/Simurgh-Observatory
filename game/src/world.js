@@ -17,6 +17,7 @@ import { clear, createFollower } from './motion.js';
 import { createMood } from './mood.js';
 import { MIRROR, createLight, createShadows, createVisibility } from './light.js';
 import { coverLens, frameLens } from './cutaway.js';
+import { built } from './warm.js';
 
 const EXPOSURE = 1.22;
 
@@ -67,7 +68,9 @@ export function framing(aspect, fov) {
   return { offset, lead, lean: Math.atan2(SHOULDER, lead) - Math.atan2(offset, lead) };
 }
 
-export function createWorld(canvas, lowQuality = false) {
+// Building the station takes long enough to be felt, so it is written in steps.
+// Between two of them the title can draw and answer.
+function* assemble(canvas, lowQuality) {
   // A context cannot gain antialiasing later. Low and the flight trainer draw
   // straight to it, so they must not depend on the quality at startup.
   const renderer = new THREE.WebGLRenderer({
@@ -119,20 +122,31 @@ export function createWorld(canvas, lowQuality = false) {
 
   try {
     resize();
+    yield;
     environment = reflections(renderer);
+    yield;
     scene.environment = environment.texture;
     light = createLight(scene);
     const room = createRoom(scene);
+    yield;
     const sky = createSky(scene);
+    yield;
     const floor = createFloor(scene);
+    yield;
     const startOfProps = scene.children.length;
     const hangar = createHangar(scene);
+    yield;
     const terminals = createTerminals(scene);
+    yield;
     const dock = createDock(scene);
     const instrument = createInstrument(scene);
+    yield;
     const lock = createLock(scene);
+    yield;
     const exhibits = createExhibits(scene);
+    yield;
     const vega = createVega(scene);
+    yield;
     // The pressure shell encloses the sun. Only opaque props cast into the bay.
     for (const prop of scene.children.slice(startOfProps)) {
       prop.traverse(mesh => {
@@ -150,6 +164,7 @@ export function createWorld(canvas, lowQuality = false) {
     });
     light.sun.castShadow = !lowQuality;
     const flock = createFlock(scene, instrument.perches);
+    yield;
     optics = createOptics(renderer, scene);
     const visibility = createVisibility(scene);
     shadows = createShadows(renderer, scene, light.sun);
@@ -225,10 +240,14 @@ export function createWorld(canvas, lowQuality = false) {
     }
     function draw(view) {
       // The flight trainer borrows this renderer. Hand it back as it was.
-      renderer.toneMappingExposure = look.exposure;
-      if (optics) optics.draw(view, lowQuality, look, daylight);
-      else renderer.render(scene, view);
-      renderer.toneMappingExposure = EXPOSURE;
+      const previous = renderer.toneMappingExposure;
+      try {
+        renderer.toneMappingExposure = look.exposure;
+        if (optics) optics.draw(view, lowQuality, look, daylight);
+        else renderer.render(scene, view);
+      } finally {
+        renderer.toneMappingExposure = previous;
+      }
     }
 
     function render(time, dt, player, yaw, pitch, speed, talking, reduced) {
@@ -281,41 +300,52 @@ export function createWorld(canvas, lowQuality = false) {
 
     // Everything a first frame would otherwise build one piece at a time with
     // the page frozen. Low and High need different shaders.
-    let prepared = null, preparing = null, hurry = false;
-    async function prepareAll() {
-      const low = lowQuality, pause = () => new Promise(resolve => setTimeout(resolve, 4));
+    let prepared = null, preparing = null;
+    async function prepareAll(calm) {
+      const low = lowQuality, pause = time => new Promise(resolve => setTimeout(resolve, time));
       if (!optics || prepared === low) return;
-      advance(0, 0, false);
+      advance(0, 0, mood.update(0, state.scene, locked, false), false);
       if (!low) shadows.compile();
       optics.compile(camera, low);
-      const building = () => renderer.info.programs.some(program => !program.isReady());
-      while (!disposed && building()) await pause();
+      await built(renderer, () => !disposed);
       const meshes = [];
       scene.traverse(object => {
         if (object.isMesh && !object.isReflector && object.layers.mask !== 1 << MIRROR) meshes.push(object);
       });
-      const hidden = mesh => {
-        for (let object = mesh; object; object = object.parent) if (!object.visible) return true;
-        return false;
-      };
       while (meshes.length) {
-        await pause();
+        await pause(4);
+        // Never take time from a flight. A panel or the title can spare it.
+        while (!disposed && !calm()) await pause(120);
         if (disposed || low !== lowQuality) return;
-        // Once someone is waiting, prepare only what would interrupt a gesture.
-        const batch = hurry ? meshes.splice(0).filter(hidden) : meshes.splice(-8);
-        if (batch.length) optics.rehearse(camera, low, batch);
+        optics.rehearse(camera, low, meshes.splice(-2));
       }
       prepared = low;
     }
-    function ready(waiting = false) {
-      hurry = waiting;
-      return preparing ??= prepareAll().finally(() => { preparing = null; });
-    }
+    const ready = (calm = () => true) => preparing ??= prepareAll(calm).finally(() => { preparing = null; });
 
     const settled = () => mood.settled(state.scene, locked) && instrument.settled() && flock.settled();
     return { ready, render, inspect, configure, snapMood: mood.snap, settled, resize, interact, dispose, renderer, camera, resetVega, environment: environment.texture };
   } catch (error) {
     dispose();
     throw error;
+  }
+}
+
+export function createWorld(canvas, lowQuality = false) {
+  const steps = assemble(canvas, lowQuality);
+  let step;
+  do step = steps.next(); while (!step.done);
+  return step.value;
+}
+
+// The same station, one step at a time. If `wanted` stops being true on the way,
+// the unfinished station releases what it had built and this rejects.
+export async function openWorld(canvas, lowQuality, wanted = () => true) {
+  const steps = assemble(canvas, lowQuality);
+  for (;;) {
+    const step = steps.next();
+    if (step.done) return step.value;
+    await new Promise(resolve => setTimeout(resolve, 4));
+    if (!wanted()) steps.throw(new Error('The station is no longer needed'));
   }
 }

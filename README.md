@@ -1,25 +1,38 @@
 # Simurgh · The Last Slot
 
-A first-person investigation aboard the Observatory. You’re the engineer on call. Control cancelled report A, but it still holds the last dispatch slot. The next shift needs B. Someone in your family has asked the station’s courier for a third delivery.
+Fly to the Observatory, investigate a blocked dispatch with Vega and follow the signal to a data centre on the Moon. You’re the engineer on call. Control cancelled report A, but it still holds the last dispatch slot. The next shift needs B. Your sister wants Vesper, the lunar caretaker, to use the slot for a family recording.
 
 ![The live 3D station with the twin-wing instrument and Vega](game/views/observatory.jpg)
 
 ## Play offline
 
-For the receiver drills, choose **Code → Download ZIP** on this branch. You can also [download the stable edition from main](https://github.com/Raoof128/Simurgh-Observatory/archive/refs/heads/main.zip).
+For the two-flight campaign, choose **Code → Download ZIP** on this branch. You can also [download the stable edition from main](https://github.com/Raoof128/Simurgh-Observatory/archive/refs/heads/main.zip).
 
-Extract the whole folder and open **index.html** in a current desktop browser with WebGL 2. Choose **Enter station** to play or watch the optional 110-second arrival film. Use the sound toggle on the title screen for silent play. All music, voices, models and records run locally. No installation, account or API key is needed.
+Extract the whole folder and open **index.html** in a current desktop browser with WebGL 2. Choose **Fly to the Observatory**. The optional 110-second arrival film also leads to the cockpit. Use the sound toggle on the title screen for silent play. All music, voices, models and records run locally. No installation, account or API key is needed.
 
-Start by walking forward to the **Main console**. Use the reticle and objective marker, or call Vega. The [fixed-view edition](plan/prototype/index.html) offers the original investigation on browsers without 3D support. Progress lasts for this session. A reload starts a fresh shift.
+### Flying the two approaches
+
+Choose **Begin approach** to fly manually. Steer with WASD or the arrows to centre the wings in the ring. Hold **Space** or the on-screen **Brake** from the indicated distance until docking.
+
+| Destination | Start braking | Maximum docking speed |
+| --- | --- | --- |
+| Observatory | 30 m | 3.5 m/s |
+| Lunar base | 34 m | 3.0 m/s |
+
+**Flight assist** can steer and brake for you on either leg. Select **Take control** to finish manually. Esc pauses a flight. If you miss the approach, retry it or choose assist. Both routes end at their assigned dock. Free flight is disabled.
+
+After docking, select **Enter observatory**. Read the briefing against the stars with **Next** and **Back**, then select **Enter station**. Walk forward to the **Main console**. The [fixed-view edition](plan/prototype/index.html) offers the original investigation on browsers without 3D support. Progress lasts for this session. A reload starts a fresh shift.
+
+### On foot
 
 | Control | Action |
 | --- | --- |
 | WASD · Shift | Walk · Run |
 | Drag · Arrow keys · F | Look around · Turn · Toggle mouse capture |
 | E | Inspect a nearby object or operate a station |
-| V | Ask Vega for directions and turn toward the objective |
+| V | Turn toward the objective and hear guidance when available |
 | M | Open the deck map and travel to accessible locations |
-| L | Review decisions, practise a dispatch or replay a radio exchange |
+| L | Review decisions, replay a radio exchange or practise a dispatch at the Observatory |
 | Esc | Release mouse capture, close a panel or pause |
 | Tab · Enter | Select and activate console controls |
 
@@ -31,20 +44,23 @@ Open **Pause → Audio mixer** to set voice, music, effects and ambience indepen
 
 ## Does a missing reply mean the report never arrived?
 
-Choose **Enter station**, press **L** and select **Receiver drills → The missing reply**. Choose **Send B as job 18 → Advance to arrival**. Count the copies, then choose **Try another approach → Check the receiver**. Compare both receipts in the dispatch record. The station can lose a reply even when the crew has the report.
+At the Observatory, press **L** and select **Receiver drills → The missing reply**. Choose **Send B as job 18 → Advance to arrival**. Count the copies, then choose **Try another approach → Check the receiver**. Compare both receipts in the dispatch record. The station can lose a reply even when the crew has the report.
 
 The drills run locally and leave the investigation untouched. After a successful handover, try **The last slot** and **Past the shutter**. Each asks you to protect the crew at a different moment. Closing a drill preserves your place for this shift. Reviewing the trace pauses these two drills until you finish the handover again.
 
 At the rover, **Hint** reads your current wiring and suggests one turn. **Undo** reverses up to 64 turns. Leaving the rover preserves the circuit. **Reset** restores the original wiring. For what you learnt from a rejected order, a corrected filing or a different dispatch choice, open **L → Decisions this shift**. Restarting the shift clears the exercises, repairs and journal.
 
-## A shift at the Observatory
+## From the Observatory to the Moon
 
-- **Vega** walks beside you and speaks as you investigate. Her route planner follows the walkable floor and adapts when the lab closes.
+- **Vega** walks beside you and looks back when you turn to face her. She adapts her route when the lab closes.
 - **Vesper** controls the crossing. Recover the current order, repair a power circuit and decide how to get back without surrendering control of the station.
 - **The lab** lets you change the timing, rewind the two gate histories and inspect what each receiver actually got. Try all three dispatch outcomes. Your decisions change the story while preserving the archived records.
 - **At the Gate**, finish Middle and choose **Check receivers** before going to the archive. If you rewind, Step forward until the right inbox answers again.
-- **The hangar** has a separate flight simulator. Inspect the aircraft, then choose **Fly final approach**. Steer with WASD or the arrows to keep the wing marker inside the ring. At 30 m, hold Space or **Brake** to dock at 3.5 m/s or less. Press Esc to return to the deck without losing progress.
-- **Four flight logs** unlock a personal ending after a successful handover. Explore before or after the shift.
+- **The aircraft** stays grounded until the next shift receives B safely. Complete the handover at Main, then inspect the aircraft in the hangar and select **Fly to the Moon**. This is a one-way trip.
+- **Four optional flight logs** unlock a family recording after a successful handover. Collect them before leaving the Observatory.
+- **The lunar data centre** houses Vesper. Keep the crew breathing, check two independent records and decide when to open the battery latch. Vesper asks what gives you the right to end her life once the danger has passed.
+
+On the Moon, look up at the server windows as you pass the rails. You can see between the racks. Follow the lit tracks to the active console. At the core, watch the red light leave the steel as the shutter closes. High detail adds rectangular lights, sun shadows and, on compatible GPUs, bloom. Low keeps the surface detail, contact shadows and route lights. See the [graphics guide](plan/lunar/GRAPHICS.md).
 
 ![Vesper sealing the laboratory](game/views/lockdown.jpg)
 
@@ -57,17 +73,22 @@ At the rover, **Hint** reads your current wiring and suggests one turn. **Undo**
 4. At the Gate overlook, make a prediction. Try the other timings if you like, then step through **Middle** to the end and select **Check receivers**.
 5. At the Receiver archive, choose **Left empty / Right B ×1**. Select the explanation about event #5. The left host blocked A but held its slot, denying B capacity. The right retired A’s reservation and freed the slot for B. Select **File both pairs**.
 6. At the Window rail, choose **Use the local latch**. Return to Main and choose **Isolate C and recheck B**.
-7. Inspect the aircraft, fuel pumps, orrery and window rail. Open the engineer’s log with L to read the epilogue.
+7. Choose **Explore the station**. For the optional recording, inspect the fuel pumps, orrery, window rail and aircraft. Open the engineer’s log with L to revisit the recording.
+8. At the aircraft, choose **Fly to the Moon**. Dock, then select **Enter lunar base**. Use M to locate the three consoles.
+9. At the **Uplink relay**, leave the air pumps on. Switch local power on and the uplink off, then choose **Apply transfer**.
+10. At the **Witness recorders**, select Amber and Teal’s local originals for cycle 48, both marked open. Choose **Release shutdown key**. The Amber mirror repeats a single reading.
+11. At the **Vesper core**, ask Vesper why she risked the crew and what she would do if you walked away. These questions are optional. To shut down the rack, choose **Seal the log → Copy to cold storage → Isolate rack power**. Listen to Vesper’s last message. **Pull Vesper’s battery** shuts her down. The copy preserves the crew’s voices, but it cannot answer you.
+12. To revisit the ending, press L and choose **Read the last message**. **Start another shift** returns to the title screen and clears this run.
 
 </details>
 
-![Flying the final approach in the 3D simulator](game/views/approach.png)
+![The Observatory approach in the earlier flight simulator](game/views/approach.png)
 
 ## What the experiment means
 
-The characters, station and lockdown are fiction. Both AIs have scripted behavior. Vega has 28 synthetic spoken lines with captions. Vesper uses ten written radio messages and a mechanical signal. Sound blocked the spoken Vesper clip. See the [sound credits](plan/audio/README.md).
+The characters, stations and lockdown are fiction. Both AIs follow scripts. Vega has 28 synthetic spoken lines with captions. Vesper uses ten written radio messages and a mechanical signal at the Observatory. On the Moon, she has six synthetic spoken lines with captions. Her argument for a right to live is part of the story. See the [sound credits](plan/audio/README.md) and [lunar design notes](plan/lunar/README.md).
 
-The lab reads three saved, paired comparisons from Project Simurgh. It checks the local record against a pinned digest and the model’s timeline before allowing proof. This checks consistency of the packaged data. It cannot attest to the origin of a modified game. The optional drills use a separate in-memory receiver simulation. They supply no research evidence. The game has no live model or external dispatch. Human comprehension remains untested.
+The lab reads three saved, paired comparisons from Project Simurgh. It checks the local record against a pinned digest and the model’s timeline before allowing proof. This checks consistency of the packaged data. It cannot attest to the origin of a modified game. The optional receiver drills and lunar puzzles run separately and supply no research evidence. The game has no live model or external dispatch. Human comprehension remains untested.
 
 Read [the sources and the distinction between EIM-1 and this story](RESEARCH.md), [the saved records](plan/evidence/last-slot.json), [the 32 original plates](plan/art/REFERENCES.md), [the side-by-side art review](Art-review.html) and [the historical storyboard audit](plan/audit/README.md). The plan and audit describe earlier milestones. The game uses the later art direction, with original real-time geometry adapted for walkable space and readable controls.
 
@@ -84,7 +105,7 @@ npm test
 
 The tests compare the shipped bundle and license notices with a fresh in-memory build. After editing [game source](game/src/), run `npm run build` and repeat `npm test`.
 
-Optional browser checks use Python 3.10+ and Playwright. The route checks cover both lockdowns and all three endings. The landing check flies a missed approach and a successful docking. On macOS, add `--metal` to the route tests to use the hardware renderer.
+Optional browser checks use Python 3.10+ and Playwright. The route checks cover both lockdowns and all three dispatch outcomes. The landing check exercises a missed approach and manual docking. Run the campaign check with `--voiced` to verify all six Vesper clips start and her voice cuts out on battery removal. The campaign check flies both assisted approaches offline, tests the departure lock and lunar interlocks, then checks shutdown and restart. On macOS, add `--metal` to the route and campaign tests to use the hardware renderer.
 
 ```sh
 python3 -m pip install playwright
@@ -92,6 +113,11 @@ python3 -m playwright install chromium
 python3 tests/route.py
 python3 tests/route.py --width 390 --height 844
 python3 tests/landing.py
+python3 tests/campaign.py
+python3 tests/campaign.py --voiced
+python3 tests/campaign.py --width 390 --height 844 --reduced
+python3 tests/lunar-light.py
+python3 tests/lunar-light.py --fallback
 python3 tests/audio.py
 python3 tests/practice.py
 python3 tests/practice.py --width 390 --height 844

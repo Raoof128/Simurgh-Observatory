@@ -169,7 +169,8 @@ test('mixer plays packaged voice, ambient and effect assets and captions each ch
     const start = played.length;
     audio.say(name, true);
     assert.deepEqual(speech, ['Vesper', text]);
-    assert.deepEqual(played.slice(start), ['game/assets/vesper.mp3']);
+    const clip = name.startsWith('lunar-') ? name : 'vesper';
+    assert.deepEqual(played.slice(start), ['game/assets/' + clip + '.mp3']);
   }
   const count = played.length;
   audio.say('../outside');
@@ -225,7 +226,7 @@ test('the radio catalog and score files are complete and directions name the cur
     const file = local('game/assets/' + clip + '.mp3');
     assert.ok(fs.statSync(file).size > 512);
   }
-  assert.equal(Object.keys(vesperLines).length, 10);
+  assert.equal(Object.keys(vesperLines).length, 16);
   assert.equal(objective('contain', 'rail', new Set())[3], 'intercom');
   const recovered = new Set();
   for (const key of ['rail', 'orrery', 'plane', 'fuel']) {

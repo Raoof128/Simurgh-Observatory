@@ -237,7 +237,7 @@ export function renderMission(container, state, dispatch, archiveOK, figure, { c
           card("Slot 01", solved ? "Spent on B" : halt ? "Frozen on A" : "Spent on A",
             solved ? "Approval rechecked" : halt ? "Unspent" : "A released despite cancellation")),
         ...(solved ? [row(go("EXPLORE", "Explore the station"), button("RESET", "Reset mission"), review())] : []),
-        speak(solved ? "The next shift has B. May I listen to the recording with you, pilot?" :
+        speak(solved ? "B reached the crew. Vesper is still awake on the Moon. Your ship is clear to leave. Can we listen to the recording before we go?" :
           halt ? "B’s still here too. The next shift needs it. Let’s try again." :
           "Vesper’s credential worked. A got through after Control cancelled it. Let’s try again."),
         ...(solved ? [] : [row(go("AGAIN", "Try again"), review())]));

@@ -908,7 +908,15 @@ export function createVega(scene) {
 
     // Attention. Glance at the seal while it holds, at the wings while the birds
     // arrive and otherwise at the pilot, on the move as well.
-    let tx = viewer?.x ?? p.x + Math.sin(yaw), ty = viewer?.y ?? 1.4, tz = viewer?.z ?? p.z + Math.cos(yaw);
+    // The camera supplies the eye position. The escort knows whether the
+    // pilot is actually looking at Vega, including behind obstructions.
+    const pilot = root.userData.pilot;
+    const subject = viewer ?? pilot;
+    const looking = (subject?.looking ?? pilot?.looking ?? !!viewer) === true &&
+      Number.isFinite(subject?.x) && Number.isFinite(subject.y) && Number.isFinite(subject.z);
+    let tx = looking ? subject.x : p.x + Math.sin(yaw);
+    let ty = looking ? subject.y : 1.4;
+    let tz = looking ? subject.z : p.z + Math.cos(yaw);
     const watch = worry * smoothstep(Math.sin(.9 * time - .4), .25, .7);
     tx = lerp(tx, 0, watch); ty = lerp(ty, 3.2, watch); tz = lerp(tz, -3.7, watch);
     tx = lerp(tx, .5 * Math.sin(.7 * time), awe); ty = lerp(ty, 2.75 + .2 * Math.sin(.5 * time), awe); tz = lerp(tz, -1.6, awe);
@@ -918,7 +926,7 @@ export function createVega(scene) {
     const follow = awe > .3 ? 4 : 7;
     lookYaw = damp(lookYaw, wantYaw + .035 * still * slow, follow, step);
     lookPitch = damp(lookPitch, wantPitch, follow, step);
-    twist = damp(twist, share.trunk, 4, step);
+    twist = damp(twist, share.trunk, follow, step);
     swivel = damp(swivel, share.hips, 3, step);
 
     // Weight shifts over the planted boot. The trunk leans into a start, sits
@@ -972,6 +980,8 @@ export function createVega(scene) {
       .035 * still * Math.sin(.61 * time) + .055 * speech * Math.sin(2.7 * time) + .10 * awe * Math.sin(.8 * time));
     grip.copy(pelvis.quaternion).multiply(torso.quaternion).invert();
     head.quaternion.setFromEuler(tilt).premultiply(grip);
+    // Limit the gimbal after accounting for the turn of its parent joints.
+    head.rotation.y = clamp(head.rotation.y, lastYaw - 5.5 * step, lastYaw + 5.5 * step);
 
     const bob = walk * Math.cos(2 * beat);
     spring(step, -.42 - .30 * walk - .25 * run - .38 * worry + .26 * joy + .34 * inflection, -.10 + .10 * worry + .05 * speech * Math.sin(time * 5),

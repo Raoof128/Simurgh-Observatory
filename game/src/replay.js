@@ -2,39 +2,89 @@ import * as THREE from 'three';
 import { createSky } from './sky.js';
 import { createCockpit } from './cockpit.js';
 import { createApproach } from './approach.js';
+import { lunarSun } from './lunar-light.js';
+import { createLunarApproach } from './lunar-approach.js';
+import { built } from './warm.js';
 import { releaseScene } from './world.js';
 
 const { clamp, damp } = THREE.MathUtils;
-const DISTANCE = 139, BRAKE_AT = 30, CRUISE = 6.9, LIMIT = 3.5;
+const DISTANCE = 139;
+const routes = {
+  station: {
+    name: 'Observatory', call: '01   /   Orbital approach', cruise: 7.8, brakeAt: 30,
+    limit: 3.5, crawl: 3, deceleration: 2.2, width: 1.2, height: .78,
+    clearance: 'Enter observatory',
+  },
+  moon: {
+    name: 'Lunar base', call: '02   /   Lunar approach', cruise: 8.6, brakeAt: 34,
+    limit: 3, crawl: 2.55, deceleration: 2.05, width: 1.05, height: .72,
+    clearance: 'Enter lunar base',
+  },
+};
 const bindings = new Map([
   ['KeyA', 'left'], ['ArrowLeft', 'left'], ['KeyD', 'right'], ['ArrowRight', 'right'],
   ['KeyW', 'up'], ['ArrowUp', 'up'], ['KeyS', 'down'], ['ArrowDown', 'down'], ['Space', 'brake'],
 ]);
 
-function initialFlight() {
-  return { x: 0, y: 0, vx: 0, vy: 0, speed: CRUISE, range: DISTANCE, braking: false };
+export function initialFlight(destination = 'station', assisted = false) {
+  if (typeof destination !== 'string' || !Object.hasOwn(routes, destination)) {
+    throw new RangeError('Unknown flight destination');
+  }
+  const lunar = destination === 'moon';
+  return {
+    destination, assisted: assisted === true, x: lunar ? 2.1 : -1.35, y: lunar ? -.62 : .24,
+    vx: 0, vy: 0, speed: routes[destination].cruise, range: DISTANCE, braking: false,
+  };
 }
 
-// Repeatable drift along the route lets the pilot learn each correction.
-// Thrusters damp residual velocity when released, but retain position.
-function advance(flight, dt, side, lift, brake) {
-  const f = flight;
-  const progress = clamp((DISTANCE - f.range) / 120, 0, 1);
-  const drift = Math.sin(3 * Math.PI * progress);
-  const heave = Math.sin(2 * Math.PI * progress);
-  f.vx = damp(f.vx, side * 2.75 + drift * .94, 6, dt);
-  f.vy = damp(f.vy, lift * 1.8 - heave * .56, 6, dt);
-  f.x = clamp(f.x + f.vx * dt, -3.8, 3.8);
-  f.y = clamp(f.y + f.vy * dt, -1.9, 1.9);
-
-  // Wheel brakes engage only once the landing gear reaches the runway.
-  f.braking = f.range <= BRAKE_AT && brake;
-  const speed = clamp(f.speed + (f.braking ? -1.6 : .85) * dt, 2.7, CRUISE);
-  f.range = Math.max(0, f.range - (f.speed + speed) * .5 * dt);
-  f.speed = speed;
+// The dial, guidance and terminal result use a single elliptical clearance
+// envelope. An overspeed arrival is unsafe even with an exact centreline.
+export function flightFix(f) {
+  const route = routes[f.destination];
+  const x = f.x / route.width, y = f.y / route.height;
+  const aligned = Math.hypot(x, y) <= 1;
+  const safe = f.speed <= route.limit;
+  const steer = Math.abs(x) >= Math.abs(y)
+    ? (x > 0 ? 'Steer left' : 'Steer right')
+    : (y > 0 ? 'Steer down' : 'Steer up');
+  return {
+    x, y, aligned, safe,
+    course: aligned ? 'Aligned' : steer,
+    docked: f.range === 0 && aligned && safe,
+  };
 }
 
-function guidance(root) {
+function axis(value) {
+  return Number.isFinite(value) ? clamp(value, -1, 1) : 0;
+}
+
+// The two final approaches have different closing speeds and lateral drift.
+// Positional error persists after a correction. Assist steers the same vehicle
+// and brakes in the same capture zone, without snapping to the pad.
+export function advanceFlight(f, seconds, side = 0, lift = 0, brake = false) {
+  if (!(seconds > 0) || !Number.isFinite(seconds) || !f.range) return;
+  const route = routes[f.destination], lunar = f.destination === 'moon';
+  const duration = Math.min(seconds, .1);
+  const count = Math.ceil(duration * 120), dt = duration / count;
+  const roll = axis(side), pitch = axis(lift);
+  for (let i = 0; i < count && f.range > 0; i++) {
+    const u = clamp((DISTANCE - f.range) / (DISTANCE - route.brakeAt), 0, 1);
+    const drift = lunar ? -.96 * Math.sin(3 * Math.PI * u) : .95 * Math.sin(3 * Math.PI * u);
+    const heave = lunar ? -.62 * Math.sin(3 * Math.PI * u) : -.48 * Math.sin(2 * Math.PI * u);
+    const steer = f.assisted ? axis((-1.45 * f.x - .2 * f.vx - drift) / 2.75) : roll;
+    const climb = f.assisted ? axis((-1.45 * f.y - .2 * f.vy - heave) / 1.8) : pitch;
+    f.vx = damp(f.vx, steer * 2.75 + drift, 6, dt);
+    f.vy = damp(f.vy, climb * 1.8 + heave, 6, dt);
+    f.x = clamp(f.x + f.vx * dt, -3.8, 3.8);
+    f.y = clamp(f.y + f.vy * dt, -1.9, 1.9);
+    f.braking = f.range <= route.brakeAt && (f.assisted || brake === true);
+    const speed = clamp(f.speed + (f.braking ? -route.deceleration : .85) * dt, route.crawl, route.cruise);
+    f.range = Math.max(0, f.range - (f.speed + speed) * .5 * dt);
+    f.speed = speed;
+  }
+}
+
+function guidance(root, route) {
   function add(tag, className, text = '', parent = root) {
     const node = document.createElement(tag);
     node.className = className;
@@ -43,10 +93,14 @@ function guidance(root) {
     parent.append(node);
     return node;
   }
-  const exit = add('button', 'flight-exit', 'Return to deck ');
-  add('kbd', '', 'Esc', exit);
-  exit.setAttribute('aria-keyshortcuts', 'Escape');
+  root.setAttribute('aria-label', route.name + ' flight controls');
+  const pause = add('button', 'flight-pause', 'Pause');
+  pause.dataset.flight = 'pause';
+  pause.setAttribute('aria-keyshortcuts', 'Escape');
+  add('kbd', '', 'Esc', pause);
+
   const meter = add('div', 'flight-meter');
+  add('div', 'flight-call', route.call, meter);
   const dial = add('div', 'flight-dial', '', meter);
   dial.setAttribute('aria-hidden', 'true');
   const ring = add('div', 'flight-ring', '', dial);
@@ -60,6 +114,10 @@ function guidance(root) {
   course.setAttribute('role', 'status');
   const brake = add('div', 'flight-brake', '', meter);
   brake.setAttribute('role', 'status');
+  const track = add('div', 'flight-track', '', meter);
+  track.style.setProperty('--capture', (100 * route.brakeAt / DISTANCE) + '%');
+  track.setAttribute('aria-hidden', 'true');
+  const progress = add('div', 'flight-progress', '', track);
 
   const controls = add('div', 'flight-controls');
   const hints = add('div', 'flight-keys', '', controls);
@@ -75,25 +133,31 @@ function guidance(root) {
     button.setAttribute('aria-label', id === 'brake' ? 'Hold to brake' : 'Steer ' + id);
     buttons.push(button);
   }
+  const manual = add('button', 'flight-manual', 'Flight assist on   /   Take control');
+  manual.dataset.flight = 'manual';
 
   const panel = add('div', 'flight-panel');
   const message = add('div', 'flight-message', '', panel);
   message.setAttribute('role', 'status');
   const heading = add('h2', '', '', message);
   const body = add('p', '', '', message);
-  const action = add('button', 'prime', '', panel);
+  const commands = add('div', 'flight-commands', '', panel);
+  const action = add('button', 'prime', '', commands);
+  const assist = add('button', 'flight-assist', 'Flight assist', commands);
+  assist.dataset.flight = 'assist';
   action.setAttribute('aria-describedby', 'flight-instructions');
   body.id = 'flight-instructions';
-  return { exit, meter, wings, range, speed, course, brake, controls, buttons, panel, heading, body, action };
+  return { pause, meter, wings, range, speed, course, brake, progress, controls, buttons, manual,
+    panel, heading, body, action, assist };
 }
 
 function setText(node, text) {
   if (node.textContent !== text) node.textContent = text;
 }
 
-function illuminate(scene, camera) {
-  const sun = new THREE.DirectionalLight(0xffd19b, 3.25);
-  sun.position.set(-12, 6, -7);
+function illuminate(scene, camera, lunar) {
+  const sun = lunar ? lunarSun() : new THREE.DirectionalLight(0xffd19b, 3.25);
+  if (!lunar) sun.position.set(-12, 6, -7);
   const arch = new THREE.PointLight(0xffae58, 95, 17);
   arch.position.set(0, 3.2, 3);
   const yoke = new THREE.PointLight(0xffbd7c, .88, 2);
@@ -102,19 +166,23 @@ function illuminate(scene, camera) {
   scene.add(camera, arch, sun, new THREE.HemisphereLight(0xc3defc, 0x667794, 1.08));
 }
 
-export function createReplay(renderer, environment, audio, exit, still) {
+export function createReplay(renderer, environment, audio, onDock, still, destination = 'station') {
+  let flight = initialFlight(destination);
+  const route = routes[destination], lunar = destination === 'moon';
   const root = document.getElementById('replay');
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(64, 1, .02, 420);
+  const motion = still ? null : matchMedia('(prefers-reduced-motion: reduce)');
+  const reducedMotion = still ?? (() => motion.matches);
   let sky, cockpit, approach, ui;
   try {
     scene.environment = environment;
     scene.environmentIntensity = .46;
-    illuminate(scene, camera);
-    sky = createSky(scene);
-    approach = createApproach(scene);
+    illuminate(scene, camera, lunar);
+    if (!lunar) sky = createSky(scene);
+    approach = lunar ? createLunarApproach(scene) : createApproach(scene);
     cockpit = createCockpit(camera);
-    ui = guidance(root);
+    ui = guidance(root, route);
   } catch (error) {
     releaseScene(scene);
     root.replaceChildren();
@@ -122,22 +190,20 @@ export function createReplay(renderer, environment, audio, exit, still) {
   }
 
   const keys = new Set(), fingers = new Map();
-  let session, flight, phase = 'off';
+  let session, phase = 'off', delivered = false, drawable = false;
   let enginePower = null, brakeHeard = false;
+  let lastBank = 0;
 
   function updateEngine() {
     let power = null;
     if (phase === 'flying') {
-      // Leave headroom for course corrections. Quantize the load so a steady
-      // approach doesn't write to the audio player on every rendered frame.
       const thrust = Math.min(1, Math.hypot(flight.vx / 2.75, flight.vy / 1.8));
-      power = Math.round(84 * flight.speed / CRUISE + 16 * thrust) / 100;
+      power = Math.round(84 * flight.speed / route.cruise + 16 * thrust) / 100;
     }
     if (power === enginePower) return;
     enginePower = power;
     audio.flight(power);
   }
-
   function held(name) {
     for (const code of keys) if (bindings.get(code) === name) return true;
     for (const id of fingers.values()) if (id === name) return true;
@@ -148,98 +214,123 @@ export function createReplay(renderer, environment, audio, exit, still) {
     fingers.clear();
     for (const button of ui.buttons) button.classList.remove('held');
   }
-
-  function panel(phaseName, title, message, label) {
-    phase = phaseName;
+  function change(next) {
+    phase = next;
+    root.dataset.phase = next;
+    ui.pause.hidden = next !== 'flying';
+    ui.manual.hidden = next !== 'flying' || !flight.assisted;
+    ui.controls.hidden = next !== 'flying' || flight.assisted;
+    ui.panel.hidden = next === 'flying';
     updateEngine();
+  }
+  function panel(next, title, message) {
     clearInputs();
-    ui.controls.hidden = true;
-    ui.panel.hidden = false;
+    const docked = next === 'docked', paused = next === 'paused';
     ui.heading.textContent = title;
     ui.body.textContent = message;
-    ui.action.textContent = label;
+    ui.action.dataset.flight = docked ? 'continue' : paused ? 'resume' : 'start';
+    ui.action.textContent = docked ? route.clearance : paused ? 'Resume' :
+      next === 'missed' ? 'Retry approach' : 'Begin approach';
+    ui.assist.hidden = docked || paused;
+    change(next);
     ui.action.focus({ preventScroll: true });
   }
   function pause() {
-    if (phase === 'flying') {
-      panel('paused', 'Approach paused', instructions(), 'Resume');
-      audio.stop();
-    }
+    if (phase !== 'flying') return;
+    panel('paused', 'Approach paused', flight.assisted ?
+      'Flight assist is holding your course. Resume to continue the approach.' : instructions());
+    audio.stop();
   }
   function instructions() {
     const touch = matchMedia('(any-pointer: coarse), (max-width: 760px)').matches;
     const steer = touch ? 'the arrows' : 'WASD or arrows';
     const brake = touch ? 'Brake' : 'Space';
-    return 'Use ' + steer + ' to keep the wing marker inside the ring. At 30 m, hold ' +
-      brake + ' until docking at ' + LIMIT + ' m/s or less.';
+    return 'Use ' + steer + ' to centre the wings in the ring. At ' + route.brakeAt +
+      ' m, hold ' + brake + ' to slow below ' + route.limit + ' m/s. Flight assist can fly this leg for you.';
   }
-  function fly() {
-    if (document.hidden || phase === 'flying') return;
+  function fly(assisted = false) {
+    if (document.hidden || !['ready', 'missed', 'paused'].includes(phase)) return;
     if (phase !== 'paused') {
-      flight = initialFlight();
+      flight = initialFlight(destination, assisted);
       brakeHeard = false;
+      lastBank = 0;
+      readout();
     }
-    phase = 'flying';
     audio.mode('play');
-    ui.panel.hidden = true;
-    ui.controls.hidden = false;
+    change('flying');
     root.focus({ preventScroll: true });
-    updateEngine();
+  }
+  function takeControl() {
+    if (phase !== 'flying' || !flight.assisted) return;
+    flight.assisted = false;
+    change('flying');
+    root.focus({ preventScroll: true });
+  }
+  function confirm() {
+    if (phase !== 'docked') return fly();
+    // Stop listeners before handing control to the next scene. A double click
+    // cannot re-enter the docking callback or dispatch another transition.
+    if (delivered || document.hidden) return;
+    delivered = true;
+    stop();
+    onDock();
   }
 
   function readout() {
-    const f = flight;
-    // The instrument normalizes the rectangular portal's different safety
-    // margins. The centre dot crossing the ring is the actual pass boundary.
-    const x = f.x / 1.2, y = f.y / .78;
-    const aligned = Math.hypot(x, y) <= 1;
-    const safe = f.speed <= LIMIT;
-    const steer = Math.abs(x) >= Math.abs(y)
-      ? (x > 0 ? 'Steer left' : 'Steer right')
-      : (y > 0 ? 'Steer down' : 'Steer up');
-    ui.wings.style.transform = 'translate(' + x * 100 + '%, ' + -y * 100 + '%)';
-    ui.meter.classList.toggle('aligned', aligned);
-    ui.meter.classList.toggle('on-runway', f.range <= BRAKE_AT);
+    const f = flight, fix = flightFix(f);
+    const capture = f.range <= route.brakeAt;
+    // Pin large errors just inside the bezel without distorting the safe ring.
+    const scale = 100 / Math.max(1, Math.hypot(fix.x, fix.y) / 2.35);
+    ui.wings.style.transform = 'translate(' + fix.x * scale + '%, ' + -fix.y * scale + '%)';
+    ui.progress.style.transform = 'scaleX(' + (1 - f.range / DISTANCE) + ')';
+    ui.meter.classList.toggle('aligned', fix.aligned);
+    ui.meter.classList.toggle('on-runway', capture);
     setText(ui.range, Math.ceil(f.range) + ' m');
-    // Round speed up to avoid promising a safe landing just above the limit.
+    // Round up so a speed just above clearance never reads as safe.
     setText(ui.speed, (Math.ceil(f.speed * 10) / 10).toFixed(1) + ' m/s');
-    setText(ui.course, aligned ? 'Aligned' : steer);
-    setText(ui.brake, f.range > BRAKE_AT ? 'Brake at 30 m' :
-      f.range === 0 ? (safe ? 'Speed safe' : 'Too fast') :
-        f.braking ? (safe ? 'Keep braking' : 'Braking') : 'Hold brake');
+    setText(ui.course, fix.course);
+    setText(ui.brake, !capture ? 'Brake at ' + route.brakeAt + ' m' :
+      !f.range ? (fix.safe ? 'Speed safe' : 'Too fast') :
+        f.braking ? (fix.safe ? 'Keep braking' : 'Braking') : 'Hold brake');
     if (phase !== 'flying' || f.range > 0) return;
-    const success = aligned && safe;
-    const feedback = !aligned && !safe ? 'Centre the wings and hold the brake from 30 m.' :
-      !aligned ? 'Speed was good. Keep the wing marker inside the ring at docking.' :
-        'You were lined up. Hold the brake from 30 m until docking.';
-    panel('result', success ? 'Docking complete' : 'Approach waved off',
-      success ? 'Clamps locked at ' + ui.speed.textContent + '. Welcome home, pilot.' : feedback,
-      success ? 'Fly again' : 'Retry approach');
-    audio.cue(success ? 'dock' : 'error');
+    const feedback = !fix.aligned && !fix.safe ?
+      'Centre the wings and hold the brake from ' + route.brakeAt + ' m.' :
+      !fix.aligned ? 'Closing speed was safe. Keep the wings inside the ring at docking.' :
+        'You were aligned. Hold the brake from ' + route.brakeAt + ' m until docking.';
+    panel(fix.docked ? 'docked' : 'missed',
+      fix.docked ? (lunar ? 'Lunar docking complete' : 'Docking complete') : 'Approach waved off',
+      fix.docked ? 'Clamps locked at ' + ui.speed.textContent + '. ' +
+        (lunar ? 'Vesper’s control room is on the far side of the pad.' : 'Welcome aboard, pilot.') : feedback);
+    audio.cue(fix.docked ? 'dock' : 'error');
   }
-
   function keydown(event) {
     if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.isComposing) return;
-    // Holding the brake across touchdown must not click the newly focused retry button.
-    if (event.repeat && event.code === 'Space') {
+    if (event.code === 'Escape') {
       event.preventDefault();
-    } else if (event.code === 'Escape') {
+      if (!event.repeat) {
+        if (phase === 'paused') fly();
+        else pause();
+      }
+    } else if (event.repeat && (event.code === 'Space' || event.code === 'Enter')) {
+      // A held brake must never activate the disembark or retry button.
       event.preventDefault();
-      if (!event.repeat) exit();
     } else if (phase === 'flying' && bindings.has(event.code)) {
       event.preventDefault();
-      if (!event.repeat) keys.add(event.code);
+      if (!event.repeat) {
+        takeControl();
+        keys.add(event.code);
+      }
     }
   }
   function press(event) {
-    if (phase !== 'flying' || event.button !== 0) return;
+    if (phase !== 'flying' || flight.assisted || event.button !== 0) return;
     event.preventDefault();
     fingers.set(event.pointerId, event.currentTarget.dataset.fly);
     try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* Window also tracks release. */ }
   }
 
   function start() {
-    if (phase !== 'off') return;
+    if (phase !== 'off' || delivered) return;
     session = new AbortController();
     const options = { signal: session.signal };
     window.addEventListener('keydown', keydown, options);
@@ -250,32 +341,42 @@ export function createReplay(renderer, environment, audio, exit, still) {
     for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) {
       window.addEventListener(name, event => fingers.delete(event.pointerId), { ...options, capture: true });
     }
-    ui.action.addEventListener('click', fly, options);
-    ui.exit.addEventListener('click', () => exit(), options);
+    ui.action.addEventListener('click', confirm, options);
+    ui.assist.addEventListener('click', () => fly(true), options);
+    ui.pause.addEventListener('click', pause, options);
+    ui.manual.addEventListener('click', takeControl, options);
     root.tabIndex = -1;
+    root.dataset.destination = destination;
     root.hidden = false;
-    flight = initialFlight();
+    flight = initialFlight(destination);
     resize();
     readout();
-    panel('ready', 'Final approach', instructions(), 'Begin approach');
+    ready();
+    panel('ready', lunar ? 'Vesper lunar base' : 'Observatory approach', instructions());
   }
   function resize() {
     camera.aspect = Math.max(1, window.innerWidth) / Math.max(1, window.innerHeight);
     camera.fov = clamp(64 + (1.2 - camera.aspect) * 35, 64, 95);
     camera.updateProjectionMatrix();
   }
+  // Build the cockpit's shaders together. The pilot can still begin at once.
+  async function ready() {
+    if (drawable) return;
+    renderer.compile(scene, camera);
+    await built(renderer, () => phase !== 'disposed');
+    drawable = true;
+  }
   function frame(time, dt) {
-    if (!session || document.hidden || root.hidden) return;
+    if (!session || document.hidden || root.hidden || phase === 'paused') return;
+    if (!drawable && phase !== 'flying') return;
     const f = flight;
+    const step = Number.isFinite(dt) ? clamp(dt, 0, .1) : 0;
     if (phase === 'flying') {
       const before = f.range;
-      const side = held('right') - held('left'), lift = held('up') - held('down');
-      const brake = held('brake');
-      // Bound integration steps on slower displays and after a suspended frame.
-      const step = Number.isFinite(dt) ? clamp(dt, 0, .1) : 0;
-      const count = Math.ceil(step * 60);
-      for (let i = 0; i < count && f.range > 0; i++) advance(f, step / count, side, lift, brake);
-      if (before > BRAKE_AT && f.range <= BRAKE_AT) audio.cue('guide');
+      const side = Number(held('right')) - Number(held('left'));
+      const lift = Number(held('up')) - Number(held('down'));
+      advanceFlight(f, step, side, lift, held('brake'));
+      if (before > route.brakeAt && f.range <= route.brakeAt) audio.cue('guide');
       if (f.braking && !brakeHeard) {
         brakeHeard = true;
         audio.cue('brake');
@@ -284,14 +385,16 @@ export function createReplay(renderer, environment, audio, exit, still) {
       for (const button of ui.buttons) button.classList.toggle('held', held(button.dataset.fly));
       readout();
     }
-    const reduced = still();
-    const bank = reduced || phase === 'result' ? 0 : clamp(f.vx / 3.5, -1, 1);
+    const reduced = reducedMotion();
+    const bank = phase === 'flying' ? clamp(f.vx / 3.5, -1, 1) : 0;
+    lastBank = reduced ? 0 : damp(lastBank, bank, 7, step);
     camera.position.set(f.x, .5 + f.y, 9 + f.range);
-    camera.rotation.set(-.045 - .05 * Math.min(1, f.range / 28), 0, -bank * .075);
+    camera.rotation.set(-.045 - .05 * Math.min(1, f.range / 28), 0, -lastBank * .075);
     const ambient = reduced ? 0 : time;
-    sky.update(ambient);
-    approach.update(ambient);
-    cockpit.update(ambient, bank, phase === 'flying' && f.braking);
+    sky?.update(ambient);
+    if (lunar) approach.update(ambient, f, reduced);
+    else approach.update(ambient);
+    cockpit.update(ambient, lastBank, phase === 'flying' && f.braking);
     renderer.render(scene, camera);
   }
   function stop() {
@@ -300,15 +403,20 @@ export function createReplay(renderer, environment, audio, exit, still) {
     session = null;
     clearInputs();
     root.hidden = true;
-    phase = 'off';
-    updateEngine();
+    change('off');
   }
   function dispose() {
     if (phase === 'disposed') return;
     stop();
     phase = 'disposed';
     root.replaceChildren();
+    // The station can still own the orbital sky's shared render targets.
+    // Their material disposal callback releases the final owner's maps.
+    const skyMaps = scene.getObjectByName('Orbital sunrise')?.material.uniforms;
+    for (const uniform of Object.values(skyMaps ?? {})) {
+      if (uniform.value?.isRenderTargetTexture) uniform.value = null;
+    }
     releaseScene(scene);
   }
-  return { start, resize, frame, stop, dispose };
+  return { ready, start, resize, frame, stop, dispose, docked: () => phase === 'docked' };
 }
