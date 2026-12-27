@@ -452,6 +452,7 @@ function resetShift() {
   $('hud').hidden = true;
   $('title').hidden = false;
   $('enter').focus();
+  unveil();
 }
 function displayMission() {
   cutaway.describe(model.lanes(state), spentSlots(state));
@@ -794,6 +795,39 @@ function draw(dt) {
   // A mechanism that starts moving behind a panel always finishes its travel.
   animating = !lunarWorld && !world.settled();
 }
+// The title opens on a painting. Once every part of the deck is ready the room
+// is drawn behind it, with the wings in the same place, and the painting
+// dissolves. A computer that cannot keep up holds one still picture. It keeps
+// its own clock, so the shift starts as if nothing had been drawn.
+let scenery = false, wander = 0, shown = 0, strain = 0;
+function unveil() {
+  if (mode !== 'title' || !world?.backdrop) return;
+  world.configure(state, model.lanes(state), null, false);
+  scenery = true;
+  wander = shown = strain = 0;
+}
+function backdrop(now) {
+  const still = reduced || strain > 5;
+  // Half the display's rate is plenty for so slow a drift.
+  if (shown && !dirty && (still || now - shown < 30)) return;
+  const dt = shown ? Math.min(.08, (now - shown) / 1000) : 0;
+  strain = dt < .08 && !still ? 0 : strain + 1;
+  if (!still) wander += dt;
+  shown = now;
+  dirty = false;
+  try {
+    world.backdrop(wander, dt, reduced, $('wings').getBoundingClientRect());
+    $('title').classList.add('live');
+  } catch (error) {
+    // The painting is complete without the room.
+    console.warn('Title view stopped', error);
+    veil();
+  }
+}
+function veil() {
+  scenery = false;
+  $('title').classList.remove('live');
+}
 function frame(now) {
   const dt = Math.max(0, Math.min(.08, (now - previous) / 1000));
   previous = now;
@@ -804,6 +838,7 @@ function frame(now) {
     replay.frame(time, dt);
     if (flying && replay.docked()) setTimeout(prepareMoon, 150);
   }
+  if (scenery && mode === 'title' && !document.hidden) backdrop(now);
   if (mode === 'play' && !document.hidden && (active() || dirty || animating || shutdownUntil || now < gestureUntil)) {
     time += dt;
     draw(dt);
@@ -829,9 +864,12 @@ function unavailable() {
   mode = 'title';
   $('title').hidden = false;
   $('hud').hidden = true;
+  veil();
+  $('title').dataset.state = 'unavailable';
   $('enter').disabled = true;
   $('watch').disabled = true;
   $('status').textContent = '3D is unavailable. Try the fixed-view edition or reload with WebGL 2 enabled.';
+  $('status').after($('fixed'));
 }
 // Open the station behind the title, so Enter has little left to wait for. The
 // approach comes first. The rest of the station can finish during the flight.
@@ -850,7 +888,7 @@ function open() {
     approach = createFlight('station');
     await approach.ready();
     // The deck builds whatever is missing, so a failure here can wait for it.
-    world.ready(calm).catch(() => {});
+    world.ready(calm).then(unveil).catch(() => {});
   })().catch(error => {
     approach?.dispose();
     world?.dispose();
@@ -864,6 +902,7 @@ async function enter() {
   $('cinema').hidden = true;
   mode = 'loading';
   $('title').hidden = false;
+  $('title').dataset.state = 'loading';
   $('status').textContent = 'Bringing the observatory online…';
   $('enter').disabled = $('watch').disabled = true;
   audio.mode('title');
@@ -874,6 +913,7 @@ async function enter() {
     await approach.ready();
     if (mode !== 'loading') return;
     $('title').hidden = true;
+    delete $('title').dataset.state;
     $('status').textContent = '';
     $('enter').disabled = $('watch').disabled = false;
     beginFlight('station');
@@ -914,6 +954,7 @@ movie.onpause = () => { $('hold').textContent = 'Resume'; };
 movie.ontimeupdate = () => {
   if (mode !== 'film') return;
   const t = movie.currentTime;
+  $('cinema').style.setProperty('--played', t / (movie.duration || 110));
   $('cc').textContent = captions.find(([start, end]) => t >= start && t < end)?.[2] ?? '';
 };
 movie.onerror = filmFailure;
