@@ -6,8 +6,16 @@ OpenAI announced the feature in its [December 23, 2026 release notes](https://he
 
 ## What to listen for
 
-- **First-person game.** [Vega’s 17 lines](vega/) have [matching captions](../../game/src/lines.js). The [mixer](../../game/src/audio.js) lowers music and ambience while she speaks. Footsteps alternate as you walk. The barrier has separate lockdown and unlock sounds in [game assets](../../game/assets/).
-- **Vesper.** A mechanical signal accompanies [on-screen dialogue](../../game/src/vesper.js). Sound blocked the spoken clip, so Vesper has no spoken track.
+- **Vega.** Her [28 recordings](vega/) have [matching captions](../../game/src/lines.js). The latest 11 lines continue her original Sound performance. They guide you to the intercom, distinguish the remaining logs, and bring the story back to the window. The [mixer](../../game/src/audio.js) lowers the score, room tone and effects during speech.
+- **Vesper.** A [mechanical signal](../../game/assets/vesper.mp3) accompanies [ten written messages](../../game/src/vesper.js). The first lockdown brings in a [pulsing string score](../../game/assets/tension.mp3). The station theme returns when the crossing opens. Sound blocked the spoken Vesper clip, so Vesper has no spoken track.
+- **The aircraft.** Steering and speed change the [engine loop](../../game/assets/motor.mp3). A guide sounds at 30 metres. Listen for the [brake](../../game/assets/brake.mp3) as it engages and the [clamps](../../game/assets/dock.mp3) on a safe landing.
+- **The window.** The [buckle and bell](../../game/assets/buckle.mp3) connect the fuel pump log to a [piano and cello ending](../../game/assets/remembrance.mp3). Complete a successful handover and collect four logs to hear it. **Play the window recording** repeats it from the journal.
 - **Both editions.** The first-person game and [fixed-view storyboard](../prototype/index.html) share two loops and twelve short cues. Listen for the difference between dispatch and delivery. The [event rules](../prototype/sound.js) play `send` when a release occurs and `receive` when the receiver confirms arrival. If both wings report the same event together, you hear it once.
 
-You can play muted. The [flight captions](../intro/Flight.vtt), dialogue and visible receiver records carry the information you need.
+## Adjust and review the mix
+
+In the first-person game choose **Pause → Audio mixer**. Voice controls Vega. Effects covers machinery, steps, flight sounds and Vesper’s signal. Ambience controls the station room tone. Music controls the station, lockdown and ending scores. **Reset** restores the four channel levels. The master sound switch also covers the premixed film. The fixed-view edition has its own sound switch.
+
+You can play muted. The [flight captions](../intro/Flight.vtt), speaker labels and visible receiver records carry the information you need. Open **L → Radio history** to replay a message. Starting a new shift clears the list.
+
+For the [browser check](../../tests/audio.py), run `python3 tests/audio.py` from the repository root after the [Playwright setup](../../README.md#build-and-test). The test observes local media playback, checks independent settings, compares muted captions with the journal and confirms that a restart clears prior messages. The [2026 references](../../RESEARCH.md#sound-and-dialogue--2026-references) explain the listening and timing checks.

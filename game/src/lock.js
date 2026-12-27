@@ -1,260 +1,425 @@
 import * as THREE from 'three';
-import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { createFinish, createRig, galleryLight, paint, paints } from './vega.js';
 
-const HEIGHT = 6.3;
-const TAU = Math.PI * 2;
+const { clamp, damp, lerp, smoothstep } = THREE.MathUtils;
+const TOP = 6.12, SILL = .13, REACH = 7.96, ROWS = 9;
+const OUTSIDE = 3.14, INSIDE = 2.66;
 
-// World-sized lines keep their spacing as the field unrolls. Filter at distance
-// so the thin grid doesn't shimmer when the player crosses the hangar.
-function scanField() {
+const ember = paint(0xff5a14, .4, 0, 0, 1.7);
+
+// The seal is one timeline, so releasing it plays the same mechanism backwards.
+// Seconds of travel in, joint positions out.
+export const SEAL = 1.5;
+const span = (t, from, to) => clamp((t - from) / (to - from), 0, 1);
+export function sealPose(travel, pose = {}) {
+  const t = clamp(travel, 0, SEAL), fall = span(t, .08, .80) ** 1.9;
+  // The rail lands hard, lifts a finger's width and seats.
+  const bounce = span(t, .80, 1.02);
+  pose.clamp = smoothstep(t, 0, .16);
+  pose.rail = lerp(TOP - .1, SILL, fall) + .055 * Math.sin(Math.PI * bounce) * (1 - bounce);
+  pose.slack = .035 * Math.sin(Math.PI * Math.min(1, bounce * 1.6)) * (1 - bounce);
+  pose.bolts = span(t, .80, .92) ** 2;
+  pose.power = smoothstep(t, .74, 1.24);
+  pose.lids = smoothstep(t, .92, 1.30);
+  pose.iris = smoothstep(t, .98, 1.36);
+  pose.gaze = smoothstep(t, 1.16, SEAL);
+  pose.notice = smoothstep(t, .86, 1.16);
+  return pose;
+}
+
+// One pleated sheet of smoked glass. Its folds cannot stretch, so the pleats
+// flatten as the rail draws them down. Light runs along creases measured in
+// metres and is filtered by the pixel footprint to keep it still at distance.
+function sheetMaterial(uniforms) {
+  const cloth = (TOP - SILL) / ROWS;
   return new THREE.ShaderMaterial({
-    transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true,
-    uniforms: { clock: { value: 0 }, flash: { value: 0 } },
-    vertexShader: `
-      varying vec2 p;
+    transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true, uniforms,
+    defines: { ROWS: ROWS.toFixed(1), CLOTH: cloth.toFixed(5), TOP: TOP.toFixed(3) },
+    vertexShader: /* glsl */`
+      uniform float rail, slack;
+      varying vec2 cell;
+      varying vec3 at, world;
       void main() {
-        vec4 world = modelMatrix * vec4(position, 1.);
-        p = world.xy;
-        gl_Position = projectionMatrix * viewMatrix * world;
+        float row = position.y, drop = (TOP - rail) / ROWS, whole = CLOTH * 1.012;
+        float fold = .5 * sqrt(max(whole * whole - drop * drop, 0.)) + slack;
+        float held = clamp(min(row, ROWS - row), 0., 1.);
+        float zig = mod(row, 2.) * 2. - 1.;
+        at = vec3(position.x, TOP - row * drop, held * (zig * fold + .018 * position.z) - .06);
+        cell = vec2(position.x * 2., row);
+        world = (modelMatrix * vec4(at, 1.)).xyz;
+        gl_Position = projectionMatrix * viewMatrix * vec4(world, 1.);
       }`,
-    fragmentShader: `
-      varying vec2 p;
-      uniform float clock, flash;
+    fragmentShader: /* glsl */`
+      uniform float rail, power, relief, clock, eyeline, facing;
+      varying vec2 cell;
+      varying vec3 at, world;
       void main() {
-        vec2 dist = abs(fract(p * 2. + .5) - .5) * .5;
-        vec2 lines = 1. - smoothstep(vec2(.002), .004 + fwidth(p), dist);
-        float grid = max(lines.x, lines.y);
-        float crosshair = (lines.x + lines.y) * (1. - smoothstep(.018, .038, length(dist)));
-        float wave = fract((p.y + clock * 1.35) / 3.15);
-        float scan = exp(-wave * 26.);
-        float edge = min(p.y, 6.3 - p.y);
-        float trim = 1. - smoothstep(.035, .046, abs(edge - .255));
-        float chase = pow(.5 + .5*cos(4.*abs(p.x) - clock*7.), 5.);
-        float stripe = step(.5, fract(3.*(abs(p.x) + edge))) *
-                       (1. - smoothstep(.043, .05, abs(edge - .37)));
-        // Quiet area behind the optic keeps the scan from bisecting its silhouette.
-        float radius = length(p - vec2(0., 3.38));
-        float hot = (.35*grid + .46*crosshair + .42*scan) * smoothstep(.54, 1.05, radius);
-        hot += .18*flash + .35*exp(-12.*abs(radius - .49));
-        vec3 rgb = vec3(.15, .002, .009) + vec3(1.34, .056, .014)*hot;
-        rgb += vec3(1.7, .39, .028) * (trim*(.46 + chase) + stripe*.56);
-        gl_FragColor = vec4(rgb, min(.97, .17 + hot*.65 + trim*.75 + stripe*.51));
+        float band = floor(cell.y), v = cell.y - band;
+        float lean = .5 * (mod(band, 2.) < .5 ? v : 1. - v);
+        vec2 slope = vec2(cell.x - lean, cell.x + lean);
+        vec3 crease = vec3(abs(fract(slope + .5) - .5) * .468, min(v, 1. - v) * CLOTH);
+        vec2 sheet = vec2(cell.x * .5, cell.y * CLOTH);
+        float pixel = .7 * max(length(dFdx(sheet)), length(dFdy(sheet)));
+        float width = .0045 + pixel;
+        vec3 wire = (1. - smoothstep(vec3(0.), vec3(width), crease)) * min(1., .011 / width);
+        vec3 haze = exp(-crease * 24.);
+        float thread = wire.x + wire.y + .5 * wire.z, glow = haze.x + haze.y + .4 * haze.z;
+
+        // Every pane has its own smoke, so the sheet reads as cut glass.
+        vec3 face = normalize(cross(dFdx(world), dFdy(world))), view = normalize(cameraPosition - world);
+        float square = abs(dot(face, view)), sheen = pow(1. - square, 3.);
+        vec2 id = floor(slope);
+        float pane = fract(sin(dot(vec3(id, band), vec3(41.3, 87.7, 19.1))) * 917.7);
+        vec3 bounce = reflect(-view, face * sign(dot(face, view)));
+        float lamp = pow(max(0., 1. - abs(bounce.y - .5) * 1.8), 5.) * pane;
+
+        vec2 away = at.xy - vec2(0., eyeline);
+        float reach = length(away * vec2(1., .8)), well = smoothstep(.42, 1.35, length(away * vec2(1.7, .92)));
+        float draw = .26 + .95 * exp(-reach * .55) + .8 * exp(-max(at.y - rail, 0.) * 2.2);
+        // A slow swell leaves the eye. It never drops the light by more than a tenth.
+        draw *= 1. + .1 * sin(reach * 1.1 - clock * .7);
+        draw *= well * smoothstep(0., 1.2, power * 9.5 - reach);
+        float front = smoothstep(-.05, .05, view.z * facing);
+        vec3 hot = mix(vec3(1.8, .50, .085), vec3(1.0, .84, .60), relief);
+        vec3 deep = mix(vec3(.074, .0075, .0075), vec3(.05, .045, .045), relief);
+        vec3 color = deep * (.3 + pane) * (.55 + .5 * square) + (deep * 2. + .012) * sheen + vec3(.16, .07, .03) * lamp;
+        float cover = mix(.40, .58, pane) + .25 * sheen;
+        #ifdef TONE_MAPPING
+          // Without the HDR target this blends after tone mapping, which lifts dark smoke into haze.
+          color *= .22;
+          cover *= .86;
+        #endif
+        color += hot * draw * (thread * mix(.34, 1., front) + .06 * glow * mix(.25, 1., front));
+        gl_FragColor = vec4(color, clamp(cover * (1. - .4 * relief) + .5 * thread * draw, 0., .96));
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
-      }`
+      }`,
   });
 }
 
+function sheetGeometry() {
+  const points = [], index = [], wide = 4 * Math.ceil(REACH) + 2;
+  for (let row = 0; row <= ROWS; row++) {
+    for (let i = 0; i < wide; i++) {
+      // Alternate rows sit half a pane to the left. The jambs trim both ends.
+      const x = (i - (row % 2 ? .5 : 0)) / 2 - Math.ceil(REACH);
+      points.push(clamp(x, -REACH, REACH), row, (i * 7 + row * 3) % 5 / 2 - 1);
+    }
+  }
+  for (let row = 0; row < ROWS; row++) {
+    for (let i = 1; i < wide; i++) {
+      const b = row * wide + i, a = b - 1, d = b + wide, c = d - 1;
+      if (row % 2) index.push(a, c, b, b, c, d); else index.push(a, c, d, a, d, b);
+    }
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setIndex(index);
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(points, 3));
+  // Pleats move in the shader, so bound their full travel here.
+  geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 3.1, 0), 8.6);
+  return geometry;
+}
+
+// A tall lens over a deep well. The iris floats inside it and turns to whoever
+// is looking, so its parallax and its gaze both come from the camera.
+function lensMaterial(uniforms) {
+  return new THREE.ShaderMaterial({
+    uniforms,
+    vertexShader: /* glsl */`
+      varying vec3 p, ray, toward, vWorld, skin;
+      void main() {
+        vec4 w = modelMatrix * vec4(position, 1.);
+        mat3 local = transpose(mat3(modelMatrix));
+        p = position;
+        ray = local * (w.xyz - cameraPosition);
+        toward = local * (cameraPosition - modelMatrix[3].xyz);
+        skin = mat3(modelMatrix) * normal;
+        vWorld = w.xyz;
+        gl_Position = projectionMatrix * viewMatrix * w;
+      }`,
+    fragmentShader: /* glsl */`
+      uniform float iris, attention, relief, clock;
+      varying vec3 p, ray, toward, vWorld, skin;
+      ${galleryLight}
+      void main() {
+        vec3 d = normalize(ray);
+        vec2 slide = d.xy / max(-d.z, .25);
+        vec2 look = clamp(toward.xy / max(toward.z, .6) * .24, vec2(-.075, -.27), vec2(.075, .27));
+        look = mix(vec2(0., .05), look, attention);
+        vec2 q = p.xy + slide * .085 - look;
+        float r = length(q), size = .178 * (.35 + .65 * iris);
+        float soft = max(fwidth(r), .0006);
+
+        // Slit pupil: two arcs meeting above and below.
+        float tall = size * .86, slit = (.022 + .030 * (1. - iris) + .006 * attention) * max(0., 1. - q.y * q.y / (tall * tall));
+        float pupil = abs(q.x) - slit;
+        float angle = atan(q.x, q.y);
+        float fine = 1. - smoothstep(.05, .16, fwidth(angle));
+        float strand = .5 + .5 * cos(angle * 58. + 2.4 * sin(angle * 13.) + r * 40.);
+        strand = mix(.5, strand * (.55 + .45 * cos(angle * 21. + 1.7)), fine);
+        float inside = smoothstep(size + soft, size - soft, r);
+        vec3 hot = mix(vec3(2.3, .70, .10), vec3(1.2, .95, .62), relief), low = mix(vec3(.62, .055, .012), vec3(.3, .22, .14), relief);
+        vec3 color = mix(low, hot, .15 + .55 * strand) * inside * (.25 + .85 * smoothstep(size, size * .25, r));
+        color += hot * 1.25 * exp(-max(pupil, 0.) * 95.) * inside;
+        color += hot * .8 * exp(-abs(r - size * .93) * 260.);
+        color *= smoothstep(-.0015, .0015 + soft, pupil + step(tall, abs(q.y)));
+
+        // Steps in the well fall away behind the iris.
+        for (int i = 1; i < 4; i++) {
+          float k = float(i);
+          vec2 s = p.xy + slide * (.085 - .020 * k) - look * (1. - .28 * k);
+          float ring = abs(length(s * vec2(1., .80 - .07 * k)) - size * (1.12 + .27 * k));
+          color += low * (.55 / k) * exp(-ring * 240.);
+        }
+        color += low * .10 * exp(-max(r - size, 0.) * 14.);
+        color *= iris;
+        color += vec3(.002, .0024, .004);
+
+        vec3 normal = normalize(skin), view = normalize(vWorld - cameraPosition);
+        float fresnel = .04 + .96 * pow(1. - clamp(-dot(normal, view), 0., 1.), 5.);
+        color += gallery(vWorld, reflect(view, normal), .02, 1.) * fresnel * 2.;
+        gl_FragColor = vec4(color, 1.);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+  });
+}
+
+// The game's own face may still be loading, so the plate is drawn again once it is in.
 function noticeMaterial() {
   const canvas = document.createElement('canvas');
   canvas.width = 768;
   canvas.height = 320;
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('Could not draw lockdown notice');
-  ctx.fillStyle = '#060e1a';
-  ctx.fillRect(0, 0, 768, 320);
-  ctx.fillStyle = '#ed4325';
-  ctx.fillRect(0, 0, 768, 10);
-  ctx.fillRect(0, 310, 768, 10);
-  ctx.fillStyle = '#ffad57';
-  ctx.lineWidth = 11;
-  ctx.lineJoin = 'round';
-  ctx.strokeStyle = ctx.fillStyle;
-  ctx.beginPath();
-  ctx.moveTo(98, 37);
-  ctx.lineTo(158, 140);
-  ctx.lineTo(38, 140);
-  ctx.closePath();
-  ctx.stroke();
-  ctx.fillRect(91, 76, 14, 29);
-  ctx.fillRect(91, 112, 14, 13);
-  ctx.textBaseline = 'middle';
-  ctx.textAlign = 'center';
-  ctx.font = 'bold 119px Arial, sans-serif';
-  ctx.fillText('VESPER', 458, 99, 540);
-  ctx.fillStyle = '#ffebcd';
-  ctx.fillText('LAB SEALED', 384, 239, 708);
   const map = new THREE.CanvasTexture(canvas);
   map.colorSpace = THREE.SRGBColorSpace;
   map.anisotropy = 4;
+  function draw() {
+    ctx.fillStyle = '#06121c';
+    ctx.fillRect(0, 0, 768, 320);
+    ctx.fillStyle = ctx.strokeStyle = '#ff9a3c';
+    ctx.lineWidth = 9;
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.moveTo(100, 50);
+    ctx.lineTo(150, 136);
+    ctx.lineTo(50, 136);
+    ctx.closePath();
+    ctx.stroke();
+    ctx.fillRect(95, 80, 10, 28);
+    ctx.fillRect(95, 114, 10, 10);
+    ctx.textBaseline = 'alphabetic';
+    ctx.textAlign = 'left';
+    ctx.letterSpacing = '6px';
+    ctx.font = '600 78px Outfit, Arial, sans-serif';
+    ctx.fillText('VESPER', 186, 136, 540);
+    ctx.fillStyle = '#dccfb4';
+    ctx.letterSpacing = '4px';
+    ctx.font = '600 106px Outfit, Arial, sans-serif';
+    ctx.fillText('LAB SEALED', 46, 266, 676);
+    map.needsUpdate = true;
+  }
+  draw();
+  document.fonts?.load('600 106px Outfit').then(draw, () => {});
   return new THREE.MeshBasicMaterial({ map, toneMapped: false });
 }
 
-// A curved sapphire cover over a recessed red iris. The reflected lamp moves
-// with the viewing angle while the pupil can turn beneath it independently.
-function lensMaterial() {
-  return new THREE.ShaderMaterial({
-    uniforms: { gaze: { value: 0 }, flash: { value: 0 } },
-    vertexShader: `
-      varying vec2 disc;
-      varying vec3 axis, viewDir;
-      void main() {
-        vec4 mv = modelViewMatrix * vec4(position, 1.);
-        disc = position.xy / .24;
-        axis = normalMatrix * normal;
-        viewDir = -mv.xyz;
-        gl_Position = projectionMatrix * mv;
-      }`,
-    fragmentShader: `
-      uniform float gaze, flash;
-      varying vec2 disc;
-      varying vec3 axis, viewDir;
-      void main() {
-        vec3 n = normalize(axis), v = normalize(viewDir);
-        vec2 q = disc - vec2(gaze, 0.);
-        float radius = length(disc);
-        float pupil = length(q * vec2(3.7 + .7*flash, 1.4));
-        float width = max(.008, fwidth(pupil));
-        float edge = smoothstep(1.-width, 1.+width, pupil);
-        float fire = exp(-4.*abs(pupil - 1.));
-        float azimuth = atan(q.y, q.x + .00001);
-        float strands = cos(azimuth*46. + 1.8*sin(azimuth*17.) + radius*6.);
-        strands *= 1. - smoothstep(.035, .13, fwidth(azimuth));
-        float ring = exp(-49.*abs(radius - .824));
-        float shade = (1. - smoothstep(.52, .99, radius)) * (.88 - .4*disc.y);
-        vec3 iris = vec3(.91, .022, .006) * (1. + .22*strands) * shade;
-        iris += vec3(1.7, .32, .018) * (fire + .59*ring);
-        vec3 rgb = vec3(.003, .006, .014) + iris * edge * (1. + .49*flash);
-        vec3 h = normalize(v + vec3(-.57, .57, .74));
-        float spot = clamp(dot(n, h), 0., 1.);
-        rgb += vec3(.42, .64, .85) * pow(1. - clamp(dot(n, v), 0., 1.), 3.);
-        rgb += vec3(.21,.24,.32)*pow(spot, 39.) + vec3(2.,1.68,1.28)*pow(spot, 440.);
-        gl_FragColor = vec4(rgb, 1.);
-        #include <tonemapping_fragment>
-        #include <colorspace_fragment>
-      }`
-  });
+// Two arcs that meet in a point above and below.
+function almond(w, h, r, k, dx, dy) {
+  const points = new Float64Array(8 * k);
+  for (let i = 0; i < 4 * k; i++) {
+    const a = (i / (2 * k)) * Math.PI - Math.PI / 2, side = i < 2 * k ? 1 : -1;
+    const u = side * Math.sin(side > 0 ? a : a - Math.PI);
+    points[2 * i] = dx + side * w / 2 * (1 - u * u);
+    points[2 * i + 1] = dy + h / 2 * u;
+  }
+  return points;
 }
 
-// Sweep each leaf past the next one. The lip sits above the following
-// leaf and catches the room lights as the shutter turns.
-function shutter() {
-  const leaves = [];
-  const count = 10, pitch = TAU / count;
-  for (let i = 0; i < count; i++) {
-    const leaf = new THREE.PlaneGeometry(1, 1, 8, 12);
-    const pos = leaf.attributes.position;
-    for (let j = 0; j < pos.count; j++) {
-      const u = pos.getX(j) + .5, v = pos.getY(j) + .5;
-      const angle = pitch * (i - 1.025 * u) + .78 * (1 - v) ** 2;
-      const radius = .253 + .146 * v;
-      const z = .047 + .037 * v + .024 * u + .006 * Math.sin(Math.PI * u);
-      pos.setXYZ(j, radius * Math.cos(angle), radius * Math.sin(angle), z);
+const MOUTH = .252, TALL = .515;
+
+const PLATE = { x: 4.17, y: .425, w: 1.348, h: .571 };
+
+function buildSeal(rig) {
+  const { graphite, shadow, steel, inlay, brass } = paints;
+  const lintel = rig.joint('Lintel', null, 0, TOP, 0);
+  const rail = rig.joint('Rail', null, 0, SILL, 0);
+  const bolts = rig.joint('Bolts', rail, 0, 0, 0);
+  const plate = rig.joint('Notice', rail, 0, .1, 0);
+  const eye = rig.joint('Vesper', null, 0, OUTSIDE, 0);
+  const lids = [0, 1, 2].map(i => rig.joint('Lid ' + i, eye, 0, 0, 0));
+
+  // Beams are machined in sections with a 2 mm part line. Flat faces and 45 degree
+  // chamfers make a wedge toward the side they shut out.
+  function beam(bone, up) {
+    const profile = [[.052, -.105], [.078, -.079], [.078, -.016], [.052, .010], [.052, .046], [.034, .078], [-.042, .078], [-.060, .060], [-.060, -.105]];
+    // Every corner is listed twice so that each face keeps its own flat normal.
+    // Mirroring reverses the winding, so the lintel reads the profile backwards.
+    const corners = profile.flatMap(corner => [corner, corner]);
+    if (up < 0) corners.reverse();
+    const outline = (w, h, r, k) => {
+      const points = new Float64Array(8 * k);
+      for (let i = 0; i < 4 * k; i++) {
+        const [z, y] = corners[Math.min(i, corners.length - 1)];
+        points[2 * i] = z * w; points[2 * i + 1] = up * y * h;
+      }
+      return points;
+    };
+    for (let i = -8; i < 8; i++) {
+      const left = i * .995 + .001, right = left + .993;
+      rig.sweep(bone, 'x', [[left, .97, .97, 0, graphite], [left + .003, 1, 1, 0], [right - .003, 1, 1, 0], [right, .97, .97, 0]],
+        { k: 5, shape: outline, caps: [true, true] });
+      // Fasteners sit 22 mm in from the part line. The lintel is too high to show any.
+      if (up > 0) for (const x of [left + .022, right - .022]) for (const y of [-.062, -.033]) {
+        rig.turned(bone, 'z', [[.0775, .0060, shadow], [.0783, .0060], [.0783, .0044, steel], [.0788, .0036]], { k: 2, at: [x, y, 0], caps: [false, true] });
+      }
     }
-    leaf.computeVertexNormals();
-    leaves.push(leaf);
+    rig.block(bone, shadow, [0, -.012 * up, -.004], 15.94, .15, .088);
+    // One thin lamp seam in a sunk channel, brass on its working edge.
+    rig.block(bone, shadow, [0, .029 * up, .0518], 15.9, .016, .0014);
+    rig.block(bone, ember, [0, .029 * up, .0522], 15.9, .0055, .0014);
+    rig.block(bone, brass, [0, .0395 * up, .0520], 15.9, .0026, .0014);
   }
-  return mergeGeometries(leaves);
+  beam(rail, 1);
+  beam(lintel, -1);
+  // Bolts stand clear of the notices.
+  for (let i = -7; i <= 7; i += 2) {
+    rig.turned(bolts, 'y', [[.02, .017, steel], [.150, .017], [.150, .0245, graphite], [.171, .0245, brass], [.174, .0215, graphite], [.174, .006]], { k: 4, at: [i * .995, 0, -.005], caps: [false, true] });
+  }
+  // Tie rods stretch between the beams. They brace the far side of the sheet.
+  for (const x of [-6.0, -3.98, -1.99, 1.99, 3.98, 6.0]) {
+    rig.sweep(lintel, 'y', [[SILL - TOP + .08, .026, .026, .006, steel], [-.10, .026, .026, .006]], { k: 2, at: [x, 0, -.135], blend: [rail, -.10, SILL - TOP + .08] });
+    for (const [bone, up] of [[lintel, -1], [rail, 1]]) rig.block(bone, graphite, [x, .085 * up, -.105], .07, .06, .10, .005);
+  }
+  // Each notice is a glass plate in a thin dark bezel, closed at the back.
+  for (const s of [-1, 1]) {
+    const { x, y, w, h } = PLATE, at = [s * x, y - .1, 0];
+    rig.frame(plate, 'z', w, h, .018, [[-.018, .020, graphite], [.0085, .020], [.0115, .017], [.0115, .0025, brass], [.0090, 0, shadow], [.0030, 0]], { k: 4, at, caps: [true, false] });
+    for (const dx of [-.5, .5]) rig.block(plate, graphite, [s * x + dx, -.040, -.004], .060, .100, .022, .003);
+  }
+  // The eye hangs from the lintel on a spear.
+  rig.sweep(eye, 'y', [[.80, .034, .030, .006, graphite], [TOP - OUTSIDE - .05, .018, .034, .006]], { k: 2, at: [0, 0, -.02], blend: [lintel, .80, TOP - OUTSIDE - .05] });
+
+  // Eye socket: an almond casting with one engraved band sunk between brass edges,
+  // a thin lamp seam, then a plain funnel down to the leaves.
+  const socket = [[-.105, .16, .44, 0, shadow], [-.100, .44, 1.08, 0, graphite], [-.060, .64, 1.40, 0], [-.052, .66, 1.44, 0], [-.010, .80, 1.64, 0], [.031, .834, 1.692, 0, brass],
+    [.036, .824, 1.678, 0, graphite], [.036, .772, 1.604, 0, brass], [.0335, .767, 1.597, 0, shadow], [.027, .767, 1.597, 0, inlay], [.027, .695, 1.494, 0, shadow],
+    [.0335, .695, 1.494, 0, brass], [.036, .690, 1.487, 0, graphite], [.036, .672, 1.461, 0, shadow], [.030, .670, 1.458, 0, ember], [.030, .660, 1.444, 0, shadow], [.036, .658, 1.441, 0, graphite],
+    [.048, .632, 1.404, 0], [.048, .624, 1.392, 0], [.034, .570, 1.18, 0, steel], [.040, .558, 1.156, 0], [.038, .546, 1.13, 0, shadow], [.022, .528, 1.09, 0], [-.02, .520, 1.075, 0]];
+  rig.sweep(eye, 'z', socket, { k: 9, shape: almond, caps: [true, false] });
+  // Lugs hold the socket at its corners and break the outline.
+  for (const sx of [-1, 1]) {
+    for (const [y, tilt] of [[.40, .34], [0, 0], [-.40, -.34]]) {
+      const x = sx * .424 * (1 - (y / .845) ** 2);
+      rig.block(eye, graphite, [x, y, -.020, 0, 0, sx * -tilt], .046, .110, .090, .005);
+      rig.turned(eye, 'z', [[.0245, .0075, shadow], [.0256, .0075], [.0256, .0055, steel], [.0262, .0045]], { k: 3, at: [x + sx * .010, y, 0], caps: [false, true] });
+    }
+  }
+  // Three nested leaves on each side. Their inner edges follow a joint that is
+  // scaled toward the slit; their outer edges stay with the next leaf.
+  for (const side of [-1, 1]) {
+    for (let i = 0; i < 3; i++) {
+      const inner = lids[i], outer = lids[i + 1] ?? eye;
+      rig.sheet(4, 17, i ? steel : graphite, (column, v) => {
+        const c = side > 0 ? column : 3 - column;
+        const u = 2 * v - 1, x = side * MOUTH * (1 - u * u), curve = -.55 * u;
+        const depth = .022 - .03 * u * u;
+        const lip = i ? graphite : ember;
+        return [
+          { p: [x, u * TALL, depth - .014], normal: [-side, curve, .25], bone: inner, coat: lip, tone: i ? 1.5 : 1 },
+          { p: [x + side * .001, u * TALL, depth], normal: [-side * .4, curve, 1], bone: inner, coat: lip, tone: i ? 1.5 : 1 },
+          { p: [x + side * .012, u * TALL, depth + .001], normal: [side * .35, curve, 1], bone: inner, tone: 1.15 },
+          { p: [x + side * .016 * (i === 2 ? 2 : 1), u * TALL, depth - .016], normal: [side * .6, curve, 1], bone: outer, tone: .4 },
+        ][c];
+      });
+    }
+  }
+  return { lintel, rail, bolts, plate, eye, lids };
+}
+
+function lensGeometry() {
+  const points = [], normals = [], index = [], columns = 9, rows = 19;
+  for (let j = 0; j < rows; j++) {
+    for (let i = 0; i < columns; i++) {
+      const u = 2 * j / (rows - 1) - 1, s = 2 * i / (columns - 1) - 1, wide = (MOUTH + .012) * (1 - u * u);
+      points.push(s * wide, u * (TALL + .01), -.018 + .022 * (1 - s * s) * (1 - u * u));
+      normals.push(.35 * s, .30 * u, 1);
+      if (i && j) {
+        const e = j * columns + i;
+        index.push(e - columns - 1, e - columns, e, e - columns - 1, e, e - 1);
+      }
+    }
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setIndex(index);
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(points, 3));
+  geometry.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+  return geometry;
 }
 
 export function createLock(scene) {
   const root = new THREE.Group();
   root.name = 'Vesper lockdown';
   root.position.z = -3.7;
-  root.visible = false;
   scene.add(root);
+  const value = v => ({ value: v });
+  const shared = { limb: value(new THREE.Color(.10, .24, .62)), house: value(.5), lamp: value(1), relief: null };
+  const calm = value(0), clock = value(0), rail = value(SILL), eyeline = value(OUTSIDE);
+  const rig = createRig(root);
+  const { lintel, rail: bar, bolts, plate: hinge, eye, lids } = buildSeal(rig);
+  rig.finish(createFinish(shared), new THREE.Vector3(0, 3.1, 0), 8.8);
+  // Notices rise out of the rail once it has landed.
+  const plates = [-1, 1].map(s => {
+    const plate = new THREE.PlaneGeometry(PLATE.w, PLATE.h).translate(s * PLATE.x, PLATE.y - .1, .004), uv = plate.attributes.uv;
+    return { plate, uv };
+  });
+  const words = new THREE.BufferGeometry();
+  words.setIndex([0, 2, 1, 2, 3, 1, 4, 6, 5, 6, 7, 5]);
+  words.setAttribute('position', new THREE.Float32BufferAttribute(plates.flatMap(({ plate }) => [...plate.attributes.position.array]), 3));
+  words.setAttribute('uv', new THREE.Float32BufferAttribute(plates.flatMap(({ uv }) => [...uv.array]), 2));
+  plates.forEach(({ plate }) => plate.dispose());
+  const notice = new THREE.Mesh(words, noticeMaterial());
+  hinge.add(notice);
 
-  function mesh(parent, shape, material, x = 0, y = 0, z = 0) {
-    const object = new THREE.Mesh(shape, material);
-    object.position.set(x, y, z);
-    parent.add(object);
-    return object;
-  }
+  const sheet = sheetMaterial({ rail, clock, eyeline, relief: calm, slack: value(0), power: value(0), facing: value(1) });
+  const field = new THREE.Mesh(sheetGeometry(), sheet);
+  root.add(field);
+  const lens = new THREE.Mesh(lensGeometry(), lensMaterial({
+    limb: shared.limb, house: shared.house, clock, relief: calm, iris: value(0), attention: value(0),
+  }));
+  eye.add(lens);
 
-  const steel = new THREE.MeshStandardMaterial({ color: 0x213c5a, metalness: .63, roughness: .26 });
-  const black = new THREE.MeshStandardMaterial({ color: 0x040b18, metalness: .49, roughness: .28 });
-  const gold = new THREE.MeshStandardMaterial({ color: 0xdda15c, metalness: .69, roughness: .24 });
-  const red = new THREE.MeshStandardMaterial({ color: 0x4c0706, emissive: 0xff270a });
-  const amber = new THREE.MeshBasicMaterial({ color: 0xffb644, toneMapped: false });
-  const field = mesh(root, new THREE.PlaneGeometry(16, HEIGHT), scanField(), 0, 0, -.05);
-  const rail = new THREE.Group();
-  root.add(rail);
-  mesh(rail, new THREE.BoxGeometry(16, .18, .092), black);
-  mesh(rail, new THREE.BoxGeometry(16, .018, .008), red, 0, -.06, .05);
-  mesh(rail, new THREE.BoxGeometry(16, .014, .01), gold, 0, .079, .05);
-  const panels = [], markers = [];
-  for (let i = -8; i < 8; i++) {
-    panels.push(new THREE.BoxGeometry(.976, .094, .01).translate(i + .5, .022, .051));
-    for (let j = 0; j < 3; j++) {
-      markers.push(new THREE.BoxGeometry(.044, .06, .004)
-        .rotateZ(Math.sign(i + .5) * .44).translate(i + .41 + j * .09, .022, .058));
-    }
-  }
-  mesh(rail, mergeGeometries(panels), steel);
-  mesh(rail, mergeGeometries(markers), amber);
-  const lintel = rail.clone();
-  root.add(lintel);
-
-  // Keep the warning clear of the lower feathers at the main console.
-  const sign = new THREE.Group();
-  mesh(sign, new RoundedBoxGeometry(1.4, .63, .072, 2, .036), gold);
-  mesh(sign, new THREE.PlaneGeometry(1.348, .571), noticeMaterial(), 0, 0, .037);
-  sign.position.set(-4.17, .86, 0);
-  const second = sign.clone();
-  second.position.x = -sign.position.x;
-  root.add(sign, second);
-
-  const eye = new THREE.Group();
-  root.add(eye);
-  const housing = [
-    [0, -.038], [.461, -.038], [.492, -.02], [.51, .038], [.501, .08],
-    [.404, .082], [.392, .031], [0, .031]
-  ].map(([r, z]) => new THREE.Vector2(r, z));
-  mesh(eye, new THREE.LatheGeometry(housing, 80), black).rotation.x = Math.PI / 2;
-  mesh(eye, new THREE.RingGeometry(.4, .495, 80), steel, 0, 0, .083);
-  const rims = [
-    [.499, .017, .081], [.443, .007, .087], [.407, .016, .105],
-    [.25, .01, .084], [.235, .005, .093]
-  ].map(([r, tube, z]) => new THREE.TorusGeometry(r, tube, 8, 80).translate(0, 0, z));
-  mesh(eye, mergeGeometries(rims), gold);
-  mesh(eye, new THREE.TorusGeometry(.423, .007, 6, 80), red, 0, 0, .094);
-  mesh(eye, new THREE.CylinderGeometry(.238, .248, .05, 64, 1, true), black, 0, 0, .077)
-    .rotation.x = Math.PI / 2;
-  const rotor = new THREE.Group();
-  eye.add(rotor);
-  const ticks = [], bolts = [];
-  for (let i = 0; i < 12; i++) {
-    const a = i * TAU / 12;
-    ticks.push(new THREE.TorusGeometry(.471, .008, 6, 9, .29).rotateZ(a + .117));
-    bolts.push(new THREE.OctahedronGeometry(.021).translate(.47, 0, 0).rotateZ(a));
-  }
-  mesh(eye, mergeGeometries(ticks), amber, 0, 0, .087);
-  mesh(eye, mergeGeometries(bolts), gold, 0, 0, .088);
-  mesh(rotor, shutter(), steel);
-  const dome = new THREE.SphereGeometry(.24, 64, 20, 0, TAU, 0, Math.PI / 2);
-  dome.rotateX(Math.PI / 2).scale(1, 1, .52);
-  const lens = mesh(eye, dome, lensMaterial(), 0, 0, .077);
-
-  let travel = 0;
+  let travel = 0, home = OUTSIDE;
+  const pose = {}, shut = [.012, .37, .71], parted = [.93, .965, 1];
   function update(time, dt, locked) {
-    travel = THREE.MathUtils.clamp(travel + (locked ? 1.18 : -1.48) * dt, 0, 1);
+    // A whole second in one step means motion is reduced: go straight to the end.
+    travel = dt >= 1 ? (locked ? SEAL : 0) : clamp(travel + (locked ? dt : -1.35 * dt), 0, SEAL);
     root.visible = travel > 0;
     if (!root.visible) return;
-    const amount = THREE.MathUtils.smootherstep(travel, 0, 1);
-    const opening = HEIGHT * (1 - amount);
-    const extension = Math.min(1, HEIGHT * amount / .36);
-    rail.scale.y = lintel.scale.y = extension;
-    rail.position.y = opening + .09 * extension;
-    lintel.position.y = HEIGHT - .09 * extension;
-    field.position.y = HEIGHT - HEIGHT * amount / 2;
-    field.scale.y = amount;
-    const reveal = THREE.MathUtils.smoothstep(amount, .82, 1);
-    sign.visible = second.visible = reveal > 0;
-    sign.scale.y = second.scale.y = reveal;
-    eye.position.y = 3.38 + .047 * Math.sin(time * 1.8);
-    eye.scale.setScalar(THREE.MathUtils.smoothstep(amount, .52, .77));
-    eye.visible = amount > .52;
-    rotor.rotation.z = time * .17 + (1 - amount) * 3;
-    const flash = .15 * (1 + Math.cos(4 * time)) + (1 - reveal) * Math.pow(Math.cos(10 * travel), 4);
-    lens.material.uniforms.gaze.value = .21 * Math.tanh(2.9 * Math.sin(time * 1.36));
-    lens.material.uniforms.flash.value = flash;
-    red.emissiveIntensity = 1.05 + flash * 1.65;
-    field.material.uniforms.clock.value = time;
-    field.material.uniforms.flash.value = flash;
+    calm.value = damp(calm.value, locked ? 0 : 1, dt >= 1 ? 99 : 5, dt);
+    sealPose(travel, pose);
+    bar.position.y = rail.value = pose.rail;
+    sheet.uniforms.slack.value = pose.slack;
+    sheet.uniforms.power.value = pose.power;
+    clock.value = time;
+    lintel.position.y = TOP + .12 * (1 - pose.clamp);
+    bolts.position.y = .16 * (1 - pose.bolts);
+    // The eye rides the sheet down and catches at its own height.
+    eye.position.y = eyeline.value = Math.max(home, pose.rail + .6);
+    eye.position.z = .035;
+    for (let i = 0; i < lids.length; i++) lids[i].scale.x = lerp(shut[i], parted[i], pose.lids);
+    lens.material.uniforms.iris.value = pose.iris;
+    lens.material.uniforms.attention.value = pose.gaze;
+    hinge.scale.y = Math.max(.001, pose.notice);
+    notice.visible = pose.notice > 0;
+    shared.lamp.value = (.25 + .75 * pose.power) * (1 - .35 * calm.value);
   }
   function faceLab(inside) {
     root.rotation.y = inside ? Math.PI : 0;
+    sheet.uniforms.facing.value = inside ? -1 : 1;
+    home = inside ? INSIDE : OUTSIDE;
   }
+  update(0, 1, false);
   return { update, faceLab };
 }

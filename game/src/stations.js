@@ -18,7 +18,7 @@ export const stations = {
 export function objective(scene, breach, found) {
   if (breach === 'recorder') return ['recorder', 'Lockdown  /  01', 'Recover the signed order', 'blocked'];
   if (breach === 'rover') return ['rover', 'Lockdown  /  02', 'Restore power in the hangar', 'power'];
-  if (breach === 'rail') return ['rail', 'Return path sealed', 'Check the window intercom', 'glass'];
+  if (breach === 'rail') return ['rail', 'Return path sealed', 'Check the window intercom', 'intercom'];
   switch (scene) {
     case 'gate': case 'trace':
       return ['gate', 'Lab  /  03', 'Compare the gate records', 'gate'];
@@ -28,7 +28,7 @@ export function objective(scene, breach, found) {
       return ['main', 'Dispatch  /  05', 'Recover the last slot', 'return'];
     case 'solved': {
       const next = ['rail', 'orrery', 'plane', 'fuel'].find(id => !found.has(id));
-      return [next || null, 'Shift complete', next ? 'Find the logs  ·  ' + found.size + ' / 4' : 'All four logs recovered', next === 'rail' ? 'glass' : next ? 'hangar' : 'complete'];
+      return [next || null, 'Shift complete', next ? 'Find the logs  ·  ' + found.size + ' / 4' : 'All four logs recovered', next || 'complete'];
     }
     default:
       return ['main', 'Dispatch  /  01', 'Investigate the stalled courier', 'welcome'];

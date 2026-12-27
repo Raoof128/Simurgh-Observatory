@@ -3,9 +3,9 @@
 
   // This fixed list is the only source of media paths, even for public cue calls.
   const levels = Object.freeze({
-    music: 0.8, room: 0.8, press: 0.45, step: 0.55, deny: 0.7,
-    free: 0.8, reserve: 0.75, send: 0.75, receive: 0.9, seal: 0.8,
-    error: 0.65, success: 0.8, guide: 0.7, shutter: 0.7,
+    music: 0.8, room: 0.8, press: 0.55, step: 0.55, deny: 0.57,
+    free: 1, reserve: 0.65, send: 0.72, receive: 1, seal: 0.8,
+    error: 0.7, success: 0.8, guide: 1, shutter: 0.7,
   });
   const loops = ["music", "room"];
 
@@ -56,6 +56,7 @@
     let enabled = false;
     let mode = "title";
     let blurred = false;
+    let gain = 0, target = 0, frame = null;
 
     function active() {
       return enabled && !blurred && !root.document.hidden &&
@@ -91,17 +92,56 @@
       effects.clear();
     }
 
-    function duck() {
-      const speaking = !voice.paused && !voice.ended && !voice.muted;
+    function setGain(value) {
+      gain = value;
       for (const name of loops) {
         const audio = tracks.get(name);
-        if (audio) audio.volume = speaking ? 0.3 : levels[name];
+        if (audio) audio.volume = levels[name] * gain;
       }
+    }
+
+    function cancelFade() {
+      if (frame !== null) root.cancelAnimationFrame(frame);
+      frame = null;
+    }
+
+    function duck() {
+      if (!active()) return;
+      const speaking = !voice.paused && !voice.ended && !voice.muted &&
+        !voice.error && voice.volume !== 0;
+      const next = speaking ? 0.3 / levels.music : 1;
+      if (next === target) return;
+      cancelFade();
+      target = next;
+      if (gain === target || !root.requestAnimationFrame || !root.cancelAnimationFrame) {
+        setGain(target);
+        return;
+      }
+
+      // A short attack leaves the first radio syllable clear. A slower return
+      // prevents the score from surging if the player pauses mid-sentence.
+      const from = gain;
+      const duration = from > target ? 75 : 360;
+      const start = root.performance.now();
+      function advance(now) {
+        const t = Math.max(0, (now - start) / duration);
+        if (t >= 1) {
+          frame = null;
+          setGain(target);
+          return;
+        }
+        setGain(from + (target - from) * t * t * (3 - 2 * t));
+        frame = root.requestAnimationFrame(advance);
+      }
+      advance(start);
     }
 
     function sync() {
       stopEffects();
       if (!active()) {
+        cancelFade();
+        target = 0;
+        setGain(0);
         for (const name of loops) tracks.get(name)?.pause();
         return;
       }
