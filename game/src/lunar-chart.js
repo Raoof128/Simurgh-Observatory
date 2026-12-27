@@ -7,9 +7,9 @@ const TAU = 2 * PI;
 // The consoles are worked in this order. The floor lights run from the landing
 // circle to the working side of each rack, and on to the next one.
 const circuits = Object.freeze({
-  relay: { track: [[-1.6, 9.6], [-8, 4.65]], completed: 'Air on local power', what: 'The uplink switches and the air pumps.' },
+  relay: { track: [[-1.6, 9.6], [-8, 4.65]], completed: 'Air on local power', what: 'The switches for the uplink and the air pumps.' },
   witness: { track: [[-7.6, 4.15], [7.6, 4.15]], completed: 'Key released', what: 'The local recorders and their records.' },
-  core: { track: [[7.93, 3.95], [4, 3.95], [.21, -6.48]], completed: 'Battery removed', what: 'Vesper’s rack, its cold store and its battery.' },
+  core: { track: [[7.93, 3.95], [4, 3.95], [.21, -6.48]], completed: 'Battery removed', what: 'Vesper’s rack and its cold storage.' },
 });
 export const lunarOrder = Object.freeze(Object.keys(circuits));
 
@@ -19,8 +19,9 @@ export function lunarAccount(id, { target, near }) {
   const state = step === phase ? 'target' : phase < 0 || step < phase ? 'done' : 'later';
   const status = { target: 'Objective', done: circuits[id].completed, later: 'Pending' }[state];
   const before = state === 'later' ? ` It comes after ${lunarStops[lunarOrder[step - 1]].name}.` : '';
-  return { state, order: step + 1, status: status + (id === near ? ', you are here' : ''), what: circuits[id].what,
-    now: `Step\u00a0${step + 1}\u00a0of\u00a0${lunarOrder.length}.` + before };
+  const here = id === near;
+  return { state, order: step + 1, status: status + (here ? ', you are here' : ''), kind: status, what: circuits[id].what,
+    go: here ? 'You are here.' : 'Choose it to go there.', now: `Step\u00a0${step + 1}\u00a0of\u00a0${lunarOrder.length}.` + before };
 }
 
 // The regolith falls away behind the domes, a little past the first of them.
@@ -232,8 +233,7 @@ function moonDeck({ at }, target) {
     ${racks}`;
 }
 
-export function renderLunarChart(content, { player, yaw, target, near, jump,
-  reduced = matchMedia('(prefers-reduced-motion: reduce)').matches }) {
+export function renderLunarChart(content, { player, yaw, target, near, jump, reduced }) {
   const places = lunarOrder.map(id => {
     const { fx, fz } = lunarStops[id];
     return { ...lunarAccount(id, { target, near }), id, name: lunarStops[id].name, stop: lunarStops[id],
