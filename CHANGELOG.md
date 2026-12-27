@@ -4,9 +4,28 @@
 
 ## 27 December 2026
 
+### Raouf: Interface edition
+
+The whole interface is rebuilt around one idea: a quiet instrument that speaks up when something changes.
+
+- **Title** · The painted title fades into the live station once it is ready. **SIMURGH** fills the screen over the deck, and the arrival film has its own shelf.
+- **Flight display** · Speed, distance and alignment share one display at the top. It says when to brake, and docking ends on a plate that confirms the ring and the speed.
+- **Star briefing** · Three pages, each with its own drawing: the wings, the blocked slot and the signal from the Moon. The deck behind it can no longer take the keyboard.
+- **HUD** · [A direction strip](game/src/hud.js) points to every console. The slot counter shows who holds your last slot and whether it is Held, Frozen or Spent. A plate appears for about a second when something important changes.
+- **Maps** · The station and the lunar base are redrawn as instruments with your position, your heading, the objective and the flight logs.
+- **Consoles** · The slot is a seat with two jaws, so you can see A still gripped on the left and B delivered on the right. The trace, the rover circuit, the drills and all endings use the same plate.
+- **Log** · Flight recordings are [stars on a Persian grid](game/src/rack.js) that completes as you find them. Empty places show where to look.
+- **Settings** · [One page](game/src/settings.js) for sound, picture, motion and interface. Text goes up to 150%, the backing can be solid, and each part of the display can be hidden. Choices stay after a reload.
+- **The wrong order** · Trusting the credential now shows its consequence through the window, in [six phases](game/src/horizon.js) driven by the timeline that OpenAI Codex wrote and tested. Reduced motion goes straight to the aftermath.
+- **Access** · On phones each step of the trace is announced to screen readers. Keyboard focus stays in view on short screens. A system change to motion no longer overrides a saved Reduced setting.
+- **Pictures** · The README and the [artwork comparison](Art-review.html) use new captures from this edition.
+- **Verification** · 284 automated tests passed. In Chromium 159 on one Mac the full mission and the receiver drills passed at 1280 × 720 and 390 × 844, the landing at both sizes and at 844 × 390, and the takeover at 1280 × 720 with full motion and at 390 × 844 with reduced motion. The lunar campaign passed at 1280 × 720 with sound and at 390 × 844 with reduced motion. The HUD, the sound, both lunar lighting checks and the mission on Low detail passed too. The full mission also passed in Firefox 162 and WebKit 27.2 at 1280 × 720.
+- **Also checked** · At a 640 × 360 view, which matches 200% zoom on a 1280 × 720 window, no control ran off the sides on seven screens. With 3D switched off, the title offers the fixed-view edition. The first WebKit run timed out on the loading screen on a busy computer and passed when repeated. A first launch there takes 4 to 5 seconds, the same as the previous edition.
+- **Known limits** · Real phones, screen readers, forced colours and frame rates at 1080p have not been tested on this edition. In the laser ending the port wing hides the middle of the beam, and on phones most of the aftermath is dark. On a sideways phone the map arrow overlaps the Main mark. Large text makes Settings scroll.
+
 ### Raouf: Interface edition, first part
 
-In progress on the local branch `art/interface-edition`. The public build on `main` is unchanged.
+The first step of the edition above, recorded while it was in progress.
 
 - Every console panel now uses one plate with cut corners and shows the mark of its place. [Twelve marks](game/src/glyphs.js) cover the station and the lunar base.
 - Map, Log and Settings open as three faces of one full screen instrument. **M** and **L** switch between them, and Esc closes.
@@ -14,7 +33,6 @@ In progress on the local branch `art/interface-edition`. The public build on `ma
 - Reports share [one lettered mark](game/src/report.js) everywhere. A is a square, B a circle and C a hatched diamond, so none of them depends on colour.
 - The HUD no longer shows through a full screen face, and both maps receive the game’s own motion setting.
 - **Verification** · 231 automated tests passed on the current revision. In Chromium the full mission and the receiver drills passed at 390 × 844, and the takeover passed at 1280 × 720 and at 390 × 844 with reduced motion. These browser runs were made on 8b5b636, before the shared report mark. The landing, the campaign, the full mission on a desktop, Low quality, Firefox and WebKit have not been run on this branch.
-- **Not merged yet** · the new HUD, title, maps, console panels, log, settings and the visuals of the laser ending.
 
 ### Combined lunar edition
 

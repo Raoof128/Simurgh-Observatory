@@ -2,7 +2,7 @@
 
 Fly to the Observatory, investigate a blocked dispatch with Vega and follow the signal to a data centre on the Moon. You’re the engineer on call. Control cancelled report A, but it still holds the last dispatch slot. The next shift needs B. Your sister wants Vesper, the lunar caretaker, to use the slot for a family recording.
 
-![The live 3D station with the twin-wing instrument and Vega](game/views/observatory.jpg)
+![The station deck at sunrise with the twin-wing instrument, Vega and the flight display](game/views/observatory.jpg)
 
 ## Play offline
 
@@ -31,16 +31,28 @@ After docking, select **Enter observatory**. Read the briefing against the stars
 | Drag · Arrow keys · F | Look around · Turn · Toggle mouse capture |
 | E | Inspect a nearby object or operate a station |
 | V | Turn toward the objective and hear guidance when available |
-| M | Open the deck map and travel to accessible locations |
-| L | Review decisions, replay a radio exchange or practise a dispatch at the Observatory |
+| M | Open the map and travel to accessible locations |
+| L | Open the log to see your flight recordings and decisions, replay a radio line or practise a dispatch |
 | Esc | Release mouse capture, close a panel or pause |
 | Tab · Enter | Select and activate console controls |
+| ← · → | Step back and forward through the gate records |
 
-On touchscreens, hold a direction and swipe the view. Tap a station name when it appears. Open **Pause** to reduce motion, toggle sound or lower the detail level.
+On touchscreens, hold a direction and swipe the view. Tap a station name when it appears.
 
-Open **Pause → Audio mixer** to set voice, music, effects and ambience independently. Zero silences a channel. The arrival film has a single mixed track controlled by the main sound toggle. For a missed clue, use **L → Radio history → Replay**. The journal keeps up to 40 recent transmissions for the current shift, including lines shown on mute.
+The strip at the top of the view points to every console and gives the distance to your objective. The counter at the lower right tracks **your last slot** as Held, Frozen or Spent. Report A is always a square, B a circle and C a hatched diamond.
 
-![The navigation chart with location and heading](game/views/chart.jpg)
+Open **Pause** for the settings. They stay on this computer after a reload.
+
+| Setting | What you can change |
+| --- | --- |
+| Sound | Turn all sound on or off, or set voice, music, effects and ambience apart. Zero silences a channel. |
+| Picture | High or Low detail |
+| Motion | Full or Reduced. A system request for less motion always wins. |
+| Interface | Text up to 150%, a solid backing behind it, and a switch for each part of the display |
+
+The arrival film has a single mixed track controlled by the main sound toggle. For a missed clue, use **L → Radio history → Replay**. The log keeps up to 40 recent transmissions for the current shift, including lines shown on mute.
+
+![The station map with your position, your heading and the next objective](game/views/chart.jpg)
 
 ## Does a missing reply mean the report never arrived?
 
@@ -48,7 +60,7 @@ At the Observatory, press **L** and select **Receiver drills → The missing rep
 
 The drills run locally and leave the investigation untouched. After a successful handover, try **The last slot** and **Past the shutter**. Each asks you to protect the crew at a different moment. Closing a drill preserves your place for this shift. Reviewing the trace pauses these two drills until you finish the handover again.
 
-At the rover, **Hint** reads your current wiring and suggests one turn. **Undo** reverses up to 64 turns. Leaving the rover preserves the circuit. **Reset** restores the original wiring. For what you learnt from a rejected order, a corrected filing or a different dispatch choice, open **L → Decisions this shift**. Restarting the shift clears the exercises, repairs and journal.
+At the rover, **Hint** reads your current wiring and suggests one turn. **Undo** reverses up to 64 turns. Leaving the rover preserves the circuit. **Reset** restores the original wiring. For what you learnt from a rejected order, a corrected filing or a different dispatch choice, open **L → Decisions this shift**. Restarting the shift clears the exercises, repairs and log.
 
 ## From the Observatory to the Moon
 
@@ -73,7 +85,7 @@ On the Moon, look up at the server windows as you pass the rails. You can see be
 4. At the Gate overlook, make a prediction. Try the other timings if you like, then step through **Middle** to the end and select **Check receivers**.
 5. At the Receiver archive, choose **Left empty / Right B ×1**. Select the explanation about event #5. The left host blocked A but held its slot, denying B capacity. The right retired A’s reservation and freed the slot for B. Select **File both pairs**.
 6. At the Window rail, choose **Use the local latch**. Return to Main and choose **Isolate C and recheck B**.
-7. Choose **Explore the station**. For the optional recording, inspect the fuel pumps, orrery, window rail and aircraft. Open the engineer’s log with L to revisit the recording.
+7. Choose **Explore the station**. For the optional recording, inspect the fuel pumps, orrery, window rail and aircraft. Open the log with L to revisit the recording.
 8. At the aircraft, choose **Fly to the Moon**. Dock, then select **Enter lunar base**. Use M to locate the three consoles.
 9. At the **Uplink relay**, leave the air pumps on. Switch local power on and the uplink off, then choose **Apply transfer**.
 10. At the **Witness recorders**, select Amber and Teal’s local originals for cycle 48, both marked open. Choose **Release shutdown key**. The Amber mirror repeats a single reading.
@@ -82,7 +94,7 @@ On the Moon, look up at the server windows as you pass the rails. You can see be
 
 </details>
 
-![The Observatory approach in the earlier flight simulator](game/views/approach.png)
+![The approach to the Observatory from the cockpit](game/views/approach.jpg)
 
 ## What the experiment means
 
