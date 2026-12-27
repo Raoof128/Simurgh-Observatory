@@ -4,6 +4,17 @@
 
 ## 27 December 2026
 
+### Raouf: Visual edition, first integration
+
+This is work in progress on the `art/last-slot-edition` branch. The public build on `main` is unchanged.
+
+- The trace panel now shows the station’s own instrument, live, between the two saved records. The Left and Right arrow keys step back and forward.
+- On phones, upright or sideways, each record carries a compact gate instead. OpenAI Codex designed and tested that pair in its gameplay lab. At 390 × 844 the whole trace fits on one screen.
+- One tested mood now links the orbit, the deck and the instrument. Mechanisms finish their movement behind an open panel, and walking, flying and the trace share one motion setting.
+- After a successful handover the result sits low on the screen, leaving the sunrise and both wings in view.
+- The interface styles are split into title, HUD and journal files.
+- **Verification** · 75 automated tests passed. The full mission passed in Chromium at 1280 × 720 and 390 × 844. The landing test, Low quality, Firefox and WebKit have not been rerun on this revision.
+
 ### Radio, flight and score
 
 - Vega gained 11 recorded lines, bringing the total to 28. She now distinguishes the intercom from a visit to the window and gives directions to each missing log. Vesper’s ten messages follow her promise to the owner through all three endings.
