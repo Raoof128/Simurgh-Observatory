@@ -7,7 +7,7 @@ import { HOMECOMING } from './mood.js';
 // scene can be scrubbed, paused or rewound without any stored state.
 //
 //   0   sparks leave the Sun and rise together into one great flying shape
-//   3   it banks across the limb, passes the glass and unwinds into a ribbon
+//   3   it banks through the gap between the receivers and becomes a ribbon
 //   6   the ribbon wheels once around the instrument
 //   9   it unfurls from the prow into a second, larger pair of wings
 //  10   that outline empties from root to tip as the birds land, lowest first
@@ -60,23 +60,34 @@ function trace({ knots, slopes }, seconds, point, tangent) {
 }
 
 // The route is composed for the Main console. The shape rises in the clear sky
-// between the Sun and the left wing, banks over the limb, turns outside the
-// right wing tip, passes below both irises and turns in behind the prow.
+// between the Sun and the left wing, crosses the dark gap between the two
+// receivers, turns outside the right wing tip, passes below both irises and
+// turns in behind the prow.
 const SUN = [-14, 3.5, -23.8];
 const TURN = 8.4, SPREAD = 9.75;
 const route = spline([
-  [0, -14, 3.1, -23.6], [1.3, -13.5, 4.5, -20.9], [2.4, -12.1, 5.75, -17.8], [3.1, -10.6, 5.3, -15.7],
-  [3.8, -6.7, 3.1, -12.9], [4.45, -1.5, 2.35, -10.1], [5.15, 3.1, 2.75, -6.6], [5.78, 3.45, 2.75, -2.9],
+  [0, -14, 3.1, -23.6], [1.3, -13.5, 4.5, -20.9], [2.4, -12.1, 5.75, -17.8], [3.1, -10, 6, -15.7],
+  [3.8, -5.4, 5.95, -13.1], [4.45, -.4, 5.35, -10.6], [5.15, 3, 3.75, -6.9], [5.78, 3.5, 2.8, -3],
   [6.35, 1.6, 2, -.72], [6.9, -.7, 1.8, -.62], [7.5, -2.85, 2.4, -1.75], [7.97, -1.95, 2.45, -3.8],
   [TURN, -.1, 1.85, -3.75], [8.8, .1, 1.7, -2.9],
 ], [0, .8, 1.6], [0, 0, 1.6]);
 
+// How wide the great wings may open. reach is half the width of the view one
+// metre ahead of the eye. A phone held upright sees only the inner feathers,
+// so there the wings are drawn in and stay below the receivers.
+const fit = reach => {
+  const girth = clamp(3.55 * reach - .4, .8, 2.65);
+  return { girth, open: smooth(1.2, 2.65, girth) };
+};
+
 // The outline of the great wings, from the prow (0) to a wing tip (1). Seen
 // from Main it runs under the lowest feather and out past every glass tip.
-function contour(sign, w, aside, out) {
-  const rise = Math.max(0, w), dx = 2.7 * (1.12 - .24 * w), dy = .16 + 3.25 * rise ** 1.6;
+function contour({ girth, open }, sign, w, aside, out) {
+  const rise = Math.max(0, w), climb = .6 + .52 * open;
+  const dx = girth * (1.12 - .24 * w), dy = .16 + 2.6 * climb * rise ** 1.6;
   const n = aside / Math.hypot(dx, dy);
-  return out.set(sign * (.3 + 2.7 * w * (1.12 - .12 * w) + n * dy), 1.64 + .16 * w + 1.25 * rise ** 2.6 - n * dx, -3 + .5 * w);
+  return out.set(sign * (.3 + girth * w * (1.12 - .12 * w) + n * dy),
+    1.64 + .16 * w + climb * rise ** 2.6 - n * dx, -3 + .5 * w);
 }
 
 // Turns an outline point into a point on its quill, the curved line that runs
@@ -106,8 +117,8 @@ function shape() {
   return slots;
 }
 
-export function createFlight(perches) {
-  const count = perches.length;
+export function createFlight(perches, reach = Infinity) {
+  const count = perches.length, size = fit(reach);
   const fraction = i => count > 1 ? i / (count - 1) : 0;
   // Landing order: lowest feather first, then outward along each feather, left
   // and right almost together. A longer rest separates one feather from the next.
@@ -204,25 +215,27 @@ export function createFlight(perches) {
       if (middle - delay(i, middle) < TURN) low = middle; else high = middle;
     }
     const from = low, land = touch[i], { x, y, z, sign } = perches[perch];
-    const w = (berth[i] + .7) / row[sign], aside = (berth[i] % 2 ? -.075 : .075) * w;
+    const w = (berth[i] + .7) / row[sign], side = berth[i] % 2 ? -.075 : .075;
+    // A narrow view shortens the edge, so there the birds fly three deep.
+    const aside = size.open * side * w + (1 - size.open) * .125 * (berth[i] % 3 - 1);
     const there = Math.max(from + .5, SPREAD - .35 * w), away = land - .85 - .4 * w;
     seat.push({ sign, w, aside, there });
     leave.push(from);
     arrive.push(there);
     part.push(away);
 
-    const step = .004, stop = share => contour(sign, w * share, aside * share, mark).toArray();
+    const step = .004, stop = share => contour(size, sign, w * share, aside * share, mark).toArray();
     cruise(i, from - step, before);
     cruise(i, from + step, after);
     const speed = after.clone().sub(before).divideScalar(2 * step).toArray();
     cruise(i, from, before);
-    contour(sign, w + drift, aside, after);
-    const slow = after.sub(contour(sign, w, aside, mark)).toArray();
+    contour(size, sign, w + drift, aside, after);
+    const slow = after.sub(contour(size, sign, w, aside, mark)).toArray();
     unfurl.push(spline([
       [from, ...before.toArray()], [from + .42 * (there - from), ...stop(.4)],
       [from + .7 * (there - from), ...stop(.78)], [there, ...stop(1)],
     ], speed, slow));
-    contour(sign, w + drift * (away - there), aside, mark);
+    contour(size, sign, w + drift * (away - there), aside, mark);
     legs.push(spline([
       [away, ...mark.toArray()], [away + .58 * (land - away), x - sign * .3, y - .12, z - .5], [land, x, y, z],
     ], slow, [sign * .42, .3, .3]));
@@ -241,7 +254,7 @@ export function createFlight(perches) {
   // A bird's place in the great wings, or a point along the quill behind it.
   function plume(i, seconds, share, out) {
     const { sign, w, aside, there } = seat[i];
-    contour(sign, w + drift * Math.max(0, seconds - there), aside, out);
+    contour(size, sign, w + drift * Math.max(0, seconds - there), aside, out);
     return quill(sign, share, sway(i, seconds, out));
   }
 
@@ -253,7 +266,7 @@ export function createFlight(perches) {
     trace(seconds < arrive[i] ? unfurl[i] : legs[i], seconds, out);
     return sway(i, seconds, out);
   }
-  return { count, order, touch, emerge, leave, arrive, part, place, hold, plume };
+  return { count, order, touch, emerge, leave, arrive, part, place, hold, plume, open: size.open };
 }
 
 const LEAN = .18, CROWN = [.352, -.112];
@@ -441,8 +454,10 @@ const birdMaterial = () => new THREE.ShaderMaterial({
         float edge = 1. - smoothstep(.0, .22, chord);
         color = mix(color, vec3(.62,.86,1.) * (.3 + light), edge * .5);
       }
-      color += vec3(1.,.5,.11) * (1.05 * rim + .7 * shine * (.3 + tone));
-      color = leaf.z < -.5 ? vec3(.004,.005,.012) : color * glow;
+      // Near the lit wings and clouds the metal goes dark and only its rim
+      // burns, so a bird stands out by brightness against gold as well as sky.
+      color = color * glow * glow + vec3(1.,.55,.16) * (1.5 * rim + .8 * shine * (.3 + tone)) * (.45 + .6 * glow);
+      if (leaf.z < -.5) color = vec3(.004,.005,.012);
       gl_FragColor = vec4(color, 1.);
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
@@ -539,8 +554,9 @@ const lightMaterial = () => new THREE.ShaderMaterial({
 });
 
 export function createFlock(scene, perches) {
-  const flight = createFlight(perches);
-  const { count, order, touch, emerge, place, hold, plume, arrive } = flight;
+  let view = 1, flight = createFlight(perches, view);
+  let { order, touch, emerge, place, hold, plume } = flight;
+  const { count } = flight;
   const root = new THREE.Group();
   root.name = 'Thirty birds';
   root.visible = false;
@@ -574,15 +590,23 @@ export function createFlock(scene, perches) {
   });
 
   // In the great wings each bird faces out along its quill and shows its back.
-  const station = order.map((perch, i) => {
+  const stations = () => order.map((perch, i) => {
     const { sign } = perches[perch];
-    nose.subVectors(plume(i, arrive[i], 0, next), plume(i, arrive[i], .05, past)).normalize();
+    nose.subVectors(plume(i, flight.arrive[i], 0, next), plume(i, flight.arrive[i], .05, past)).normalize();
     up.set(-nose.y * sign, nose.x * sign, 0).multiplyScalar(.55);
     up.z += .84;
     right.crossVectors(nose, up).normalize();
     up.crossVectors(right, nose);
     return new THREE.Quaternion().setFromRotationMatrix(basis.makeBasis(right, up, nose.negate()));
   });
+  let station = stations();
+
+  function compose(reach) {
+    view = reach;
+    flight = createFlight(perches, reach);
+    ({ order, touch, emerge, place, hold, plume } = flight);
+    station = stations();
+  }
 
   // Heading and bank come from the path itself: a bird leans until its lift
   // matches gravity plus the turn, as a real one does.
@@ -616,7 +640,7 @@ export function createFlock(scene, perches) {
       // Beyond the glass the birds are drawn larger, so that twenty metres away
       // they still have wings, and a little larger in the outline of the wings.
       const far = smooth(-6.8, -11.5, here.z), held = hold(i, seconds);
-      const span = (.184 + .03 * ((i * .7548777) % 1)) * shown * (1 + .75 * far + .2 * held);
+      const span = (.184 + .03 * ((i * .7548777) % 1)) * shown * (1 + .75 * far + .2 * flight.open * held);
       attitude(i, seconds).slerp(station[i], held).slerp(rest[i], smooth(land - .42, land, seconds));
       basis.compose(here, turn, size.setScalar(span));
       birds.setMatrixAt(i, basis);
@@ -630,17 +654,17 @@ export function createFlock(scene, perches) {
       const fold = smooth(land - .02, land + .42, seconds);
       const breath = Math.sin(Math.PI * clamp((seconds - 14 - .35 * i / count) / 1.65, 0, 1)) ** 2;
       const spark = late > 0 ? Math.exp(-3.4 * late) * smooth(0, .12, late) : 0;
-      const flown = 1.7 + 2.2 * far + .1 * held;
+      const near = 1.3 - .46 * held, flown = near + (1.95 - near) * far;
       const crest = smooth(.38, .72, late) * (1 - smooth(.95, 1.6, late));
       pose.setXYZW(i, raise + force * Math.sin(phase), raise * .7 + force * 1.15 * Math.sin(phase - .95),
-        perches[order[i]].sign * (fold + crest), flown + (1.3 - flown) * settled + .9 * spark + .9 * breath);
+        perches[order[i]].sign * (fold + crest), flown + (.88 - flown) * settled + .7 * spark + .75 * breath);
 
-      const halo = shown * (.42 + 1.58 * far);
+      const halo = shown * (.36 + 1.64 * far - .22 * held);
       const wave = clamp(late / .6, 0, 1);
       light((count + i) * 4, here, late > 0 ? .8 * (1 - wave) ** 3 * smooth(0, .15, wave) : 0,
         .03 + .08 * (1 - (1 - wave) ** 2), 4);
       here.y += span * (.1 + .1 * settled);
-      light(i * 4, here, halo + (.26 - halo) * settled + .7 * spark + .5 * breath, .1 + .05 * breath, 4);
+      light(i * 4, here, halo + (.15 - halo) * settled + .5 * spark + .5 * breath, .1 + .05 * breath, 4);
 
       const k = count * 8 + i * (TAIL + 1) * 2;
       const trail = shown * (.95 + 1.1 * far + .75 * held) * (1 - smooth(land - .35, land + .2, seconds));
@@ -657,7 +681,7 @@ export function createFlock(scene, perches) {
         for (let n = k + j * 2; n < k + j * 2 + 2; n++) {
           position.setXYZ(n, here.x, here.y + .018, here.z);
           along.setXYZ(n, next.x, next.y, next.z);
-          power.setXY(n, bright, .012 + .026 * held);
+          power.setXY(n, bright, .012 + (.012 + .014 * flight.open) * held);
         }
         next.copy(here);
       }
@@ -666,14 +690,29 @@ export function createFlock(scene, perches) {
     for (const item of [birds.instanceMatrix, pose, position, along, power]) item.needsUpdate = true;
   }
 
-  let shown = 0;
-  function update(time, step, mood, reduced) {
+  // mood.homing sets the whole pose. reach is half the width of the view one
+  // metre ahead of the eye, tan(fov / 2) * aspect, and only changes on a resize.
+  let shown = 0, priming = false;
+  function update(time, step, mood, reduced, reach = Infinity) {
     const homing = mood?.homing > 0 ? mood.homing : 0;
     const seconds = homing && reduced ? HOMECOMING : Math.min(HOMECOMING, homing);
-    if (seconds === shown) return;
+    // Every landscape view fits the full wings, so it shares one composition.
+    const width = reach > 0 ? Math.min(reach, 1) : 1;
+    if (seconds === shown && width === view) return;
+    if (width !== view) compose(width);
     shown = seconds;
-    root.visible = count > 0 && seconds > 0;
+    root.visible = count > 0 && (priming || seconds > 0);
     if (root.visible) draw(seconds);
   }
-  return { update, settled: () => shown === 0 || shown === HOMECOMING };
+
+  // Compiles both materials and uploads their buffers ahead of the finale. Call
+  // prime(true), draw one ordinary frame, then prime(false). Everything is
+  // really drawn, because drivers build a pipeline on its first draw, but the
+  // birds have no size yet and their lights no strength.
+  function prime(on) {
+    priming = on;
+    root.visible = count > 0 && (on || shown > 0);
+    if (on && root.visible && !shown) draw(0);
+  }
+  return { update, prime, settled: () => shown === 0 || shown === HOMECOMING };
 }

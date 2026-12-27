@@ -165,3 +165,69 @@ test('an instrument without perches needs no flock', async () => {
   flock.update(0, STEP, { homing: HOMECOMING }, false);
   assert.equal(scene.children[0]?.visible ?? false, false);
 });
+
+// Half the width of the view one metre ahead of the eye, on a 390 by 844 phone.
+const PHONE = Math.tan(89.4 * Math.PI / 360) * 390 / 844;
+
+test('an upright phone sees both great wings whole, flown as safely as the wide ones', async () => {
+  const { createFlight, HOMECOMING, perches } = await load();
+  const flight = createFlight(perches, PHONE), here = new Vector3(), last = new Vector3();
+  const eye = new Vector3(0, 1.6, 1.45);
+  assert.ok(Math.min(...flight.part) - Math.max(...flight.arrive) > .3);
+  const middle = (Math.min(...flight.part) + Math.max(...flight.arrive)) / 2;
+  eachBird(flight, i => {
+    flight.place(i, middle, here);
+    assert.ok(Math.abs(here.x) / (eye.z - here.z) < PHONE * .97, `bird ${i} is out of frame`);
+    assert.equal(Math.sign(here.x), perches[flight.order[i]].sign);
+    flight.place(i, 0, last);
+    for (let t = STEP; t <= HOMECOMING; t += STEP) {
+      flight.place(i, t, here);
+      const speed = here.distanceTo(last) / STEP;
+      assert.ok(speed < (here.z > -7.4 ? 9 : 18), `bird ${i} at ${t.toFixed(2)} s flies ${speed.toFixed(1)} m/s`);
+      assert.ok(here.distanceTo(eye) > 1.6, `bird ${i} at ${t.toFixed(2)}`);
+      if (here.z > -8.2) assert.ok(here.y > 1.3 && here.y < 5.4, `bird ${i} at ${t.toFixed(2)}`);
+      last.copy(here);
+    }
+    assert.ok(here.distanceTo(perches[flight.order[i]]) < 1e-9, 'the same thirty perches');
+  });
+  assert.ok(perches.filter(({ x, z }) => Math.abs(x) / (eye.z - z) < PHONE).length >= 10);
+});
+
+test('a resize during the finale redraws the birds for the new view, and only then', async () => {
+  const { createFlock, HOMECOMING, perches } = await load();
+  const scene = new Scene(), flock = createFlock(scene, perches), fresh = new Scene();
+  const { instanceMatrix } = scene.children[0].children[0];
+  flock.update(0, STEP, { homing: 10 }, false, 1.05);
+  const { version } = instanceMatrix;
+  flock.update(0, STEP, { homing: 10 }, false, 1.9);
+  assert.equal(instanceMatrix.version, version, 'every wide view shares one composition');
+  flock.update(0, STEP, { homing: 10 }, false, PHONE);
+  createFlock(fresh, perches).update(0, STEP, { homing: 10 }, false, PHONE);
+  assert.deepEqual(instanceMatrix.array, fresh.children[0].children[0].instanceMatrix.array);
+  flock.update(0, STEP, { homing: HOMECOMING }, false, PHONE);
+  assert.ok(flock.settled());
+});
+
+test('priming draws both materials once without showing anything', async () => {
+  const { createFlock, perches } = await load();
+  const scene = new Scene(), flock = createFlock(scene, perches), [root] = scene.children;
+  const [birds, lights] = root.children, matrix = new Matrix4(), size = new Vector3();
+  flock.prime(true);
+  // The first frame after Enter also brings the shape of the view.
+  flock.update(0, STEP, { homing: 0 }, false, PHONE);
+  assert.ok(root.visible && birds.visible && lights.visible && flock.settled());
+  assert.equal(birds.count, 30);
+  assert.ok(lights.geometry.drawRange.count > 0);
+  for (let i = 0; i < birds.count; i++) {
+    birds.getMatrixAt(i, matrix);
+    assert.equal(size.setFromMatrixScale(matrix).length(), 0);
+  }
+  const { power } = lights.geometry.attributes;
+  for (let i = 0; i < power.count; i++) assert.equal(power.getX(i), 0);
+  flock.prime(false);
+  assert.equal(root.visible, false);
+  flock.update(0, STEP, { homing: 5 }, false, PHONE);
+  flock.prime(true);
+  flock.prime(false);
+  assert.ok(root.visible, 'priming never hides birds in flight');
+});
