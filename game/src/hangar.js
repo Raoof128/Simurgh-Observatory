@@ -16,18 +16,26 @@ function grainTile() {
   let seed = 83;
   const rand = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
   const centres = Float32Array.from({ length: cells * cells * 2 }, () => .12 + .76 * rand());
+  const near = new Float32Array(18);
   for (let y = 0; y < size; y++) {
     const streak = 58 * rand(), b = y * 2 * PI / size;
+    let cell = -1;
     for (let x = 0; x < size; x++) {
       let first = 81, next = 81;
-      const u = x * cells / size, v = y * cells / size;
-      for (let i = Math.floor(u) - 1; i <= Math.floor(u) + 1; i++) {
-        for (let j = Math.floor(v) - 1; j <= Math.floor(v) + 1; j++) {
-          const c = 2 * ((i + cells) % cells + cells * ((j + cells) % cells));
-          const dx = u - i - centres[c], dy = v - j - centres[c + 1], d = dx * dx + dy * dy;
-          if (d < first) { next = first; first = d; }
-          else if (d < next) next = d;
+      const u = x * cells / size, v = y * cells / size, i = Math.floor(u);
+      if (i !== cell) {
+        cell = i;
+        for (let k = 0; k < 9; k++) {
+          const p = i + k % 3 - 1, q = Math.floor(v) + Math.floor(k / 3) - 1;
+          const c = 2 * ((p + cells) % cells + cells * ((q + cells) % cells));
+          near[2 * k] = p + centres[c];
+          near[2 * k + 1] = q + centres[c + 1];
         }
+      }
+      for (let k = 0; k < 18; k += 2) {
+        const dx = u - near[k], dy = v - near[k + 1], d = dx * dx + dy * dy;
+        if (d < first) { next = first; first = d; }
+        else if (d < next) next = d;
       }
       // The glaze has crazed in patches, never as an even net.
       const a = x * 2 * PI / size;
@@ -63,8 +71,9 @@ export function createPalette(table) {
   return { slot, paint, trait };
 }
 
+// Each prop answers to its own lamp in place of the room's point lights.
 const lights = THREE.ShaderChunk.lights_fragment_begin
-  .replace('#if ( NUM_POINT_LIGHTS > 0 ) && defined( RE_Direct )', '#if ( NUM_POINT_LIGHTS > 0 ) && defined( RE_Direct ) && !defined( BAY )')
+  .replace('#if ( NUM_POINT_LIGHTS > 0 ) && defined( RE_Direct )', '#if 0')
   .replace('getDirectionalLightInfo( directionalLight, directLight );', `getDirectionalLightInfo( directionalLight, directLight );
     #ifdef BAY
       directLight.color *= doorway( directLight.direction );
@@ -177,7 +186,7 @@ function dress(shader) {
       irradiance += lampTint * baked.x * .16 * saturate(-facing.y);
       irradiance += vec3(9.5, 4.1, 1.35) * service * vTone.y * baked.y;
       float gold = saturate(.5 - .62 * facing.z) * smoothstep(15., 5., vSpot.z);
-      irradiance += vec3(2.6, 1.27, .42) * max(sunrise - 1., 0.) * gold * gold;
+      irradiance += vec3(1.7, .84, .3) * max(sunrise - 1., 0.) * gold * gold;
     #endif
     irradiance *= vTone.x;
     iblIrradiance *= vTone.x;
@@ -511,7 +520,16 @@ export function createKit(palette) {
   return Object.assign(kit, { add, raw, block, lathe, drum, bolt, rod, hose, plate, patch, beam, both, take, last: () => pieces[pieces.length - 1] });
 }
 
-const column = (rows, k) => spline(rows.map(row => row[0]), rows.map(row => row[k]));
+// Whole rings of vertices share a station, so each curve is solved once there.
+function memo(f) {
+  const seen = new Map();
+  return x => {
+    let y = seen.get(x);
+    if (y === undefined) seen.set(x, y = f(x));
+    return y;
+  };
+}
+const column = (rows, k) => memo(spline(rows.map(row => row[0]), rows.map(row => row[k])));
 
 // z, half-width, chine height, shoulder rise, canopy rise, canopy half-width,
 // keel depth and keel sharpness. The nose stays inside the walkable footprint.
@@ -531,10 +549,11 @@ const hullRows = [
 ];
 const hullAt = hullRows[0].slice(1).map((_, k) => column(hullRows, k + 1));
 const [girth, chine] = hullAt;
+const hullRow = memo(z => hullAt.map(f => f(z)));
 
 // The angle runs from the crown over the chine to the keel.
 function hull(a, z) {
-  const [w, mid, rise, dome, bell, keel, vee] = hullAt.map(f => f(z));
+  const [w, mid, rise, dome, bell, keel, vee] = hullRow(z);
   if (a <= PI / 2) {
     const x = w * Math.sin(a), t = x / bell;
     return [x, mid + rise * Math.cos(a) + (t < 1 ? dome * (1 - t * t) ** 3 : 0), z];
@@ -554,7 +573,7 @@ const hullNormal = gradient(hull);
 const skinAt = (y, z) => hull(hullAngle(y, z), z)[0];
 function hullAngle(y, z) {
   let a = .3, b = 2.7;
-  for (let i = 0; i < 26; i++) {
+  for (let i = 0; i < 20; i++) {
     const mid = (a + b) / 2;
     if (hull(mid, z)[1] > y) a = mid;
     else b = mid;
@@ -574,8 +593,9 @@ const lowerWing = upperWing.map(([x, y, a, b, h], i) =>
 
 function foil(rows) {
   const at = rows[0].map((_, k) => spline(range(0, 1, rows.length - 1), rows.map(row => row[k])));
+  const row = memo(s => at.map(f => f(s)));
   const wing = (phi, s) => {
-    const [x, y, lead, trail, h] = at.map(f => f(s));
+    const [x, y, lead, trail, h] = row(s);
     const c = (1 - Math.cos(phi)) / 2, root = Math.abs(Math.sin(phi / 2));
     const half = 10 * (.2969 * root - .126 * c - .3516 * c * c + .2843 * c ** 3 - .1036 * c ** 4);
     return [x, y + (trail - lead) * .1 * c * (1 - c) + Math.sign(Math.sin(phi)) * h * half, lead + (trail - lead) * c];
@@ -623,7 +643,7 @@ function fairing(wing, seat, fore, aft, gap) {
 }
 
 const planform = [upperWing, lowerWing].map(rows => {
-  const [lead, trail, rise] = [2, 3, 1].map(k => spline(rows.map(row => row[0]), rows.map(row => row[k])));
+  const [lead, trail, rise] = [2, 3, 1].map(k => column(rows, k));
   return { lead, trail, rise, root: rows[0][0], tip: rows[rows.length - 1][0] };
 });
 // Share of the overhead light that the craft itself keeps from a point.
@@ -707,7 +727,7 @@ function craft(kit, veil, art) {
     else footwell(kit, veil, belly, zs, low);
 
     for (const [z, a, b] of [[7.38, 1.02, 3.1], [9.9, .98, 1.5], [9.94, 1.66, 3.1], [11.35, .84, 1.4], [12.2, .86, 3.1]]) {
-      kit.patch('seam', hull, range(a, b, 14), [z, z + .005], { normal: hullNormal, lift: .0012, fine: 5 });
+      kit.patch('seam', hull, range(a, b, 9), [z, z + .005], { normal: hullNormal, lift: .0012, fine: 5 });
     }
     // Service panels with quarter-turn fasteners.
     for (const [z0, z1, a0, a1] of [[10.35, 11.0, 1.9, 2.35], [7.55, 7.86, 1.86, 2.4]]) {
@@ -893,7 +913,7 @@ function gear(kit, x, z, top, r) {
     [r, .09], [r * .97, .38], [r * .84, .55], [r * .56, .5]].map(([a, b]) => [a, b * w]);
   for (const s of [-1, 1]) {
     const at = [s * gapAt, r, 0];
-    kit.lathe('rubber', tyre, 18, { at, axis: [1, 0, 0] });
+    kit.lathe('rubber', tyre, 16, { at, axis: [1, 0, 0] });
     kit.lathe('silver', [[r * .57, .44 * w], [r * .5, .4 * w], [r * .42, .12 * w], [r * .2, .2 * w], [r * .17, .5 * w], [0, .52 * w]], 14, { at, axis: [s, 0, 0] });
     kit.lathe('gold', [[r * .6, .43 * w], [r * .57, .5 * w]], 16, { at, axis: [s, 0, 0] });
     for (let i = 0; i < 6; i++) {
@@ -1156,7 +1176,7 @@ function rover(kit, veil, art) {
 }
 
 // Aim the last quad added at its cell in the printed sheet.
-function map(kit, u0, v0, u1, v1) {
+export function map(kit, u0, v0, u1, v1) {
   const { uv } = kit.last().attributes;
   for (let i = 0; i < uv.count; i++) uv.setXY(i, lerp(u0, u1, uv.getX(i)), lerp(v0, v1, uv.getY(i)));
 }
@@ -1419,7 +1439,7 @@ function bay(kit, veil, art) {
 // Light and shade on the deck multiply whatever floor lies beneath them, so
 // the plates, inlays and reflections keep their own finish.
 function parkedShadow(state) {
-  const width = 384, height = 256, x0 = -7.6, x1 = 7.6, z0 = 4.3, z1 = 13.75;
+  const width = 256, height = 160, x0 = -7.6, x1 = 7.6, z0 = 4.3, z1 = 13.75;
   const data = new Uint8Array(width * height * 2);
   const soft = (d, r) => 1 - smoothstep(d, 0, r);
   for (let j = 0; j < height; j++) for (let i = 0; i < width; i++) {
@@ -1443,7 +1463,7 @@ function parkedShadow(state) {
   const mesh = new THREE.Mesh(new THREE.PlaneGeometry(x1 - x0, z1 - z0).rotateX(-PI / 2), new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, toneMapped: false,
     blending: THREE.CustomBlending, blendSrc: THREE.DstColorFactor, blendDst: THREE.SrcColorFactor,
-    uniforms: { map: { value: map }, power: state.power },
+    uniforms: { map: { value: map }, power: state.power, direct: { value: 0 } },
     vertexShader: /* glsl */`
       varying vec2 st;
       void main() {
@@ -1452,28 +1472,32 @@ function parkedShadow(state) {
       }`,
     fragmentShader: /* glsl */`
       uniform sampler2D map;
-      uniform float power;
+      uniform float power, direct;
       varying vec2 st;
       void main() {
         vec2 light = texture2D(map, st).rg;
         // Half is neutral: the blend doubles the product of source and deck.
         vec3 edge = mix(vec3(.6, .76, 1.), vec3(1.), smoothstep(0., .5, light.r));
-        gl_FragColor = vec4(.5 * light.g * edge * (1. + power * light.r * vec3(3.1, 2.4, 1.5)), 1.);
+        vec3 gain = light.g * edge * (1. + power * light.r * vec3(3.1, 2.4, 1.5));
+        // Without a linear target the deck below is already display colour.
+        gl_FragColor = vec4(.5 * mix(gain, pow(gain, vec3(.36)), direct), 1.);
       }`,
   }));
   mesh.position.set((x0 + x1) / 2, .016, (z0 + z1) / 2);
   mesh.name = 'Hangar deck light';
+  mesh.onBeforeRender = renderer => { mesh.material.uniforms.direct.value = renderer.getRenderTarget() ? 0 : 1; };
   return mesh;
 }
 
-// One printed sheet holds every label. Transparent cells sit over the paint.
-function printSheet() {
+// One printed sheet holds every label of a prop. Transparent cells sit over
+// the paint beneath them.
+export function createSheet(width, height) {
   const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = 1024;
-  const ctx = canvas.getContext('2d');
-  const art = {};
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d'), art = {};
   function cell(name, x, y, w, h, draw) {
-    art[name] = [x / 1024, 1 - (y + h) / 1024, (x + w) / 1024, 1 - y / 1024];
+    art[name] = [x / width, 1 - (y + h) / height, (x + w) / width, 1 - y / height];
     if (!ctx) return;
     ctx.save();
     ctx.beginPath();
@@ -1488,14 +1512,25 @@ function printSheet() {
     ctx.fillStyle = colour;
     ctx.textBaseline = 'middle';
     ctx.textAlign = 'center';
-    const width = [...value].reduce((sum, c) => sum + ctx.measureText(c).width + spacing, -spacing);
-    let at = x - width / 2;
+    const length = [...value].reduce((sum, c) => sum + ctx.measureText(c).width + spacing, -spacing);
+    let at = x - length / 2;
     for (const c of value) {
       const w = ctx.measureText(c).width;
       ctx.fillText(c, at + w / 2, y);
       at += w + spacing;
     }
   }
+  function print() {
+    const sheet = new THREE.CanvasTexture(canvas);
+    sheet.colorSpace = THREE.SRGBColorSpace;
+    sheet.anisotropy = 4;
+    return sheet;
+  }
+  return { ctx, art, cell, text, print };
+}
+
+function printSheet() {
+  const { ctx, art, cell, text, print } = createSheet(1024, 1024);
   const label = value => (w, h) => {
     ctx.fillStyle = '#0b1d38';
     ctx.fillRect(0, 0, w, h);
@@ -1545,10 +1580,7 @@ function printSheet() {
     ctx.fillStyle = age;
     ctx.fillRect(-w / 2, -w / 2, w, w);
   });
-  const sheet = new THREE.CanvasTexture(canvas);
-  sheet.colorSpace = THREE.SRGBColorSpace;
-  sheet.anisotropy = 4;
-  return { sheet, art };
+  return { sheet: print(), art };
 }
 
 export function createHangar(scene) {
