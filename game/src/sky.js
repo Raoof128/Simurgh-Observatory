@@ -9,7 +9,7 @@ import * as maps from './earth.js';
 
 // Lengths are in units of 26 km, so the station flies 400 km up. The limb is
 // where dot(direction, down) equals TANGENT.
-const geometry = /* glsl */ `
+export const geometry = /* glsl */ `
   const float RADIUS = 245.04, HEIGHT = 15.43, ORBIT = RADIUS + HEIGHT;
   const float TANGENT = .33909, THETA = 1.22485, SPREAD = 1.45, BACK = .17;
 
@@ -209,6 +209,31 @@ const vertexShader = /* glsl */ `
   }
 `;
 
+// Where the station's laser lands, on the turning Earth. The point keeps to the
+// open glass beside the spine and follows a path of open sea, never within
+// 120 km of a coast or a town. It crosses the ground too slowly to be seen.
+export function landingAt(turn, target = new THREE.Vector2()) {
+  const bearing = -.26 - (turn > 0 ? turn : .4 * turn), arc = 36 - 80 * THREE.MathUtils.clamp(turn, 0, .1);
+  return target.set(Math.sin(bearing), Math.cos(bearing)).multiplyScalar(arc);
+}
+
+// The second world hangs from a tilted axis, so the gap closes toward the Sun
+// and widens away from it. Both limbs break along ragged shelves.
+export const second = /* glsl */ `
+  const vec3 AXIS = vec3(-.167594, .985856, 0.), ACROSS = vec3(.985856, .167594, 0.);
+  // It looms early and then slows, as large things do.
+  float edgeOf(float approach) { return sin(mix(.74, .205, 1. - pow(1. - approach, 2.6))) * AXIS.y; }
+  float shelf(float x) {
+    float i = floor(x);
+    vec2 r = fract(sin(vec2(i, i + 1.) * 12.9898 + 4.1) * 43758.5453);
+    return mix(r.x, r.y, smoothstep(.34, .66, x - i));
+  }
+  float parted(float x, float seed) { return smoothstep(.53, .43, abs(x + .07 * (shelf(x * 9. + seed) - .5))); }
+  float torn(float x, float seed) {
+    return parted(x, seed) * (.040 + .070 * shelf(x * 6.3 + seed) + .018 * shelf(x * 23. + seed));
+  }
+`;
+
 const fragmentShader = /* glsl */ `
   uniform sampler2D clouds, surface;
   uniform float seconds, night, turn;
@@ -217,6 +242,11 @@ const fragmentShader = /* glsl */ `
   varying vec3 ray;
   ${geometry}
   const vec3 DOWN = vec3(0., -.90166, -.43244), AHEAD = vec3(0., .43244, -.90166);
+  #ifdef STRAINED
+    uniform float approach, rift, blast, crack;
+    uniform vec2 landing;
+    ${second}
+  #endif
 
   vec3 hash(vec3 p) {
     p = fract(p * vec3(.1031, .1030, .0973));
@@ -302,11 +332,19 @@ const fragmentShader = /* glsl */ `
     float beside = 1. - dot(dir, noon);
     float aa = max(.0004, .62 * pixel);
     float seen = smoothstep(-.011, .011, height);
+    #ifdef STRAINED
+      float bearing = atan(dir.x, dir.y);
+      float bite = rift * torn(bearing, 3.), sunk = depth;
+      float whole = 1. - smoothstep(.0, .016, bite);
+      depth -= bite;
+    #endif
     vec3 color = vec3(.0012, .0021, .0038);
 
     if (depth < aa) {
       color += stars(d, pixel) * smoothstep(.0, .03, -depth) * (1. - .75 * exp(-r * 4.) * day);
-      color = crescent(color, d, pixel);
+      #ifndef STRAINED
+        color = crescent(color, d, pixel);
+      #endif
       if (night > .001 && depth > -.4) color += night * aurora(dir, -depth);
       if (r < .34) {
         vec2 v = d.xy - sun.xy;
@@ -358,6 +396,11 @@ const fragmentShader = /* glsl */ `
       base += (1. - dry) * day * mix(vec3(1.5, 1.16, .80), vec3(3.4, 1.80, .70), smoothstep(.1, .9, warm)) * mirror / (1. + 1.3 * mirror) * lit * lit * (.7 + .6 * ripple);
 
       float lamps = max(0., ground.a * 2.5 - 1.5);
+      #ifdef STRAINED
+        // The front crosses the land once and puts its towns out.
+        float away = length(east * bend * RADIUS - landing), front = 78. * crack;
+        lamps *= smoothstep(front - 5., front + 1., away);
+      #endif
       base += vec3(2.1, 1.32, .64) * lamps * lamps * mix(.85, .0, smoothstep(.02, .38, bright));
 
       vec3 earth = base * (1. - cloud.r) + cloud.r * beam * lit * .92 + skylight * cloud.a * 1.5;
@@ -370,6 +413,24 @@ const fragmentShader = /* glsl */ `
         vec2 near = (east * bend * RADIUS - strike.xy) / vec2(2.6, 2.2);
         earth += night * strike.z * vec3(.045, .064, .13) * exp(-dot(near, near)) * cloud.a * (.25 + cloud.a);
       }
+
+      #ifdef STRAINED
+        earth *= mix(1., .26 + .50 * warm, approach);
+        float ring = (away - front) / (.55 + .035 * front);
+        float passed = smoothstep(front + .5, front - 6., away) * step(.0001, crack);
+        earth *= 1. - .45 * passed;
+        earth += vec3(1.9, .72, .20) * exp(-ring * ring) * (.10 + cloud.r * cloud.b)
+          * smoothstep(0., .06, crack) * (1. - smoothstep(.45, .95, crack));
+        earth += blast * (vec3(9., 5.6, 2.9) * exp(-away * away * 3.2) + vec3(.62, .27, .085) * exp(-away * away * .07) * (.35 + cloud.a));
+        earth += vec3(1.5, .46, .09) * exp(-away * away * .8) * smoothstep(.02, .2, crack);
+        // The break shows the crust in section, with heat low in the wall.
+        float deep = (.006 + .030 * shelf(bearing * 13.) * shelf(bearing * 41.)) * smoothstep(.004, .03, bite);
+        float cut = smoothstep(deep, deep * .8 - .0004, depth);
+        float bed = shelf(bearing * 130. + shelf(depth * 420.) * 3.), hot = smoothstep(.45, .95, shelf(bearing * 17. + 5.));
+        vec3 wall = mix(vec3(.005, .004, .004), vec3(.022, .016, .012), bed) * (.5 + 2. * warm);
+        wall += vec3(.95, .25, .038) * pow(clamp(depth / max(deep, .0001), 0., 1.), 3.) * hot * (.4 + .6 * bed) * .5;
+        earth = mix(earth, wall, cut);
+      #endif
 
       // Air between the station and the ground scatters blue in and takes it out of the beam.
       vec3 thin = exp(-vec3(.062, .098, .170) * mix(.8, 1.1, day) / facing);
@@ -390,14 +451,70 @@ const fragmentShader = /* glsl */ `
       vec3 through = mix(vec3(1.), vec3(1., .42, .10), blaze * exp(-high / 7.) * mix(1., .6, gold));
       float power = reach * mix(.06, 1., exp(-beside * mix(5., 3., gold))) * mix(1., .30, night);
       float edge = depth > 0. ? exp(-depth * 260.) : 1.;
+      #ifdef STRAINED
+        power *= whole;
+      #endif
       color += power * (.55 + 2.1 * blaze) * path * through * edge * vec3(.80, .94, 1.12);
     }
+    #ifdef STRAINED
+      float edge = edgeOf(approach), far = RADIUS / sqrt(1. - edge * edge);
+      float over = dot(d, AXIS);
+      vec2 flank = vec2(dot(d, ACROSS), -d.z);
+      float wide = max(length(flank), .00001);
+      flank /= wide;
+      float apart = 1. - dot(flank, normalize(vec2(dot(sun, ACROSS), -sun.z)));
+      float reach = atan(flank.x, flank.y) + .03, gash = rift * torn(reach, 17.);
+      float under = over - edge - gash;
+
+      // Dust hangs in the gap and shows every dark shape in front of it.
+      vec2 gap = max(vec2(-depth, -under), 0.);
+      vec2 haze = exp(-gap * 15.);
+      color += approach * approach * mix(1., .22, rift) * vec3(.050, .027, .015) * (haze.x + haze.y) * (.10 + 1.6 * exp(-beside * 9.)) * step(depth, 0.);
+      vec2 raw = vec2(smoothstep(.0, .03, bite), smoothstep(.0, .03, gash));
+      // The glow leaves a smooth line, or every ledge would throw a streak.
+      vec2 off = max(rift * .085 * vec2(parted(bearing, 3.), parted(reach, 17.)) - vec2(sunk, over - edge), 0.);
+      color += step(depth, 0.) * (vec3(.092, .025, .0045) * raw.x * exp(-off.x * 38.) + vec3(.034, .010, .0025) * raw.y * exp(-off.y * 44.));
+
+      if (under > -aa) {
+        float low = max(over, edge + .00001), a = far * low;
+        float t = a - sqrt(max(0., a * a - (far * far - RADIUS * RADIUS)));
+        float bend = atan(t * wide, far - t * low);
+        vec3 up = sin(bend) * (ACROSS * flank.x - vec3(0., 0., flank.y)) - cos(bend) * AXIS;
+        // It is a mirror of the ground below, read out to its own horizon.
+        vec2 uv = locate(vec2(-flank.x, flank.y), 83. * bend / acos(RADIUS / far));
+        vec4 cloud = texture2D(clouds, uv, -.4), ground = texture2D(surface, uv, -.4);
+        float dry = smoothstep(.2, .6, ground.a), lamps = max(0., ground.a * 2.5 - 1.5);
+        float dawnside = smoothstep(-.06, .20, dot(sun, up)) * exp(-apart * 3.2);
+        vec3 paint = mix(vec3(.010, .016, .026), pow(ground.rgb, vec3(1.8)) * .5, dry);
+        paint = mix(paint, vec3(.62) * mix(.35, 1., cloud.g), cloud.r);
+        vec3 twin = paint * (vec3(1.15, .56, .23) * dawnside + vec3(.010, .014, .020));
+        twin += vec3(1.7, 1.02, .48) * lamps * lamps * .34 * (1. - cloud.r) * (1. - rift);
+        float deep = (.005 + .028 * shelf(reach * 11.) * shelf(reach * 37.)) * smoothstep(.004, .03, gash);
+        float cut = smoothstep(deep, deep * .8 - .0004, under), bed = shelf(reach * 120. + shelf(under * 420.) * 3.);
+        float hot = smoothstep(.5, .95, shelf(reach * 15. + 2.)) * pow(clamp(under / max(deep, .0001), 0., 1.), 3.);
+        twin = mix(twin, mix(vec3(.004), vec3(.014, .011, .010), bed) + vec3(.34, .09, .014) * hot * .5, cut);
+        color = mix(color, twin, smoothstep(-aa, aa, under));
+      }
+      if (over > edge - .06) {
+        float high = max((far * min(wide, 1.) - RADIUS) * 26., 0.) * step(under, 0.);
+        vec3 path = 1. - exp(-vec3(.75, 1.05, 1.7) * exp(-high / 8.5));
+        float rim = .055 + 1.25 * exp(-apart * 5.);
+        color += approach * rim * (1. - raw.y) * path * (under > 0. ? exp(-under * 210.) : 1.) * vec3(1.15, .86, .66);
+      }
+    #endif
     float glow = smoothstep(-.09, .0, height);
     color += seen * vec3(3.8, 1.72, .32) * exp(-r * 76.) + glow * vec3(.15, .055, .018) * exp(-r * 13.);
 
     // Airglow: a faint shell near 95 km seen edge-on.
     float skin = (lift - 95.) / 7.;
     if (depth < 0. && along > 0.) color += night * vec3(.0095, .0125, .0048) * (exp(-skin * skin) + .30 * exp(min(skin, 0.) * .20) * smoothstep(.6, -.6, skin));
+
+    #ifdef STRAINED
+      // Two tones are left, a copper one and a steel one.
+      float value = dot(color, vec3(.27, .60, .13));
+      float heat = smoothstep(-.12, .42, (color.r - color.b) / max(color.r + color.b, .0001));
+      color = mix(color, value * mix(vec3(.80, 1.00, 1.36), vec3(1.72, .86, .36), heat), .72 * approach);
+    #endif
 
     float dither = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))) - .5;
     color = max(vec3(0.), color + dither * (color * .018 + .00012));
@@ -548,6 +665,33 @@ export function createSky(scene) {
   });
   scene.add(sky);
 
+  // The same sky under a second world. It is a separate program, so the
+  // ordinary sunrise keeps its own shader and never pays for the takeover.
+  function strain() {
+    const own = {
+      sun: { value: sunAt(.5) }, night: { value: 0 }, landing: { value: landingAt(0) },
+      approach: { value: 0 }, rift: { value: 0 }, blast: { value: 0 }, crack: { value: 0 },
+    };
+    const dome = new THREE.Mesh(sky.geometry, new THREE.ShaderMaterial({
+      uniforms: { ...uniforms, ...own }, vertexShader, fragmentShader, defines: { STRAINED: 1 }, depthWrite: false,
+    }));
+    // Some passes read zero alpha as open sky, and others show it on the page.
+    // The ordinary sky is told which, so follow it.
+    function follow({ material }) {
+      const { blending, blendSrc, blendDst, blendSrcAlpha, blendDstAlpha } = sky.material;
+      Object.assign(material, { blending, blendSrc, blendDst, blendSrcAlpha, blendDstAlpha });
+    }
+    dome.name = 'Two horizons';
+    dome.frustumCulled = dome.visible = false;
+    dome.renderOrder = sky.renderOrder;
+    dome.onBeforeRender = renderer => {
+      sky.onBeforeRender(renderer);
+      follow(dome);
+    };
+    scene.add(dome);
+    return { dome, uniforms: own, shared: uniforms, follow, show(on) { dome.visible = on; sky.visible = !on; } };
+  }
+
   function update(time, mood) {
     const dawn = Number.isFinite(mood?.dawn) ? THREE.MathUtils.clamp(mood.dawn, 0, 1) : .5;
     if (Number.isFinite(time)) {
@@ -560,5 +704,5 @@ export function createSky(scene) {
     uniforms.night.value = 1 - THREE.MathUtils.smoothstep(dawn, .08, .4);
     sunAt(dawn, sun);
   }
-  return { update, sun };
+  return { update, sun, strain };
 }

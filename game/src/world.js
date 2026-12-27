@@ -4,6 +4,7 @@ import { createOptics } from './optics.js';
 import { createDock } from './dock.js';
 import { createRoom } from './room.js';
 import { createSky } from './sky.js';
+import { createHorizon } from './horizon.js';
 import { createHangar } from './hangar.js';
 import { createTerminals } from './terminals.js';
 import { createInstrument } from './instrument.js';
@@ -164,6 +165,8 @@ function* assemble(canvas, lowQuality) {
     light.sun.castShadow = !lowQuality;
     const flock = createFlock(scene, instrument.perches);
     yield;
+    const horizon = createHorizon(scene, { sky, instrument });
+    yield;
     optics = createOptics(renderer, scene);
     const visibility = createVisibility(scene);
     shadows = createShadows(renderer, scene, light.sun);
@@ -229,6 +232,7 @@ function* assemble(canvas, lowQuality) {
     function advance(time, step, tone, reduced) {
       const ambient = reduced ? 0 : time;
       sky.update(ambient, tone);
+      horizon.update(ambient, step, tone, reduced);
       room.update?.(ambient, tone);
       floor.update?.(ambient, tone);
       dock.update(ambient, tone);
@@ -330,8 +334,8 @@ function* assemble(canvas, lowQuality) {
     }
     const ready = (calm = () => true) => preparing ??= prepareAll(calm).finally(() => { preparing = null; });
 
-    const settled = () => mood.settled(state.scene, locked) && instrument.settled() && flock.settled();
-    return { ready, render, inspect, configure, snapMood: mood.snap, settled, resize, interact, dispose, renderer, camera, resetVega, environment: environment.texture };
+    const settled = () => mood.settled(state.scene, locked) && instrument.settled() && flock.settled() && horizon.settled();
+    return { ready, render, inspect, configure, setIncursion: horizon.set, snapMood: mood.snap, settled, resize, interact, dispose, renderer, camera, resetVega, environment: environment.texture };
   } catch (error) {
     dispose();
     throw error;
