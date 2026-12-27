@@ -1,126 +1,214 @@
-/* A single drawing with HTML callouts keeps station names legible and focusable. */
-.deck-chart {
-  --brass: #d5a764;
-  --line: #608396;
-  --seal: #ff9a78;
-  position: relative;
-  container-type: inline-size;
-  color: #ecf4f6;
-  background: radial-gradient(ellipse closest-side, #16436260, transparent);
+/* The map fills the whole face of the instrument, whatever the radio line takes. */
+dialog[data-view="map"][open] {display:flex; flex-direction:column; background:var(--night)}
+dialog[data-view="map"] #content {flex:1 0 auto; display:flex; width:100%; max-width:none; margin:0; padding:0}
+.chart {
+  position:relative; flex:1; min-width:0; min-height:17rem; overflow:clip;
+  display:grid; grid-template:minmax(0,1fr)/minmax(0,1fr); color:var(--white); background:var(--night)
 }
-.deck-chart .chart-face {position: relative; aspect-ratio: 40/24; overflow: hidden}
-.deck-chart svg {display: block; width: 100%; height: 100%}
-.deck-chart .chart-scale {font-family: var(--mono)}
-.deck-chart .chart-pin {color: #b5d5e3; stroke: currentColor; fill: var(--night); stroke-width: .065}
-.deck-chart .chart-pin text {
-  fill: currentColor;
-  stroke: none;
-  font: 600 .7px var(--mono);
+.chart-stage {position:relative; min-height:0; overflow:hidden; touch-action:manipulation}
+.chart-stage::after {
+  content:""; position:absolute; inset:0; pointer-events:none;
+  background:radial-gradient(ellipse 40% 62% at 0 100%,#030b13f0 45%,#030b13a6 72%,transparent),linear-gradient(transparent 62%,#030b13b8),linear-gradient(90deg,#030b1399,transparent 24%,transparent 80%,#030b1366)
 }
-.deck-chart .chart-leader {stroke-opacity: .52; fill: none; pointer-events: none}
-.deck-chart .chart-pin:not(.sealed) {cursor: pointer; touch-action: manipulation}
-.deck-chart .chart-pin:is(.lit, :not(.sealed):hover),
-.deck-chart .chart-pin.here {color: var(--ice); stroke-width: .1}
-.deck-chart .chart-pin.target {color: var(--gold); fill: var(--gold); stroke: var(--gold); stroke-width: .1}
-.deck-chart .chart-pin.target text {fill: #372008}
-.deck-chart .chart-pin:is(.lit, .target, :hover) .chart-leader {stroke-opacity: 1}
-.deck-chart .chart-pin.sealed {color: var(--seal); opacity: .65}
-.deck-chart .chart-position {fill: var(--ice); pointer-events: none; filter: drop-shadow(0 0 .18px #56ffff)}
+.chart-layer {position:absolute; inset:0; transition:transform .5s cubic-bezier(.2,.7,.2,1)}
+.chart-layer svg {display:block; overflow:visible}
+.chart-layer path {vector-effect:non-scaling-stroke}
+.chart .plan {z-index:1}
 
-.deck-chart .chart-index {position: absolute; inset: 0 0 auto; width: 100%; aspect-ratio: 40/24; pointer-events: none}
-.deck-chart button[data-jump] {
-  --mark: #a2bfcb;
-  position: absolute;
-  width: 24%;
-  transform: translateY(-50%);
-  display: grid;
-  grid-template-columns: auto 1fr;
-  align-content: center;
-  column-gap: .67em;
-  row-gap: .26em;
-  text-align: left;
-  min-height: 3.55em;
-  padding: .45em .6em;
-  font-size: clamp(.92rem, 2cqw, 1.1rem);
-  font-weight: 550;
-  line-height: 1.15;
-  color: inherit;
-  border: 0;
-  border-radius: 0;
-  border-block-end: 1px solid #709aae55;
-  background: linear-gradient(90deg, #19537626, #366b8206);
-  pointer-events: auto;
-}
-.deck-chart button.port {left: 0; border-right: 2px solid var(--mark)}
-.deck-chart button.starboard {right: 0; border-left: 2px solid var(--mark)}
-.deck-chart button[data-jump] span {
-  grid-row: 1/3;
-  align-self: center;
-  font: 500 .77em var(--mono);
-  letter-spacing: .04em;
-  color: var(--mark);
-}
-.deck-chart button[data-jump] small {
-  grid-column: 2;
-  color: var(--mark);
-  font: 500 .74em/1.2 var(--mono);
-}
-.deck-chart button[data-jump].target {
-  --mark: var(--gold);
-  color: var(--gold);
-  background: linear-gradient(90deg, #7d4f1b57, #49331a44);
-  border-bottom-color: #b18144;
-}
-.deck-chart button[data-jump].here {--mark: var(--ice)}
-.deck-chart button[data-jump]:disabled {--mark: var(--seal); opacity: .72}
-.deck-chart button[data-jump]:enabled:is(:hover, :focus-visible) {
-  --mark: var(--ice);
-  color: white;
-  background: #153c51;
-}
-.deck-chart .chart-key {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1em;
-  padding-top: .7rem;
-  border-top: 1px solid #b08a5455;
-  font-size: .91rem;
-  color: #c4d6dc;
-}
-.deck-chart .chart-key span:first-child {display: flex; align-items: center; gap: .45em; color: var(--ice)}
-.deck-chart .chart-key span:first-child::before {
-  content: "";
-  width: .82em;
-  height: 1em;
-  background: currentColor;
-  clip-path: polygon(50% 0, 100% 100%, 50% 80%, 0 100%);
-}
-.deck-chart .chart-key .sealed {color: var(--seal)}
+/* Three depths of engraving: sky, the astrolabe limb, and the station above it. */
+.sky .star {fill:#c9dbe3; opacity:.62}
+.sky .bright {opacity:.95}
+.sky .graticule {fill:none; stroke:#6fc3dc; stroke-opacity:.13}
+.chart-layer.limb svg {fill:none; stroke-linecap:round}
+.limb .ground {stroke:none}
+.limb .web {stroke:#c5945b; stroke-opacity:.3}
+.limb .tick {stroke:#d9ab6d; stroke-opacity:.5}
+.limb .long {stroke:#ffce7c; stroke-opacity:.9; stroke-width:1.6}
+.limb .limb {stroke:#e0b06f; stroke-opacity:.75; stroke-width:1.5}
+.limb .thin {stroke-opacity:.4; stroke-width:1}
+.chart-drawing svg {fill:none; stroke-linejoin:round; stroke-linecap:round}
+.plan .under {fill:#030a12; stroke:#8a6638; stroke-width:1.5}
+.plan .under-edge {stroke:#ffdf9f; stroke-width:2.5}
+.plan .edge {stroke:#f0bf78; stroke-width:2}
+.plan .tile {stroke:#79bdd4; stroke-opacity:.17}
+.plan .grille {stroke:#79a6b9; stroke-opacity:.3}
+.plan .inlay-line {stroke:#8fd8e6; stroke-opacity:.38}
+.plan .bay {stroke:#d9a660; stroke-opacity:.62}
+.plan .seam {stroke:#e0b06f; stroke-opacity:.8}
+.plan .hoop {stroke:#c5945b}
+.plan .glass {fill:#8fe6ff; fill-opacity:.05}
+.plan .rail {stroke:#c5945b; stroke-opacity:.7}
+.plan .rail.top {stroke:#ffd791; stroke-opacity:1; stroke-width:2}
+.plan .lamp {stroke:#ffb95e; stroke-width:2}
+.plan .arch {stroke:#ffd58c; stroke-width:2.5}
+.plan .course {stroke:#e0b06f; stroke-opacity:.6}
+.plan .arch.inner {stroke:#c5945b; stroke-width:1.2}
+.plan .nave {stroke:#c5945b; stroke-opacity:.34}
+.plan .lid {fill:#27506a; stroke:#a9cfdc; stroke-opacity:.85}
+.plan .face {fill:#10293b; stroke:#6e98ab; stroke-opacity:.75}
+.plan .pier .lid {fill:#b98546; stroke:#ffdca0}
+.plan .pier .face {stroke:#c5945b}
+.plan .reel {stroke:#ffce7c}
+.plan .plinth {fill:#061522; fill-opacity:.8; stroke:#ffce7c; stroke-width:1.5}
+.plan .slot {stroke:#ffc36c; stroke-opacity:.8}
+.plan .drum {fill:#0c2031; stroke:#7ea5b7}
+.plan .crown {fill:#123a54; stroke:#ffce7c; stroke-width:1.3}
+.plan .khatam {stroke:#8fe9f5; stroke-opacity:.9}
+.plan .plume {stroke:#dcfdff; stroke-width:1}
+.plan .quill {stroke:#0e4a68; stroke-opacity:.7}
+.plan .ringgate {stroke:#ffce7c; stroke-width:2.5}
+.plan .spine {fill:#1b3e55; stroke:#ffce7c}
+.plan .craft-shade {fill:#01060b; fill-opacity:.6}
+.plan .blade {stroke:#fff6e0}
+.plan .rib {stroke:#8a979d; stroke-opacity:.55}
+.plan .blade.low {fill:#7f8d95; fill-opacity:.85; stroke:#b9c3c5}
+.plan .skin {fill:#f3efe2; stroke:#fffaf0}
+.plan .canopy {fill:#17324c; stroke:#c5945b}
+.plan .gilt {stroke:#c98d3c; stroke-width:2}
+.plan .gilt.thin {stroke-width:1; stroke-opacity:.8}
+.plan .shut {opacity:.3}
+.plan .bar {opacity:.95; stroke:var(--copper); stroke-width:1.5}
 
-/* Crop the empty annotation margins and bring the same controls below the deck. */
-@container (width < 39rem) {
-  .deck-chart .chart-face {aspect-ratio: 18/24; width: min(100%, clamp(14rem, 30svh, 18rem)); margin: 0 auto}
-  .deck-chart .chart-face svg {position: absolute; width: 222.222%; left: -61.111%}
-  .deck-chart .chart-leader, .deck-chart .chart-scale {display: none}
-  .deck-chart .chart-index {
-    position: static;
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: .12rem .6rem;
-    aspect-ratio: auto;
-  }
-  .deck-chart button[data-jump] {
-    position: static;
-    width: auto;
-    transform: none;
-    padding: .32rem .2rem;
-    font-size: clamp(.84rem, 4cqw, .95rem);
-    column-gap: .45em;
-    row-gap: .12em;
-    border-inline: none;
-    background: transparent;
-    min-height: 46px;
-  }
-  .deck-chart .chart-key {margin-top: .6rem; font-size: .82rem}
+.chart-pin .stem {stroke:#cfe6ec; stroke-opacity:.75}
+.chart-pin .base {fill:#cfe6ec}
+.chart-pin.target .stem {stroke:var(--gold); stroke-opacity:1; stroke-width:2}
+.chart-pin.sealed .stem {stroke:var(--copper)}
+.chart-over {position:absolute; inset:0; z-index:3; pointer-events:none}
+.chart-over svg {fill:none; stroke-linejoin:round}
+.chart-position .ring {stroke:var(--ice); stroke-width:1.5}
+.chart-position .arrow {fill:var(--ice); stroke:#02121b; stroke-width:2}
+.chart-course {stroke:var(--ice); stroke-width:2; stroke-dasharray:.1 6; stroke-linecap:round}
+
+/* One button for each place. Its mark sits on the point, its name beside it. */
+.chart-places {position:absolute; inset:0; pointer-events:none}
+.chart-place {
+  --mark:2.75rem; --ink:var(--steel);
+  position:absolute; display:flex; align-items:center; gap:.3rem; min-height:44px; padding:0; pointer-events:auto;
+  color:var(--white); background:none; border:0; border-radius:0; box-shadow:none; text-align:left; white-space:nowrap;
+  transform:translate(calc(max(var(--mark),44px)/-2),-50%)
+}
+.chart-place[data-side="port"] {flex-direction:row-reverse; text-align:right; transform:translate(calc(-100% + max(var(--mark),44px)/2),-50%)}
+.chart-place[data-side="below"] {flex-direction:column; gap:.1rem; text-align:center; transform:translate(-50%,calc(max(var(--mark),44px)/-2))}
+.chart-place[data-side="above"] {flex-direction:column-reverse; gap:.35rem; text-align:center; transform:translate(-50%,calc(-100% + max(var(--mark),44px)/2))}
+.chart-place:enabled:hover {background:none; color:var(--white)}
+.chart-place:disabled {opacity:1; pointer-events:none}
+.chart-place.target {--mark:4.3rem; --ink:var(--gold); z-index:1}
+.chart-place.here {--ink:var(--ice)}
+.chart-place.sealed {--ink:var(--copper)}
+.chart-mark {position:relative; flex:none; display:grid; place-items:center; width:max(var(--mark),44px); height:max(var(--mark),44px)}
+.chart-mark>*,.chart-emblem>* {grid-area:1/1}
+.chart-plate {width:100%; height:100%; overflow:visible}
+.chart-plate .metal {fill:#071a29; stroke:var(--ink); stroke-width:1.8; stroke-linejoin:round}
+.target .chart-plate .metal {fill:var(--gold); stroke:#fff0c9; stroke-width:1.2}
+.here .chart-plate .metal {fill:#0d3a48}
+.sealed .chart-plate .hatch {opacity:.5}
+.chart :is(.chart-mark,.chart-emblem) .glyph {width:56%; height:56%; color:var(--paper)}
+.chart .target .glyph {width:42%; height:42%; color:#2a1804; stroke-width:1.9}
+.chart .sealed .glyph {color:#ffd9c6}
+.chart-plate .back {stroke:#07131d; stroke-width:10}
+.chart-plate .tick:not(.back) {stroke:var(--paper); stroke-width:4}
+.chart-plate .tick {fill:none; stroke-linecap:round; stroke-linejoin:round}
+.done .chart-plate .metal {fill:#c4d3d8; stroke:#f3f8f8}
+.chart .done .glyph {color:#0a1b27}
+.later .chart-plate .metal {stroke-width:2.4; stroke-dasharray:9 7.99; stroke-dashoffset:4.5}
+.chart-order {
+  position:absolute; left:-.42rem; top:-.42rem; display:grid; place-items:center; min-width:1.45rem; height:1.45rem; padding:0 .2rem;
+  font-size:1.05rem; font-weight:640; line-height:1; color:#07131d; background:var(--paper); border-radius:.3rem; corner-shape:bevel
+}
+.target .chart-order {left:-.1rem; top:-.1rem}
+[data-side="port"] .chart-order {left:auto; right:-.42rem}
+.chart-log {position:absolute; width:1rem; height:1.1rem; right:-.1rem; top:-.2rem; overflow:visible}
+.target .chart-log {right:.35rem; top:.1rem}
+.chart-log .leaf {fill:#06121e; stroke:var(--paper); stroke-width:1.6}
+.chart-log .pen {fill:none; stroke:var(--paper); stroke-width:1.4}
+.chart-log.read .leaf {fill:var(--paper)}
+.chart-log.read .pen {stroke:#06121e; stroke-width:2}
+.chart-name {
+  padding:.18em .5em .22em; font-size:1rem; font-weight:520; line-height:1.15;
+  background:#05111cd9; border-radius:.35rem; corner-shape:bevel
+}
+.chart-name small {display:block; font-size:.9rem; font-weight:480; color:var(--ink)}
+.chart-name small.quiet {position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%)}
+.chart-place.target .chart-name {font-size:1.2rem; color:var(--paper)}
+.chart-place .chart-mark {transition:transform .11s ease-out}
+.chart-place.lit {z-index:2}
+.chart-place.lit .chart-mark {transform:scale(1.3)}
+.chart-place.target.lit .chart-mark {transform:scale(1.14)}
+.chart-place.lit:enabled:not(.target) .metal {fill:#114a58; stroke:var(--ice); stroke-width:2.2}
+.chart-place.done.lit .glyph {color:var(--paper)}
+.chart-place.lit .chart-name {background:#0b3140; color:#fff}
+.chart-place:focus-visible {outline:none}
+.chart-place:focus-visible .chart-mark {outline:3px solid var(--ice); outline-offset:4px; border-radius:.7rem; corner-shape:bevel}
+.still *,.still .chart-mark {transition:none!important}
+
+/* The one detail area. It speaks for whatever is pointed at or focused. */
+.chart-detail {
+  position:absolute; z-index:2; left:var(--inset); bottom:max(1.4rem,env(safe-area-inset-bottom)); width:min(22rem,25.5vw); pointer-events:none;
+  min-height:11.4rem; display:grid; grid-template-columns:auto 1fr; column-gap:.9rem; align-items:center; align-content:start
+}
+.chart-emblem {grid-row:1/3; display:grid; place-items:center; width:3.9rem; height:3.9rem; --ink:var(--steel)}
+.chart-detail.target {--ink:var(--gold)}
+.chart-detail.here {--ink:var(--ice)}
+.chart-detail.sealed {--ink:var(--copper)}
+.chart-detail :is(h3,p) {margin:0}
+.chart-detail h3 {align-self:end; font-size:clamp(1.75rem,2.35vw,2.05rem); font-weight:520; line-height:1.05; color:var(--paper)}
+.chart-status {align-self:start; font-size:1.05rem; font-weight:520; color:var(--ink,var(--steel))}
+.chart-what,.chart-go {grid-column:1/-1; font-size:1.05rem; line-height:1.4; text-wrap:pretty}
+.chart-what {margin-top:.7rem!important; color:#e4ecee}
+.chart-go {margin-top:.35rem!important; font-weight:560; color:var(--ice)}
+.chart-detail.sealed .chart-go {color:var(--copper)}
+
+.chart-key {
+  position:absolute; z-index:2; right:var(--inset); bottom:max(1.4rem,env(safe-area-inset-bottom)); margin:0; padding:0; pointer-events:none;
+  display:grid; gap:.42rem; list-style:none; font-size:.9rem; line-height:1.2; color:#dbe6e9; --ink:var(--steel)
+}
+.chart-key li {display:flex; align-items:center; gap:.6em}
+.chart-key svg {position:static; width:1.25rem; height:1.25rem; flex:none}
+.chart-key .target .metal {fill:var(--gold); stroke:none}
+.chart-key .sealed {--ink:var(--copper)}
+.chart-dart path {fill:var(--ice)}
+
+/* A tall screen stands the plate up and gives the words their own shelf. */
+.chart[data-shape="tall"] {min-height:38rem; grid-template-rows:minmax(0,1fr) auto auto}
+[data-shape="tall"] .chart-detail {
+  position:sticky; inset:auto 0 0; width:auto; min-height:8.6rem; padding:.7rem var(--inset) .3rem; background:#040f19; border-top:1px solid var(--rule)
+}
+[data-shape="tall"] .chart-emblem {width:2.9rem; height:2.9rem}
+[data-shape="tall"] .chart-detail h3 {font-size:1.5rem}
+[data-shape="tall"] .chart-what {margin-top:.35rem!important}
+[data-shape="tall"] .chart-go {margin-top:.15rem!important}
+[data-shape="tall"] .chart-key {
+  position:relative; inset:auto; display:flex; flex-wrap:wrap; gap:.3rem 1rem; padding:.35rem var(--inset) max(.8rem,env(safe-area-inset-bottom)); background:#040f19
+}
+[data-shape="tall"] .chart-key :is(li:last-child,.sealed) {display:none}
+[data-shape="tall"] .chart-key li {gap:.4em}
+[data-shape="tall"] .chart-key svg {width:1.05rem; height:1.05rem}
+[data-shape="tall"] .chart-place {--mark:2.6rem; white-space:normal}
+[data-shape="tall"] .chart-place.target {--mark:3.4rem}
+[data-shape="tall"] .chart-name {width:min-content; font-size:.92rem; line-height:1.08}
+[data-shape="tall"] .chart-place.target .chart-name {font-size:.98rem}
+[data-shape="tall"] .chart-place.here .chart-name {min-width:5.6rem}
+[data-shape="tall"] .chart-place.done .chart-name {min-width:5.2rem}
+:is([data-shape="tall"],[data-shape="short"]) .chart-name .chart-aside {position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%)}
+[data-shape="tall"] :is([data-jump="rail"]:not(.target),[data-jump="main"]:not(.target)) .chart-name {width:auto; white-space:nowrap}
+[data-shape="tall"] .chart-name small {font-size:.86rem}
+
+@media (max-height:44rem) {[data-shape="tall"] .chart-key {display:none}}
+
+/* A short screen keeps the plan and the words, and drops the key. */
+[data-shape="short"] .chart-key {display:none}
+.chart[data-shape="short"] .chart-stage::after {background:linear-gradient(90deg,#040c14f5 24%,#040c14c7 29%,transparent 42%)}
+[data-shape="short"] .chart-place {--mark:2.6rem}
+[data-shape="short"] .chart-place.target {--mark:3.5rem}
+[data-shape="short"] .chart-place .chart-name {font-size:.95rem}
+[data-shape="short"] .chart-name small {display:inline; font-size:.88rem}
+[data-shape="short"] :is(.target,.here,.done,.later) .chart-name small {position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%)}
+[data-shape="short"] .chart-detail {width:min(13.5rem,24vw); bottom:.9rem; min-height:12.4rem}
+[data-shape="short"] .chart-emblem {width:2.7rem; height:2.7rem}
+[data-shape="short"] .chart-detail h3 {font-size:1.35rem}
+@media (max-width:46rem) {
+  [data-shape="short"] .chart-emblem {display:none}
+  [data-shape="short"] .chart-detail {width:7.4rem; grid-template-columns:1fr}
+  [data-shape="short"] .chart-detail h3 {font-size:1.2rem}
+  [data-shape="short"] .chart-place .chart-name {font-size:.84rem; padding-inline:.35em}
 }

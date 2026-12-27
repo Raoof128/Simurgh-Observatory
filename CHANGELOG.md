@@ -4,6 +4,18 @@
 
 ## 27 December 2026
 
+### Raouf: Interface edition, first part
+
+In progress on the local branch `art/interface-edition`. The public build on `main` is unchanged.
+
+- Every console panel now uses one plate with cut corners and shows the mark of its place. [Twelve marks](game/src/glyphs.js) cover the station and the lunar base.
+- Map, Log and Settings open as three faces of one full screen instrument. **M** and **L** switch between them, and Esc closes.
+- Type scales with the window: 16 px on a phone and 20 px at 1080p. Buttons are at least 44 px high.
+- Reports share [one lettered mark](game/src/report.js) everywhere. A is a square, B a circle and C a hatched diamond, so none of them depends on colour.
+- The HUD no longer shows through a full screen face, and both maps receive the game’s own motion setting.
+- **Verification** · 231 automated tests passed on the current revision. In Chromium the full mission and the receiver drills passed at 390 × 844, and the takeover passed at 1280 × 720 and at 390 × 844 with reduced motion. These browser runs were made on 8b5b636, before the shared report mark. The landing, the campaign, the full mission on a desktop, Low quality, Firefox and WebKit have not been run on this branch.
+- **Not merged yet** · the new HUD, title, maps, console panels, log, settings and the visuals of the laser ending.
+
 ### Combined lunar edition
 
 - The game prepares the station behind the title screen and the lunar data centre after docking. Both flights use the new cockpit.
