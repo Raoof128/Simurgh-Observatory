@@ -122,6 +122,8 @@ python3 tests/audio.py
 python3 tests/practice.py
 python3 tests/practice.py --width 390 --height 844
 python3 tests/incursion.py
+python3 tests/hud.py
+python3 tests/hud.py --width 390 --height 844
 ```
 
 To check Low detail, run `python3 tests/route.py --low`. To check other engines, install them with `python3 -m playwright install firefox webkit` and run the route once with `--engine firefox` and once with `--engine webkit`. Use `--metal` only with Chromium. The route saves no images unless you supply `--screens`.

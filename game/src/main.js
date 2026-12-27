@@ -779,7 +779,7 @@ function draw(dt) {
   const speed = dt > 0 ? Math.hypot(player.x - x, player.z - z) / dt : 0;
   if (walking) {
     updatePrompt();
-    if (speed > .1) $('keys').hidden = true;
+    if (speed > .1 && !$('keys').hidden) $('keys').hidden = true;
   }
   if (!lunarWorld && walking && player.z > 5 && !locationCue && !breach && !audio.talking()) {
     locationCue = 'hangar';
