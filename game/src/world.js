@@ -13,6 +13,7 @@ import { createFloor } from './floor.js';
 import { createExhibits } from './exhibits.js';
 import { createHands } from './hands.js';
 import { clear, createFollower } from './motion.js';
+import { createMood } from './mood.js';
 
 function reflections(renderer, lowQuality) {
   const room = new RoomEnvironment();
@@ -115,7 +116,7 @@ export function createWorld(canvas, lowQuality = false) {
     scene.environment = environment.texture;
     scene.environmentIntensity = .32;
     illuminate(scene);
-    createRoom(scene);
+    const room = createRoom(scene);
     const sky = createSky(scene);
     const floor = createFloor(scene);
     const startOfProps = scene.children.length;
@@ -139,6 +140,7 @@ export function createWorld(canvas, lowQuality = false) {
     });
     optics = createOptics(renderer, scene);
     const hands = createHands(camera);
+    const mood = createMood();
     let follow, state = { scene: 'deck' }, lanes = [], locked = false;
 
     function resetVega(player, yaw) {
@@ -188,17 +190,20 @@ export function createWorld(canvas, lowQuality = false) {
       vega.animate(time, step, gait, talking);
       hands.update(time, step, reduced ? 0 : speed, true);
       const ambient = reduced ? 0 : time;
-      sky.update(ambient);
-      dock.update(ambient);
-      hangar.update(ambient);
-      exhibits.update(ambient);
-      instrument.update(time, state, lanes);
-      lock.update(ambient, reduced ? 1 : step, locked);
+      const light = mood.update(step, state.scene, locked, reduced);
+      sky.update(ambient, light);
+      room.update?.(ambient, light);
+      floor.update?.(ambient, light);
+      dock.update(ambient, light);
+      hangar.update(ambient, light);
+      exhibits.update(ambient, light);
+      instrument.update(time, state, lanes, light, reduced);
+      lock.update(ambient, reduced ? 1 : step, locked, light);
       if (optics) optics.draw(camera, lowQuality);
       else renderer.render(scene, camera);
     }
 
-    return { render, configure, resize, interact: hands.use, dispose, renderer, camera, resetVega, environment: environment.texture };
+    return { render, configure, snapMood: mood.snap, settled: () => mood.settled(state.scene, locked), resize, interact: hands.use, dispose, renderer, camera, resetVega, environment: environment.texture };
   } catch (error) {
     dispose();
     throw error;

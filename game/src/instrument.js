@@ -174,6 +174,23 @@ function makeIris(parent, x, y, sign) {
   };
 }
 
+// Fifteen landing points on the leading edges of each wing, in world space.
+// They follow the same curves as the feathers they rest on.
+function perches() {
+  const points = [];
+  for (const sign of [-1, 1]) {
+    profiles.forEach(([span, crest], index) => {
+      const count = index < 3 ? 3 : 2;
+      for (let i = 0; i < count; i++) {
+        const t = .5 + .44 * (count === 1 ? 1 : i / (count - 1));
+        const sweep = -.155 - .042 * index - .115 * Math.sin(t * Math.PI) + .235 * t * t;
+        points.push({ x: sign * cubic(span, t), y: cubic(crest, t), z: sweep - 1.6, sign, feather: index, t });
+      }
+    });
+  }
+  return points;
+}
+
 export function createInstrument(scene, { exterior = false } = {}) {
   const root = new THREE.Group();
   root.name = 'Simurgh • twin receivers';
@@ -458,5 +475,5 @@ export function createInstrument(scene, { exterior = false } = {}) {
     }
   }
   update(0,{scene:'deck'});
-  return {update};
+  return {update, perches: exterior ? [] : perches()};
 }
