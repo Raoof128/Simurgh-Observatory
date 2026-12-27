@@ -11,7 +11,7 @@ Still in progress on `art/last-slot-edition`. The public build on `main` is unch
 - Every device now belongs to one maker: satin graphite, thin brass, sunk lapis and one engraved band. This covers the three desks, the flight recorder, the orrery, the service rover, the fuel pumps, the twin receivers, Vega and the seal.
 - The Gate shows its answer as two upright gauges marked **Held** and **Spent**. A is always a square and B a circle, so neither depends on colour. On a phone the whole Gate screen is now in view.
 - The wings are ice blue glass and turn gold only after a good handover. The thirty birds open into a second, larger pair of wings before they land.
-- Daylight casts real shadows on the deck and shafts through the window. The dark floor mirrors the hall. The arrival view draws 36 calls and about 196,000 triangles, against 278 and 817,274 in the first release.
+- Daylight casts real shadows on the deck and shafts through the window. The dark floor mirrors the hall. Shadows that have not moved are kept, so a settled arrival view draws 36 calls and about 196,000 triangles, against 278 and 817,274 in the first release.
 - The cockpit and the inbound station are rebuilt for the flight.
 - The station opens behind the title and prepares its shaders together, so less is left to wait for after **Enter station**.
 - One invalid pixel could spread into a black square over a console. The glow now ignores such pixels, and the shading that could produce one is guarded.
