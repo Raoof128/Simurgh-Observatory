@@ -64,7 +64,8 @@ export function clipSun(source, after = '') {
 #if ( NUM_DIR_LIGHTS > 0 )`)
     .replace('getDirectionalLightInfo( directionalLight, directLight );', `
       getDirectionalLightInfo( directionalLight, directLight );
-      directLight.color *= windowSun( vPlace, inverseTransformDirection( directLight.direction, viewMatrix ) );`)
+      if ( dot( geometryNormal, directLight.direction ) > 0. )
+        directLight.color *= windowSun( vPlace, inverseTransformDirection( directLight.direction, viewMatrix ) );`)
     .replace('#if ( NUM_RECT_AREA_LIGHTS > 0 )', after + '\n#if ( NUM_RECT_AREA_LIGHTS > 0 )'));
 }
 
@@ -105,11 +106,12 @@ function hallMaterial(uniforms) {
         // B's return is told overhead. The crown lights outward from its centre
         // and the ceiling star gains one lamp a second, from the window round.
         float welcome(vec3 p) {
+          if (homing <= 0. || p.y < 5.3) return 0.;
           float crown = step(p.z, -6.44) * step(5.3, p.y) * (1. - step(3.6, abs(p.x)));
           float star = step(length(p.xz + vec2(0., 1.)), 2.0) * step(6., p.y);
           float turn = fract(atan(p.x, -1. - p.z) / 6.2831853 + .03125);
-          float due = mix(1.5 * abs(p.x), 16. * floor(turn * 16.) / 16. - .6, star);
-          return max(crown, star) * smoothstep(0., 1.4, homing - due);
+          float due = mix(1.5 * abs(p.x), floor(turn * 16.), star);
+          return max(crown, star) * smoothstep(0., 1., homing - due);
         }
 
         void main() {
@@ -730,7 +732,7 @@ export function createRoom(scene) {
     for (const s of [-1, 1]) for (let i = 1; i < arch.length; i++) {
       const a = arch[i - 1], b = arch[i];
       const at = (p, x, o = 0) => [x, low + p.y + o * (p.x ? p.ny : 1), z + s * (p.x + (p.x ? o * p.nx : 0))];
-      batch.face(graphite, at(a, 7.98), at(b, 7.98), at(b, 8.32), at(a, 8.32), [-1, -p01(a), -s * p01(a)], [1, 1, .4, .4]);
+      batch.face(graphite, at(a, 7.98), at(b, 7.98), at(b, 8.32), at(a, 8.32), [-1, -soffit(a), -s * soffit(a)], [1, 1, .4, .4]);
       batch.face(gold, at(a, 7.972), at(b, 7.972), at(b, 7.972, .022), at(a, 7.972, .022), [-1, 0, 0]);
       batch.face(bronze, at(a, 7.975, .05), at(b, 7.975, .05), at(b, 7.975, .062), at(a, 7.975, .062), [-1, 0, 0]);
     }
@@ -751,7 +753,7 @@ export function createRoom(scene) {
     batch.box(slate, 7.955, 8.02, low + .045, low + .14, z - half, z + half, 'rb');
     return outline;
   }
-  const p01 = p => p.ny > .02 ? p.ny : .02;
+  const soffit = p => p.ny > .02 ? p.ny : .02;
 
   // Deep transfer tunnel. The mouth is a shell of overlapping leaves; lit rings
   // step away behind it and bend forward so the end stays out of sight.
@@ -941,7 +943,7 @@ export function createRoom(scene) {
     const inner = polygon(16, 1.0, 0, 0, Math.PI / 16);
     crown.weave(bronze, interlace(strands([{ points: inner, reach: 4 }], 1.0)), at, .036, .04, .014);
     // A small lamp in every point of the star, held by a turned collar.
-    const ready = glow(.24);
+    const ready = glow(1.6, 0x5a3512);
     for (let i = 0; i < 16; i++) {
       const a = i * Math.PI / 8, u = 1.8 * Math.cos(a), v = 1.8 * Math.sin(a);
       const spin = polygon(8, .074, u, v, a);
@@ -959,23 +961,24 @@ export function createRoom(scene) {
     crown.strip(glow(3), dish[1], dish[2], 1, 1, .6, 1);
   }
 
-  envelope();
   windowFrame();
   cartouche();
   sill();
+  mainRib(bow, -3.72, true);
   tunnel();
   gallery(bow, -7.3, -3.99, 10, -5.45);
   vault(bow, -6.45, -3.99, [[0, 1.95], [1.95, 3.9], [3.9, 5.85]], 2);
-  mainRib(bow, -3.72, true);
+  mainRib(stern, 1.72, false);
   exhibitsBay();
   gallery(stern, -3.45, 1.45, 15, -1);
   vault(stern, -3.45, 1.45, [[2.3, 4.05], [4.05, 5.85]], 4);
-  mainRib(stern, 1.72, false);
   gallery(stern, 1.99, 3.7, 5, 2.86);
   vault(stern, 1.99, 3.84, [[0, 1.95], [1.95, 3.9], [3.9, 5.85]], 1);
   serviceBay();
   threshold();
   shamsa();
+  // Drawn last in each batch, so most of it is already hidden.
+  envelope();
 
   for (const [name, batch, mirrored] of [
     ['window', front], ['bow', bow, true], ['stern', stern, true], ['rosette', crown],

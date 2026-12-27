@@ -181,3 +181,132 @@ test('reduced motion snaps, even in the middle of a move', async () => {
   assert.deepEqual(motion.values, pose(b));
   assert.equal(motion.aim(b, true), false);
 });
+
+// The four promises below are checked on the instrument that is drawn, not only
+// on the numbers that feed it. The draw loop sleeps once settled() is true.
+async function build(state) {
+  const { Scene } = await import('three');
+  const { createInstrument } = await import('../game/src/instrument.js');
+  const scene = new Scene(), instrument = createInstrument(scene), meshes = [];
+  scene.traverse(item => { if (item.isMesh) meshes.push(item); });
+  const batch = meshes.find(mesh => mesh.isBatchedMesh);
+  const { level, runner } = meshes.find(mesh => mesh.material.uniforms?.level).material.uniforms;
+  const shader = { uniforms: {}, vertexShader: '', fragmentShader: '' };
+  meshes[0].material.onBeforeCompile(shader);
+  const { aperture } = shader.uniforms;
+  let clock = 0, record, lanes;
+  const choose = next => { record = next; lanes = model.lanes(next); };
+  const frame = (still, dt = 1 / 60) => instrument.update(clock += dt, record, lanes, { dawn: .3, alert: 0, homing: 0 }, still);
+  // Everything the mechanisms can change: every visible part, both shutters and
+  // the rail lights. side -1 is the port wing alone.
+  function drawn(side = 0) {
+    const matrix = meshes[0].matrix.clone(), parts = [];
+    for (let id = 0; id < batch.instanceCount; id++) {
+      batch.getMatrixAt(id, matrix);
+      if (side && Math.sign(matrix.elements[12]) !== side) continue;
+      parts.push(batch.getVisibleAt(id) ? matrix.elements.map(n => +n.toFixed(5)).join() : 'hidden');
+    }
+    const lit = side ? [2, 3] : [0, 1, 2, 3, 4, 5];
+    return JSON.stringify([parts, side ? aperture.value.x : aperture.value.toArray(),
+      lit.map(i => [...level.value[i].toArray(), ...runner.value[i].toArray()])]);
+  }
+  choose(state);
+  frame(true);
+  return { instrument, choose, frame, drawn, aperture };
+}
+const middle = [0, 1, 2, 3, 4, 5].map(steps => trial('MIDDLE', steps));
+
+test('reduced motion draws the final pose on the first frame after any change', async () => {
+  const { choose, frame, drawn, instrument } = await build(middle[0]);
+  for (const step of [1, 2, 3, 4, 5, 4, 1, 5, 0]) {
+    choose(middle[step]);
+    frame(true);
+    const first = drawn();
+    assert.ok(instrument.settled(), `step ${step} rests at once`);
+    for (const dt of [0, .001, 1 / 60, .1, 3]) for (let i = 0; i < 12; i++) frame(true, dt);
+    assert.equal(drawn(), first, `step ${step} ignores later frames`);
+    assert.equal((await build(middle[step])).drawn(), first, `step ${step} does not depend on the path taken`);
+  }
+});
+
+test('a wing whose own cursor rests never moves while the other steps on', async () => {
+  for (const still of [true, false]) {
+    const { choose, frame, drawn, aperture } = await build(middle[2]);
+    const port = drawn(-1);
+    assert.equal(aperture.value.x, 0, 'the port gate is fully shut at #6');
+    for (const step of [3, 4, 5, 4, 3, 2]) {
+      choose(middle[step]);
+      for (let i = 0; i < 90; i++) {
+        frame(still);
+        assert.equal(drawn(-1), port, `step ${step} frame ${i}`);
+      }
+    }
+  }
+});
+
+test('holding a release gives one sweep, and stepping back and on repeats the same poses', async () => {
+  const { createMotion, CH } = await load();
+  const motion = createMotion(), wing = async i => (await show(middle[i])).wings[1];
+  motion.aim(await wing(3));
+  motion.aim(await wing(4));
+  let last = motion.values[CH.travel + 1], arrivals = 0;
+  for (let i = 0; i < 120; i++) {
+    motion.advance(1 / 60);
+    const now = motion.values[CH.travel + 1];
+    assert.ok(now >= last, 'the report never jumps back for a second pass');
+    if (last < 2 && now === 2) arrivals++;
+    last = now;
+  }
+  assert.equal(arrivals, 1);
+
+  for (const still of [true, false]) {
+    const { choose, frame, drawn, instrument } = await build(middle[3]);
+    const go = step => {
+      const poses = [];
+      choose(middle[step]);
+      for (let i = 0; i < 120; i++) { frame(still); poses.push(drawn()); }
+      assert.ok(instrument.settled());
+      assert.equal(new Set(poses.slice(70)).size, 1, 'nothing moves for the rest of the two seconds');
+      return poses;
+    };
+    const released = go(4), observed = go(5), back = go(4), again = go(5);
+    assert.equal(back.at(-1), released.at(-1));
+    assert.deepEqual(again, observed);
+  }
+});
+
+test('settled() is false until the motion ends and true from then on', async () => {
+  const { SETTLE } = await load();
+  const { choose, frame, instrument } = await build(middle[0]);
+  assert.ok(instrument.settled());
+  for (const step of [1, 2, 3, 4, 5, 0]) {
+    choose(middle[step]);
+    let seconds = 0;
+    frame(false);
+    assert.ok(!instrument.settled(), `step ${step} is under way after one frame`);
+    while (!instrument.settled()) { frame(false); seconds += 1 / 60; }
+    assert.ok(seconds > .9 && seconds <= SETTLE + 1 / 60, `step ${step} took ${seconds}`);
+    for (let i = 0; i < 60; i++) { frame(false); assert.ok(instrument.settled()); }
+  }
+  // With reduced motion there is nothing to wait for, even part way through.
+  choose(middle[4]);
+  frame(false);
+  frame(false);
+  assert.ok(!instrument.settled());
+  frame(true);
+  assert.ok(instrument.settled());
+});
+
+test('at Middle #5 the withdrawn report, the vacant slot and the inbox are three separate places', async () => {
+  const { pose, CH } = await load();
+  const [left, right] = (await show(middle[1])).wings.map(wing => pose(wing));
+  assert.deepEqual([left[CH.clear], right[CH.clear]], [0, 1], 'only the right report leaves the rail');
+  assert.deepEqual([left[CH.latch], right[CH.latch]], [1, 0]);
+  assert.deepEqual([left[CH.gate], right[CH.gate]], [0, 1]);
+  for (const wing of [left, right]) {
+    // A never went through, so no report is past the gate and no plate is down.
+    for (let i = 0; i < 3; i++) assert.ok(wing[CH.travel + i] <= 1, 'nothing has crossed');
+    assert.deepEqual([wing[CH.stamps], wing[CH.stamps + 1]], [0, 0]);
+    assert.deepEqual([...wing.slice(CH.lids, CH.lids + 3)], [0, 0, 0], 'the result is still pending');
+  }
+});

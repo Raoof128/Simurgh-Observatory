@@ -51,17 +51,21 @@ const railY = u => 1.867 + .57 * u;
 const gateY = railY(GATE) + .1;
 const RECEIVER = 1.471, WELL = .1353;
 const DETENT = .58, MOUTH = 1.205;
+const POCKET = [.247, 2.141], TILT = -.34;
 
 // Colour, metalness, roughness and the pattern drawn by the metal shader.
+// Satin graphite carries every body. Lapis lies only in recesses, brass is kept
+// to edges and index marks a few millimetres wide, and gold to the two rings.
 const skin = (color, metal, rough, kind = 0) => ({ color: new THREE.Color(color), metal, rough, kind });
-const PLAIN = 0, INLAY = 1, LATTICE = 2, GLAZE = 3, STAR = 4;
-const gold = skin(0xd8963f, .97, .25), bright = skin(0xf2bd69, .97, .17);
-const bronze = skin(0x8a4f28, .94, .34), steel = skin(0x5a5d66, .9, .36);
-const night = skin(0x0a101b, .35, .62), slate = skin(0x2b2f38, .84, .42);
-const lapis = skin(0x0a2167, .1, .24), ivory = skin(0xe0cba0, .02, .36, GLAZE);
-const enamel = skin(0xf3e4c2, .0, .5);
-const inlay = { ...lapis, kind: INLAY }, tile = { ...bronze, kind: STAR };
-const lattice = { ...gold, kind: LATTICE };
+const PLAIN = 0, BAND = 1, GLAZE = 2, VANE = 3;
+const gold = skin(0xd8963f, .97, .25), brass = skin(0xffce7c, .97, .26);
+const satin = skin(0x1a2a39, .60, .5), machined = skin(0x5a6a78, .85, .36);
+const night = skin(0x060a10, .5, .6), lapis = skin(0x11293a, .1, .3);
+const engraved = { ...lapis, kind: BAND };
+const ivory = skin(0xe6d9bd, .02, .3, GLAZE), print = skin(0xe9dfc8, 0, .5);
+// Report marks are enamelled, so they hold their tone when no lamp finds them.
+const amber = skin(0xe9a544, .2, .5), ice = skin(0xa9e4ea, 0, .4), copper = skin(0xc07a48, .2, .5);
+const token = skin(0xffce7c, .2, .5);
 
 function dress(geometry, { color, metal, rough, kind }) {
   const count = geometry.attributes.position.count;
@@ -201,19 +205,77 @@ function pane(w, h) {
   return geometry;
 }
 
-const strokes = {
-  A: [[0,0,2,6],[2,6,4,0],[.8,2.2,3.2,2.2]],
-  B: [[0,0,0,6],[0,6,3,6],[3,6,4,5.1],[4,5.1,4,4.1],[4,4.1,3,3.2],[3,3.2,0,3.2],[3,3.2,4,2.2],[4,2.2,4,.9],[4,.9,3,0],[3,0,0,0]],
-  C: [[4,.9,3,0],[3,0,1,0],[1,0,0,1],[0,1,0,5],[0,5,1,6],[1,6,3,6],[3,6,4,5.1]],
+// Lettering to sit beside the consoles' Outfit: one even stroke, round bowls and
+// a flat apex, in units of cap height. A strip is a list of left and right pairs.
+const ribbon = (path, half = .075) => path.map(([x, y], i) => {
+  const [ax, ay] = path[Math.max(0, i - 1)], [bx, by] = path[Math.min(path.length - 1, i + 1)];
+  const l = Math.hypot(bx - ax, by - ay) / half, nx = (ay - by) / l, ny = (bx - ax) / l;
+  return [[x + nx, y + ny], [x - nx, y - ny]];
+});
+const bow = (x, y, r, from, to, steps = 9) => Array.from({ length: steps + 1 }, (_, i) => {
+  const a = lerp(from, to, i / steps) * Math.PI / 180;
+  return [x + r * Math.cos(a), y + r * Math.sin(a)];
+});
+const glyphs = {
+  A: [.38, [...[0, .596].map(x => [[[x, 0], [x + .164, 0]], [[.298, 1], [.462, 1]]]), ribbon([[.16, .265], [.60, .265]], .068)]],
+  B: [.314, [ribbon([[.075, 0], [.075, 1]]), ribbon([[.075, .925], ...bow(.31, .7225, .2025, 90, -90), [.075, .52]]),
+    ribbon([[.075, .52], ...bow(.33, .2975, .2225, 90, -90), [.075, .075]])]],
+  C: [.44, [ribbon(bow(.475, .5, .425, 48, 312, 22))]],
 };
-function letter(key, height, depth = .004) {
-  const s = height / 6, w = height * .15;
-  return collect(strokes[key].map(([a, b, c, d]) => {
-    const length = Math.hypot(c-a, d-b) * s + w * .72;
-    return new THREE.BoxGeometry(length, w, depth)
-      .rotateZ(Math.atan2(d-b, c-a)).translate((a+c-4)*s/2, (b+d-6)*s/2, 0);
-  }));
+function letter(key, height) {
+  const [middle, strips] = glyphs[key], points = [], triangles = [];
+  for (const strip of strips) strip.forEach(([left, right], i) => {
+    const k = points.length / 3;
+    for (const [x, y] of [left, right]) points.push((x - middle) * height, (y - .5) * height, 0);
+    if (i) triangles.push(k - 1, k + 1, k - 2, k - 2, k + 1, k);
+  });
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(points, 3));
+  geometry.setAttribute('normal', new THREE.Float32BufferAttribute(points.map((_, i) => i % 3 === 2 ? 1 : 0), 3));
+  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(points.filter((_, i) => i % 3 < 2), 2));
+  geometry.setIndex(triangles);
+  return geometry;
 }
+
+// Every report keeps one shape: A square, B round, C a hatched diamond. A solid
+// shape is a report. The same shape in outline is only a place for one.
+const pill = (length, r) => {
+  const path = new THREE.Shape(), x = length / 2 - r;
+  path.absarc(x, 0, r, -Math.PI / 2, Math.PI / 2).absarc(-x, 0, r, Math.PI / 2, Math.PI * 1.5);
+  return path;
+};
+const square = (w, h = w) => new THREE.Shape([[-w,-h],[w,-h],[w,h],[-w,h]].map(([x, y]) => new THREE.Vector2(x/2, y/2)));
+function hairline(outer, inner, curve = 9) {
+  outer.holes.push(inner);
+  return new THREE.ShapeGeometry(outer, curve);
+}
+function outline(key, size, weight = .0028) {
+  const inner = size - weight * 2;
+  return key === 'B' ? new THREE.RingGeometry(inner * .54, size * .54, 30)
+    : hairline(square(size), square(inner)).rotateZ(key === 'C' ? Math.PI / 4 : 0);
+}
+function badge(key, size, z = 0) {
+  // A dark border holds the shape against ivory in any light.
+  const plate = (skin, side, lift) => [skin, (key === 'B'
+    ? new THREE.CylinderGeometry(side*.55, side*.55, .006, 28).rotateX(Math.PI/2)
+    : chamfer(side, side, .006, .0014).rotateZ(key === 'C' ? Math.PI/4 : 0)).translate(0, 0, z + lift)];
+  const parts = [plate(night, size + .006, -.0006), plate({ A: amber, B: ice, C: copper }[key], size, .0006)];
+  if (key === 'C') for (const a of [-.36, -.24, .24, .36]) {
+    parts.push([night, new THREE.PlaneGeometry(size * (.90 - Math.abs(a)), .0018).translate(0, a * size, z + .0040).rotateZ(Math.PI/4)]);
+  }
+  return parts;
+}
+// A vacant place for one report: a dark bed inside a bright outline.
+const seat = (depth = .030) => [
+  [satin, chamfer(.200, .106, depth, .005).translate(0, 0, -depth/2)],
+  [night, new THREE.ShapeGeometry(pill(.172, .0405), 9).translate(0, 0, .0006)],
+  [token, hairline(pill(.1805, .04475), pill(.1720, .0405)).translate(0, 0, .0010)],
+];
+// Flush screw with a cross slot, seen only from the front.
+const screw = (x, y, z, r = .00375) => [
+  [night, new THREE.CircleGeometry(r * 1.3, 12), 0], [machined, new THREE.CircleGeometry(r, 12), .0003],
+  [night, new THREE.PlaneGeometry(r * 1.3, r * .3), .0006], [night, new THREE.PlaneGeometry(r * .3, r * 1.3), .0006],
+].map(([skin, geometry, up]) => [skin, geometry.translate(x, y, z + up)]);
 
 // A small analytic sky and cabin. Bright bands on a dark surround give turned
 // metal one clean highlight, and the glass and gold agree about the Sun.
@@ -273,42 +335,23 @@ const metalPattern = /* glsl */`
     // Lathe and grinding marks, visible only at arm's length.
     float near = 1. - smoothstep(.0012, .006, pxMetal);
     if (near > 0.) {
-      float a = speck(vec2(floor(cut.y * 900.), 3.)), b = speck(vec2(floor(cut.y * 2100.), floor(cut.x * 24.)));
-      // Polished gold keeps only a trace of the grain that matt steel shows.
-      near *= .22 + .78 * smoothstep(.26, .36, roughnessFactor);
-      brushed = mix(1., .76 + .28 * a + .20 * b, near);
-      roughnessFactor *= mix(1., .86 + .3 * a, near);
+      float a = speck(vec2(floor(cut.y * 1400.), 3.)), b = speck(vec2(floor(cut.y * 3100.), floor(cut.x * 24.)));
+      brushed = mix(1., .91 + .11 * a + .07 * b, near);
+      roughnessFactor *= mix(1., .94 + .12 * a, near);
     }
   } else if (kind < 1.5) {
-    float cell = fract(cut.x * 8. + .5) - .5;
-    vec2 p = vec2(cell * .266, (cut.y - .5) * .043);
-    float px = max(length(fwidth(p.yy)), 1e-5) + .0001;
-    float wave = .0158 * cos(3.14159 * cell);
-    float s = khatam(p);
-    float line = inked(abs(p.y) - wave, .0012, px) * step(.0165, s);
-    line = max(line, inked(s - .0128, .0016, px));
-    line = max(line, clamp((.0052 - khatam(p)) / px + .5, 0., 1.));
-    line = max(line, clamp((.0040 - length(vec2(.133 - abs(p.x), p.y))) / px + .5, 0., 1.));
-    vec2 grain = vec2(cut.x * 900., cut.y * 15.);
-    float fleck = smoothstep(.965, .99, speck(floor(grain))) * (1. - smoothstep(.0012, .004, px));
-    diffuseColor.rgb *= .8 + .35 * speck(floor(grain * .31) + 9.) * (1. - smoothstep(.0015, .004, px));
-    line = max(line, fleck * .7);
+    // The consoles' frieze() at contact angle 1.18, one .024 m cell at a time.
+    // Folded on its lines of symmetry, every strand is one of three lines.
+    float px = max(length(fwidth(cut)) * .7, 1e-5);
+    vec2 p = abs(vec2(fract(cut.x / .024) - .5, cut.y / .024));
+    p = vec2(max(p.x, p.y), min(p.x, p.y));
+    float strand = min(abs(.4180 * p.x - p.y + .2060), abs(.4180 * p.y - p.x + .2060)) * .9226;
+    strand = min(strand, abs(.4124 * p.x + p.y - .2062) * .9245) * .024;
+    float line = inked(strand, .0006, px);
     diffuseColor.rgb = mix(diffuseColor.rgb, leaf, line);
     metalnessFactor = mix(metalnessFactor, .96, line);
-    roughnessFactor = mix(roughnessFactor, .24, line);
+    roughnessFactor = mix(roughnessFactor, .26, line);
   } else if (kind < 2.5) {
-    // A pierced screen. The straps keep a lit upper edge over a dark well.
-    vec2 p = cut / .044;
-    float px = max(length(fwidth(p)) * .7, 1e-4);
-    float d = abs(khatam(fract(p) - .5) - .3535);
-    float lit = abs(khatam(fract(p + vec2(.02, -.045)) - .5) - .3535);
-    float strap = clamp((.052 - d) / px + .5, 0., 1.);
-    float shade = clamp((.052 - lit) / px + .5, 0., 1.);
-    strap = mix(strap, .4, smoothstep(.25, .7, px));
-    diffuseColor.rgb = mix(vec3(.004, .006, .011) * (1. - .7 * shade), diffuseColor.rgb * (.55 + .45 * shade), strap);
-    metalnessFactor = mix(.2, metalnessFactor, strap);
-    roughnessFactor = mix(.8, roughnessFactor, strap);
-  } else if (kind < 3.5) {
     float near = 1. - smoothstep(.0012, .004, pxMetal);
     if (near > 0.) {
       // Fine crackle in the glaze, from the distance between nearest cells.
@@ -321,24 +364,21 @@ const metalPattern = /* glsl */`
         if (l < first) { second = first; first = l; } else second = min(second, l);
       }
       float crack = 1. - smoothstep(.0, .05, sqrt(second) - sqrt(first));
-      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.36, .22, .10), crack * near * .55);
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.36, .22, .10), crack * near * .30);
     }
-  } else {
-    // A chased bronze plate with one lapis star let into it.
-    vec2 p = cut;
-    float px = max(length(fwidth(p.yy)), 1e-5) + .0001, s = khatam(p);
-    float stone = clamp((.0300 - s) / px + .5, 0., 1.);
-    float line = max(inked(s - .0312, .0021, px), inked(s - .0200, .0008, px));
-    line = max(line, clamp((.0072 - khatam(p)) / px + .5, 0., 1.));
-    line = max(line, inked(s - .0405, .0009, px) * .8);
-    vec2 q = abs(p);
-    line = max(line, inked(max(q.x - .0455, q.y - .0575), .0010, px));
-    diffuseColor.rgb = mix(diffuseColor.rgb * .62, vec3(.004, .016, .115), stone);
-    metalnessFactor = mix(metalnessFactor, .1, stone);
-    diffuseColor.rgb = mix(diffuseColor.rgb, leaf, line);
-    metalnessFactor = mix(metalnessFactor, .97, line);
-    roughnessFactor = mix(roughnessFactor, .22, line);
-  }`;
+  }
+  #ifdef EXTERIOR
+    else {
+      // The carved feather: a gilt shaft with barbs swept toward the tip, drawn
+      // by fraction of its length and chord.
+      float along = clamp(cut.x, 0., 1.), off = abs(cut.y - .36);
+      float flank = smoothstep(.02, .05, off) * smoothstep(.10, .15, cut.y) * smoothstep(.97, .92, cut.y);
+      float barb = comb(along * 46. - off * 11., .24) * flank * (1. - .5 * along);
+      float shaft = inked(cut.y - .36, .020 * (1. - along) + .003, max(fwidth(cut.y), 1e-5));
+      diffuseColor.rgb = mix(diffuseColor.rgb * (1. - .42 * barb), leaf * 1.15, shaft * .85);
+      metalnessFactor = mix(metalnessFactor, .8, shaft * .85);
+    }
+  #endif`;
 
 function alloy(uniforms, { exterior = false, iris = false } = {}) {
   const material = new THREE.MeshStandardMaterial({ vertexColors: true });
@@ -533,25 +573,33 @@ function glass(uniforms) {
         float etch = clamp((.026 - abs(khatam(fract(star) - .5) - .3535)) / px + .5, 0., 1.);
         etch = mix(etch, .08, smoothstep(.2, .6, px)) * smoothstep(.40, .08, t);
 
-        // Sunrise crosses the wings from the Sun's side.
-        float warm = smoothstep(0., 1., dawn * 5.1 - 2.95 - place.x * .62);
-        vec3 fire = vec3(1.75, .66, .13), ice = vec3(.055, .43, 1.28);
-        vec3 light = mix(ice * (.5 + .5 * min(1., dawn * 2.)), fire, warm);
-        light = mix(light, mix(vec3(.55, 1.15, 1.75), vec3(2.2, 1.35, .62), warm), smoothstep(.55, 1., t) * .8);
+        // Lapis to ice for the whole shift. Sunrise crosses the wings from the
+        // Sun's side only after dawn passes .7, so gold belongs to the ending.
+        float warm = smoothstep(0., 1., dawn * 11.6 - 9.45 - place.x * .62);
+        float day = .5 + .5 * min(1., dawn * 2.);
+        vec3 fire = vec3(1.75, .66, .13), ice = vec3(.045, .50, 1.02) * day;
+        vec3 light = mix(ice, fire, warm);
+        light = mix(light, mix(vec3(.16, .86, 1.22) * day, vec3(2.2, 1.35, .62), warm), smoothstep(.55, 1., t) * .8);
         float wave = mood.z * .62 - 1.0 * (s + abs(place.x) * .35);
         wave = mood.z < 15.9 ? exp(-wave * wave * 9.) * smoothstep(0., .4, mood.z) : 0.;
-        vec3 ember = vec3(.46, .100, .026) * (1. - .75 * t) + vec3(.010, .034, .075);
+        vec3 ember = vec3(.74, .175, .050) * (1. - .55 * t) + vec3(.010, .034, .075);
         light = mix(light, ember, alert * .94) + fire * wave * .7;
 
         vec3 mirror = toWorld(reflect(-V, N));
         vec3 seen = surroundings(mirror, .05);
         float fresnel = .035 + .965 * pow(graze, 5.);
         float ahead = max(dot(-toWorld(V), SUN), 0.);
-        float through = (.55 * pow(ahead, 14.) + .10 * pow(ahead, 4.)) * dawn * (1. - alert);
+        float through = (.55 * pow(ahead, 14.) + .10 * pow(ahead, 4.)) * dawn * (1. - alert) * warm;
         float within = smoothstep(.5, 1., dawn) * warm;
 
-        float cover = body * (.30 + .40 * graze * graze);
-        vec3 lit = cover * vec3(.0007, .0032, .0105);
+        // The blade is deep in the middle and clears toward its edges and tip.
+        // It stays dark enough to stand off bright cloud and blue enough to
+        // leave black sky.
+        float cover = body * (mix(.62 + .14 * alert, .30, warm) + .40 * graze * graze * mix(.6, 1., warm));
+        float clear = smoothstep(.10, .95, t) * .55 + smoothstep(.30, 1., panel.y) * .45;
+        vec3 depths = mix(vec3(.0028, .0165, .0560), vec3(.0065, .0720, .1750), clear * clear) * day;
+        depths = mix(depths, vec3(.004, .006, .010), alert * .9);
+        vec3 lit = mix(body * depths, cover * vec3(.0007, .0032, .0105), warm);
         lit += body * seen * fresnel * .8;
         lit += light * body * (.27 * bleed + .040 * barb + .20 * rib + .05 * barb * hair + .13 * etch + .30 * farRim);
         lit += fire * body * (through * (.05 + 1.5 * bleed + .8 * barb) + within * (.030 + .26 * bleed + .16 * barb + .12 * etch));
@@ -560,9 +608,12 @@ function glass(uniforms) {
         vec3 inward = normalize((rimLead > rimTrail ? inLead : inTrail) + vec3(1e-6));
         float q = clamp(rimLead > rimTrail ? lead / wl - 1. : trail / wt - 1., -1., 1.);
         vec3 roll = toWorld(normalize(N * sqrt(1. - q * q * .9) + inward * q));
-        float sunny = max(dot(-toWorld(inward), SUN), 0.) * warm;
+        float faces = max(dot(-toWorld(inward), SUN), 0.), sunny = faces * warm;
         float power = (rimLead > rimTrail ? 1.35 : .95) * (.80 + .75 * graze) * (1. + 1.2 * sunny + .5 * within);
-        vec3 rolled = light * power * (1.15 - .45 * q * q) + .25 * surroundings(reflect(-toWorld(V), roll), .1);
+        // Before then the Sun gilds nothing but the edges turned toward it.
+        float kissed = smoothstep(.12, .42, faces) * smoothstep(.2, .5, dawn) * (1. - warm) * (1. - alert);
+        vec3 rolled = mix(light, vec3(1.70, .80, .27), kissed * .9) * power * (1.15 - .45 * q * q);
+        rolled += .25 * surroundings(reflect(-toWorld(V), roll), .1) * mix(.4, 1., warm);
         lit = mix(lit, rolled, rim);
         cover = mix(cover, 1., rim * .9);
         lit += light * .14 * (1. - body) * exp(min(min(lead, trail), 0.) / .0036);
@@ -658,22 +709,20 @@ function ivoryFeather(index) {
   geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   geometry.setIndex(triangles);
   geometry.computeVertexNormals();
-  dress(geometry, skin(0xffffff, .39, .3));
+  dress(geometry, skin(0xffffff, .39, .3, VANE));
   geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
   return geometry;
 }
 
 // Fifteen landing points on the leading edges of each wing, in world space.
-// They follow the same curves as the feathers they rest on.
+// They follow the same curves as the feathers they rest on. From the Main
+// console every one clears the receivers, and five a side fit an upright phone.
+const stands = [[.74, .94], [.58, .76, .94], [.54, .74, .94], [.56, .94], [.56, .76, .94], [.74, .94]];
 function perches() {
   const points = [];
   for (const sign of [-1, 1]) {
     profiles.forEach(([span, crest], index) => {
-      const count = index < 3 ? 3 : 2;
-      // The top feather passes behind the receivers, so its birds sit past them.
-      const first = index ? .5 : .7;
-      for (let i = 0; i < count; i++) {
-        const t = first + (.94 - first) * i / (count - 1);
+      for (const t of stands[index]) {
         points.push({ x: sign * cubic(span, t), y: cubic(crest, t), z: sweep(index, t) - 1.6, sign, feather: index, t });
       }
     });
@@ -697,111 +746,128 @@ const box = (h, z, back, low = -h) => [[low, back], [h, back], [h, z], [low, z]]
 function wing(add, lamp) {
   const turn = geometry => geometry.rotateY(-TOE).translate(GATE, gateY, 0);
 
-  // Rail: a machined channel between two rolled gold guides.
+  // Rail: a machined channel between two brass guide wires.
+  const fit = (parts, place) => { for (const [skin, geometry] of parts) add(skin, place(geometry)); };
   for (const [from, to, a, b, channel] of [[.07, 0, false, true, 0], [0, 1.29, true, false, 1]]) {
     const run = (skin, outline) => add(skin, stock(outline, from, to, a, b));
-    run(slate, box(.043, .008, -.046));
-    run(bronze, box(.021, -.046, -.064));
-    run(night, box(.030, .0105, .004));
-    for (const h of [-.0385, .0385]) {
-      run(gold, circle(8, (c, s) => [h + .0078*c, .0115 + .0078*s]));
-      run(bright, box(h*.56 + .0022, .0135, .008, h*.56 - .0022));
-    }
+    run(satin, box(.046, .009, -.046));
+    run(machined, box(.021, -.046, -.064));
+    run(night, box(.030, .0112, .004));
+    for (const h of [-.0385, .0385]) run(brass, circle(6, (c, s) => [h + .0040*c, .0098 + .0040*s]));
     lamp(stock(box(.0046, .0150, .008), from, to, a, b), 0xc4f0ff, channel);
     lamp(stock(box(.0125, .0130, .008), from, to, a, b), 0x1f86c8, channel);
   }
   for (let i = 0; i < 26; i++) {
     const u = .16 + i * .044;
-    if (Math.abs(u - GATE) > .075) add(i % 4 ? bronze : bright, onRail(new THREE.BoxGeometry(.0036, .0085, .004), u, 0, .0285, .012));
-    if (Math.abs(u - GATE) > .075) add(i % 4 ? bronze : bright, onRail(new THREE.BoxGeometry(.0036, .0085, .004), u, 0, -.0285, .012));
+    if (Math.abs(u - GATE) > .075) add(i % 4 ? machined : brass, onRail(new THREE.PlaneGeometry(.0022, i % 4 ? .006 : .010), u, 0, -.0245, .0116));
   }
   for (const u of [.175, .385, 1.12, 1.235]) {
-    add(gold, onRail(chamfer(.026, .112, .088, .004), u, 0, 0, -.022));
-    for (const h of [-.047, .047]) add(bright, onRail(new THREE.CylinderGeometry(.0065, .0075, .008, 10).rotateX(Math.PI/2), u, 0, h, .025));
+    add(satin, onRail(chamfer(.030, .112, .088, .004), u, 0, 0, -.022));
+    fit([-.047, .047].flatMap(h => screw(0, h, .0224)), g => onRail(g, u));
   }
+  // The one slot this host may spend. It is a place on the rail, so an empty
+  // slot is a visible gap in the light and not a missing colour.
+  fit(seat(), g => onRail(g, DETENT, 0, 0, .0175));
 
-  // One closed set of turned mouldings. The undercuts are real grooves, so the
-  // gold always meets a dark line and never the lapis directly.
+  // One closed set of turned mouldings. The rolled gold always meets a dark
+  // undercut. Inside it the face is cut into eight plates with real gaps.
   const ring = (skin, points, segments = 80) => add(skin, turn(turned(points, segments)));
-  ring(steel, [[.384,-.094],[.398,-.086],[.402,-.076],[.402,.034],[.398,.042],[.392,.045]], 56);
+  // Lathe normals round every corner, so flat work is turned one facet at a time.
+  const facets = (skin, points, segments, start, arc) => {
+    for (let i = 1; i < points.length; i++) add(skin, turn(turned([points[i-1], points[i]], segments, start, arc)));
+  };
+  ring(satin, [[.384,-.094],[.398,-.086],[.402,-.076],[.402,.034],[.398,.042],[.392,.045]], 56);
   ring(gold, bead(.3855, .064, .0190, -62, 198, 11));
-  ring(night, [[.3685,.062],[.366,.050],[.3625,.050],[.3615,.061]]);
-  ring(bright, bead(.3605, .0625, .0030, -20, 200, 4));
-  ring(inlay, [[.3580,.0610],[.3180,.0610]]);
-  ring(bright, bead(.3158, .0625, .0028, -20, 200, 4));
-  ring(night, [[.3135,.061],[.3130,.050],[.3105,.050]]);
-  ring(gold, bead(.3042, .0560, .0090, 10, 232, 7));
-  ring(bronze, [[.2995,.052],[.2995,.017]]);
+  ring(night, [[.3685,.062],[.366,.050],[.3105,.050]]);
+  const gap = .0024 / .335, plate = TAU / 8 - gap;
+  for (let i = 0; i < 8; i++) {
+    const from = i * TAU / 8 + gap / 2;
+    facets(satin, [[.3610,.050],[.3610,.0598],[.3592,.0616],[.3473,.0616],[.3455,.0598],[.3455,.0560]], 10, from, plate);
+    facets(satin, [[.3215,.0560],[.3215,.0598],[.3199,.0614],[.3146,.0614],[.3130,.0598],[.3130,.050]], 10, from, plate);
+    fit(screw(.3533, 0, .0618), g => turn(g.rotateZ((i + .5) * TAU / 8)));
+  }
+  const field = turned([[.3455,.0566],[.3215,.0566]], 80), fieldUv = field.attributes.uv;
+  for (let i = 0; i < fieldUv.count; i++) fieldUv.setXY(i, fieldUv.getX(i) * 88 * .024, (.5 - fieldUv.getY(i)) * .024);
+  add(engraved, turn(field));
+  ring(gold, bead(.3065, .0565, .0050, 0, 236, 6));
+  ring(satin, [[.3030,.053],[.2995,.050],[.2995,.017]]);
   ring(night, [[.2995,.017],[.318,.015],[.318,-.015],[.2995,-.017]], 56);
-  ring(steel, [[.2995,-.017],[.2995,-.078]], 56);
-  ring(gold, bead(.3065, -.082, .0095, 130, 340, 5), 56);
-  ring(slate, [[.314,-.088],[.366,-.090]], 56);
+  ring(satin, [[.2995,-.017],[.2995,-.078]], 56);
+  ring(brass, bead(.3060, -.082, .0060, 130, 340, 4), 56);
+  ring(satin, [[.311,-.088],[.372,-.090]], 56);
   ring(gold, bead(.374, -.090, .0125, 178, 388, 5), 56);
-  for (let i = 0; i < 16; i++) {
-    const a = TAU * (i + .5) / 16, big = i % 2 === 0;
-    add(big ? gold : bronze, turn(chamfer(.017, big ? .040 : .020, .112, .003)
-      .translate(.4035, 0, -.021).rotateZ(a)));
-    if (big) add(bright, turn(new THREE.CylinderGeometry(.0068, .0068, .005, 10)
-      .rotateZ(Math.PI/2).translate(.4135, 0, .012).rotateZ(a)));
+  // Lugs clamp the barrel behind each gap in the face.
+  for (let i = 0; i < 8; i++) {
+    const a = TAU * i / 8 + TAU / 32;
+    add(satin, turn(chamfer(.017, .040, .112, .003).translate(.4035, 0, -.021).rotateZ(a)));
+    fit(screw(0, 0, 0, .0056), g => turn(g.rotateY(Math.PI/2).translate(.4122, 0, .012).rotateZ(a)));
   }
 
   // The half-moon yoke carries the ring on two trunnions above its pedestal.
   const arc = 176 * Math.PI / 180;
-  add(slate, turn(turned([[.414,-.038],[.442,-.038],[.448,-.031],[.448,.031],[.442,.038],[.414,.038],[.414,-.038]], 48, -arc/2, arc)));
-  for (const z of [-.036, .036]) add(gold, turn(turned(bead(.445, z, .0058, -100, 190, 5), 48, -arc/2, arc)));
+  facets(satin, [[.414,-.038],[.442,-.038],[.448,-.032],[.448,.032],[.442,.038],[.414,.038],[.414,-.038]], 48, -arc/2, arc);
+  add(brass, turn(turned(bead(.4458, .0358, .0024, -60, 150, 3), 48, -arc/2, arc)));
   for (const side of [-1, 1]) {
     const boss = (skin, r, d, z) => add(skin, turn(new THREE.CylinderGeometry(r, r, d, 28)
       .rotateX(Math.PI/2).translate(side*.431, 0, z)));
-    boss(steel, .046, .150, -.004);
-    boss(gold, .049, .012, .058);
-    boss(slate, .036, .012, .072);
-    boss(bright, .025, .014, .078);
-    boss(night, .010, .016, .0785);
-    boss(gold, .040, .012, -.082);
+    boss(satin, .046, .150, -.004);
+    boss(brass, .0466, .0028, .0640);
+    boss(night, .0375, .0020, .0716);
+    boss(satin, .0340, .0100, .0730);
+    add(brass, turn(new THREE.RingGeometry(.0215, .0238, 28).translate(side*.431, 0, .0784)));
+    boss(night, .0090, .0010, .0782);
   }
-  add(slate, chamfer(.150, .058, .29, .006).translate(GATE, 1.914, -.055));
-  add(gold, chamfer(.158, .012, .296, .003).translate(GATE, 1.944, -.055));
+  add(satin, chamfer(.150, .058, .29, .006).translate(GATE, 1.914, -.055));
+  add(night, chamfer(.146, .004, .284, .001).translate(GATE, 1.9445, -.055));
+  add(satin, chamfer(.158, .010, .296, .003).translate(GATE, 1.9515, -.055));
 
-  // Capacity index: a slotted scale with A and B engraved at its two ends.
-  const scale = (skin, w, h, d, z) => add(skin, chamfer(w, h, d, .004).translate(GATE, 1.9, z));
-  scale(gold, .316, .082, .034, .098);
-  scale(slate, .300, .066, .012, .112);
-  scale(night, .196, .034, .004, .1185);
-  for (let i = -4; i <= 4; i++) {
-    add(i % 4 ? bronze : bright, new THREE.BoxGeometry(.0026, i % 4 ? .007 : .012, .003).translate(GATE + i*.0195, 1.9245, .119));
+  // Capacity index: a pointer in a slotted scale, parked at A, at B or at the
+  // long mark between them when the slot is free. The letters are places here.
+  const scale = (skin, w, h, d, z) => add(skin, chamfer(w, h, d, d > .02 ? .005 : .0008).translate(GATE, 1.9, z));
+  scale(satin, .316, .082, .034, .098);
+  scale(brass, .2960, .0620, .0020, .1150);
+  scale(night, .2905, .0565, .0020, .1158);
+  add(lapis, new THREE.PlaneGeometry(.156, .013).translate(GATE, 1.9, .1171));
+  for (const [x, h] of [[-.064, .006], [-.032, .003], [0, .011], [.032, .003], [.064, .006]]) {
+    add(brass, new THREE.PlaneGeometry(.0020, h).translate(GATE + x, 1.9120 + h/2, .1171));
   }
 
   // Receiver: three wells milled into one block, open to the rail at its foot.
+  // Each empty well shows the four corner marks of the plate it is waiting for.
   const tray = (skin, w, h, d, a, y, z, b = .003) => add(skin, onRail(chamfer(w, h, d, b), RECEIVER, a, y, z));
-  tray(slate, .436, .196, .094, 0, 0, -.034, .008);
-  tray(night, .404, .160, .006, 0, 0, .0165, .001);
-  for (const y of [-.0855, .0855]) {
-    tray(gold, .440, .021, .052, 0, y, .042, .005);
-    tray(bronze, .420, .008, .030, 0, y * .86, .036);
+  const flat = (skin, w, h, a, y, z) => add(skin, onRail(new THREE.PlaneGeometry(w, h), RECEIVER, a, y, z));
+  tray(satin, .436, .196, .094, 0, 0, -.034, .008);
+  for (const y of [-.0865, .0865]) {
+    tray(satin, .444, .023, .052, 0, y, .042, .004);
+    flat(brass, .4170, .0026, 0, y * .935, .0684);
   }
-  for (const a of [-.2095, .2095]) tray(gold, .021, .180, .052, a, 0, .042, .005);
-  for (const a of [-WELL/2, WELL/2]) tray(bronze, .0105, .150, .034, a, 0, .036);
-  for (const a of [-1, 1]) for (const y of [-1, 1]) {
-    tray(bright, .056, .012, .084, a*.196, y*.0995, .034, .003);
-    tray(bright, .012, .052, .084, a*.2235, y*.0795, .034, .003);
+  for (const side of [-1, 1]) {
+    tray(satin, .0205, .150, .052, side*.2115, 0, .042, .004);
+    flat(brass, .0026, .1592, side*.2072, 0, .0684);
+    tray(satin, .0105, .150, .034, side*WELL/2, 0, .036, .002);
+    fit([-.0865, .0865].flatMap(y => screw(side*.2125, y, .0686)), g => onRail(g, RECEIVER));
+  }
+  for (const a of [-WELL, 0, WELL]) {
+    flat(night, .1225, .148, a, 0, .0138);
+    for (const x of [-1, 1]) for (const y of [-1, 1]) {
+      flat(brass, .0170, .0026, a + x*.0430, y*.0640, .0146);
+      flat(brass, .0026, .0170, a + x*.0502, y*.0568, .0146);
+    }
   }
   // The mouth is a short collar on the rail, sized for one report.
   const mouth = turned([[.058,-.016],[.058,.016],[.052,.021],[.044,.016],[.044,-.016]], 28);
-  add(gold, onRail(mouth.rotateY(Math.PI/2), 1.268, 0, 0, .062));
+  add(satin, onRail(mouth.rotateY(Math.PI/2), 1.268, 0, 0, .062));
+  add(brass, onRail(turned(bead(.0555, 0, .0024, -90, 90, 3), 28).rotateY(-Math.PI/2), 1.2495, 0, 0, .062));
 
-  // Shoulder screen and the hook where a retired report is set aside.
-  const shoulder = [[.095,1.982],[.095,2.176],[.286,2.252],[.384,2.152]];
-  add(steel, slab(shoulder, -.07, .062, .006));
-  add(gold, slab([[.106,2.004],[.106,2.166],[.281,2.236],[.358,2.150]], -.004, .010, .004));
-  add(lattice, slab([[.116,2.022],[.116,2.157],[.278,2.221],[.338,2.148]], .010, .002, 0));
-  const aside = (skin, w, h, d, z) => add(skin, chamfer(w, h, d, .003).rotateZ(-.34).translate(.236, 2.137, z));
-  aside(gold, .184, .072, .016, .016);
-  aside(night, .168, .056, .006, .0235);
+  // The shoulder carries the pocket where a withdrawn report is set aside. It
+  // has the shape of the slot, so a filled pocket answers an empty slot.
+  add(satin, slab([[.095,1.982],[.095,2.176],[.286,2.252],[.384,2.152]], -.07, .062, .006));
+  fit(seat(.022), g => g.rotateZ(TILT).translate(...POCKET, .024));
   // Latch pedestal.
-  add(slate, onRail(chamfer(.044, .062, .070, .004), .5, 0, .071, .012));
-  add(gold, onRail(new THREE.CylinderGeometry(.0235, .0235, .066, 20).rotateX(Math.PI/2), .5, 0, .095, .045));
+  add(satin, onRail(chamfer(.044, .062, .070, .004), .5, 0, .071, .012));
+  add(machined, onRail(new THREE.CylinderGeometry(.0235, .0235, .066, 20).rotateX(Math.PI/2), .5, 0, .095, .045));
 
-  // Feather carrier. Every glass root sits inside its own pointed brass socket.
+  // Feather carrier. Every glass root sits inside its own pointed socket.
   const path = [[.05,1.52,-.24],[.10,1.69,-.235],[.17,1.815,-.225],[.36,1.902,-.205],[.60,1.985,-.185],
     [.79,2.086,-.150],[1.0,2.245,-.115],[1.2,2.415,-.09],[1.36,2.535,-.075]];
   const curve = new THREE.CatmullRomCurve3(path.map(p => new THREE.Vector3(...p)));
@@ -810,12 +876,11 @@ function wing(add, lamp) {
     return [[-1,-.4],[-.4,-1],[.4,-1],[1,-.4],[1,.4],[.4,1],[-.4,1],[-1,.4]].map(([h, z]) =>
       [p.x - d.y/l*(half*h*k + dy*k), p.y + d.x/l*(half*h*k + dy*k), p.z + thick*z + dz]);
   })));
-  spar(slate, .040, .034, 0, 0);
-  spar(gold, .0062, .0062, .036, .028);
-  spar(bronze, .0052, .0052, -.037, .026);
-  add(slate, slab([[.09,1.62],[.09,1.90],[.60,2.17],[.66,2.10],[.60,1.99],[.36,1.905],[.17,1.815]], -.165, .10, .004));
-  add(gold, slab([[.125,1.845],[.125,1.888],[.50,2.092],[.47,2.03]], -.064, .006, .002));
-  add(lattice, slab([[.133,1.856],[.133,1.882],[.482,2.074],[.462,2.032]], -.0565, .002, 0));
+  spar(satin, .040, .034, 0, 0);
+  spar(brass, .0030, .0030, .036, .028);
+  add(satin, slab([[.09,1.62],[.09,1.90],[.60,2.17],[.66,2.10],[.60,1.99],[.36,1.905],[.17,1.815]], -.165, .10, .004));
+  add(night, slab([[.125,1.845],[.125,1.888],[.50,2.092],[.47,2.03]], -.0608, .0006, 0));
+  add(lapis, slab([[.1285,1.8512],[.1285,1.8850],[.4930,2.0838],[.4675,2.0325]], -.0598, .0002, 0));
   for (let index = 0; index < profiles.length; index++) {
     const socket = (skin, from, to, point, bulge, grow) => add(skin, loft(Array.from({ length: 4 }, (_, i) =>
       circle(14, (c, s) => {
@@ -823,17 +888,20 @@ function wing(add, lamp) {
         const p = vane(index, lerp(from, to + point * lip, i / 3), v);
         return [p[0], p[1], p[2] + s * bulge * (1 - .25 * i / 3)];
       })), true));
-    socket(gold, .0, .034, .030, .018, 1.16);
-    socket(bronze, .030, .044, .034, .0145, 1.11);
-    socket(bright, .040, .046, .036, .0175, 1.17);
+    socket(satin, .0, .036, .030, .018, 1.16);
+    socket(brass, .030, .0385, .0310, .0150, 1.13);
   }
 }
 
 function spine(add, lamp) {
-  add(steel, slab([[0,1.225],[-.170,1.83],[-.128,2.215],[.128,2.215],[.170,1.83]], -.155, .19, .010));
-  add(gold, slab([[0,1.30],[-.143,1.84],[-.108,2.192],[.108,2.192],[.143,1.84]], -.176, .020, .004));
-  add(slate, slab([[0,1.37],[-.121,1.85],[-.092,2.172],[.092,2.172],[.121,1.85]], -.184, .012, .003));
-  add(tile, pane(.104, .128).rotateY(Math.PI).translate(0, 2.02, -.1885));
+  add(satin, slab([[0,1.225],[-.170,1.83],[-.128,2.215],[.128,2.215],[.170,1.83]], -.155, .19, .010));
+  add(satin, slab([[0,1.30],[-.143,1.84],[-.108,2.192],[.108,2.192],[.143,1.84]], -.176, .020, .004));
+  // Service side: a recessed cover, four fasteners and one row of vents.
+  const rear = (skin, geometry) => add(skin, geometry.rotateY(Math.PI).translate(0, 0, -.1808));
+  rear(night, hairline(square(.186, .290), square(.182, .286)).translate(0, 2.01, 0));
+  for (const x of [-.078, .078]) for (const y of [1.882, 2.138]) for (const [skin, geometry] of screw(x, y, .0004)) rear(skin, geometry);
+  for (let i = 0; i < 7; i++) rear(night, new THREE.PlaneGeometry(.100, .0050).translate(0, 1.95 + i * .0130, .0002));
+
   // Prow facets meet on one bright ridge.
   const facet = (skin, points) => {
     const geometry = new THREE.BufferGeometry();
@@ -846,35 +914,44 @@ function spine(add, lamp) {
   const keel = [0,1.206,.030], ridge = [0,1.822,.196];
   for (const s of [-1, 1]) {
     const edge = [s*.142,1.845,.048], turnBy = points => s < 0 ? points : points.reverse();
-    facet(gold, turnBy([keel, ridge, edge]));
+    facet(satin, turnBy([keel, ridge, edge]));
     const inset = (a, b, c, lift) => {
       const p = [0,1,2].map(i => keel[i]*a + ridge[i]*b + edge[i]*c);
       return [p[0] + s*lift*.75, p[1], p[2] + lift*.65];
     };
-    facet(slate, turnBy([inset(.80,.14,.06,.0022), inset(.10,.83,.07,.0022), inset(.10,.14,.76,.0022)]));
-    facet(gold, turnBy([edge, ridge, [0,1.845,.2], [s*.146,1.845,.06]]));
-    facet(steel, turnBy([keel, edge, [s*.150,1.85,-.10], [0,1.206,-.02]]));
+    const field = (skin, k, lift) => facet(skin, turnBy([inset(1-2*k-.06, k+.03, k+.03, lift),
+      inset(k, 1-2*k, k, lift), inset(k, k, 1-2*k, lift)]));
+    field(night, .092, .0012);
+    field(lapis, .102, .0018);
+    facet(satin, turnBy([edge, ridge, [0,1.845,.2], [s*.146,1.845,.06]]));
+    facet(satin, turnBy([keel, edge, [s*.150,1.85,-.10], [0,1.206,-.02]]));
   }
-  add(bright, loft([[...keel, .0032], [...ridge, .0065]].map(([x, y, z, r]) => circle(8, (c, q) => [x + c*r, y, z + q*r])), true));
+  add(brass, loft([[...keel, .0022], [...ridge, .0042]].map(([x, y, z, r]) => circle(8, (c, q) => [x + c*r, y, z + q*r])), true));
 
   // The face keeps one short rail and one inbox for the fictional dispatch.
   const face = (skin, w, h, d, y, z, b = .004) => add(skin, chamfer(w, h, d, b).translate(0, y, z));
-  face(gold, .252, .386, .110, 2.031, .098, .008);
-  face(slate, .222, .358, .010, 2.031, .1535);
-  face(gold, .206, .342, .006, 2.031, .1575, .002);
-  face(night, .194, .330, .004, 2.031, .1595, .001);
+  face(satin, .252, .386, .110, 2.031, .098, .008);
+  face(night, .2280, .3620, .0020, 2.031, .1530, .0005);
+  face(satin, .2236, .3576, .0100, 2.031, .1535, .002);
   for (const s of [-1, 1]) {
-    add(lattice, pane(.0615, .190).translate(s*.0625, 1.968, .1625));
-    add(gold, chamfer(.006, .200, .010, .002).translate(s*.0285, 1.966, .163));
-    add(gold, chamfer(.011, .131, .024, .003).translate(s*.0565, 2.133, .170));
-    add(lattice, pane(.030, .118).translate(s*.0785, 2.133, .1625));
-    add(gold, chamfer(.118, .010, .024, .003).translate(0, 2.133 + s*.0635, .170));
+    // Two lapis recesses hold the only pattern on the body.
+    add(brass, pane(.1968, .0288).rotateZ(Math.PI/2).translate(s*.0620, 1.966, .1589));
+    add(engraved, pane(.1920, .0240).rotateZ(Math.PI/2).translate(s*.0620, 1.966, .1593));
+    add(machined, chamfer(.0050, .200, .008, .0015).translate(s*.0270, 1.966, .162));
+    add(satin, chamfer(.0120, .134, .024, .003).translate(s*.0590, 2.133, .170));
+    add(satin, chamfer(.130, .0100, .024, .003).translate(0, 2.133 + s*.0650, .170));
+    add(brass, new THREE.PlaneGeometry(.0022, .1220).translate(s*.0541, 2.133, .1823));
+    add(brass, new THREE.PlaneGeometry(.1104, .0022).translate(0, 2.133 + s*.0611, .1823));
+    for (const y of [1.866, 2.196]) for (const [skin, geometry] of screw(s*.1000, y, .1588)) add(skin, geometry);
   }
+  add(night, new THREE.PlaneGeometry(.1060, .1200).translate(0, 2.133, .1590));
+  add(night, new THREE.PlaneGeometry(.0440, .2000).translate(0, 1.966, .1590));
   lamp(new THREE.BoxGeometry(.196, .006, .003).rotateZ(Math.PI/2).translate(0, 1.966, .1640), 0xc4f0ff, 4);
   lamp(new THREE.BoxGeometry(.196, .016, .003).rotateZ(Math.PI/2).translate(0, 1.966, .1630), 0x1f86c8, 4);
   // Finial over the crown.
-  add(gold, slab([[-.128,2.216],[-.070,2.238],[-.030,2.243],[0,2.292],[.030,2.243],[.070,2.238],[.128,2.216]], -.030, .125, .006));
-  add(bright, new THREE.OctahedronGeometry(.017).scale(1,1.35,1).translate(0, 2.304, .034));
+  add(satin, slab([[-.128,2.218],[-.070,2.238],[-.030,2.243],[0,2.292],[.030,2.243],[.070,2.238],[.128,2.218]], -.030, .125, .006));
+  add(brass, new THREE.PlaneGeometry(.250, .0024).translate(0, 2.2290, .1014));
+  add(brass, new THREE.OctahedronGeometry(.015).scale(1,1.35,1).translate(0, 2.304, .034));
 }
 
 function dais(add, lamp) {
@@ -883,24 +960,25 @@ function dais(add, lamp) {
   const hoop = (skin, r, t, y) => add(skin, new THREE.TorusGeometry(r, t, 5, r > .5 ? 72 : 36).rotateX(Math.PI/2).translate(0, y, 0));
   const glow = (color, r, t, y) => lamp(new THREE.TorusGeometry(r, t, 4, r > .5 ? 72 : 36).rotateX(Math.PI/2).translate(0, y, 0), color, 5);
   disc(night, 1.6, .085, .0425);
-  disc(gold, 1.571, .025, .095);
-  disc(slate, 1.54, .188, .201);
-  disc(gold, 1.552, .035, .311);
-  disc(steel, 1.523, .045, .35);
+  disc(brass, 1.566, .006, .088);
+  disc(satin, 1.560, .020, .101);
+  disc(satin, 1.54, .188, .201);
+  disc(satin, 1.552, .035, .311);
+  disc(satin, 1.523, .045, .35);
   disc(night, 1.42, .045, .369);
-  disc(slate, 1.025, .016, .397);
-  for (const [r, t, h, skin] of [[1.539,.012,.26,night], [1.493,.011,.373,bright], [1.387,.008,.392,gold],
-    [.97,.009,.406,gold], [.26,.012,.406,gold], [1.538,.014,.28,bronze], [1.52,.009,.365,bright]]) hoop(skin, r, t, h);
+  disc(satin, 1.025, .016, .397);
+  for (const [r, t, h, skin] of [[1.539,.012,.26,night], [1.4995,.004,.373,brass], [1.387,.004,.392,brass],
+    [.97,.004,.406,brass], [.26,.004,.406,brass], [1.538,.010,.28,night]]) hoop(skin, r, t, h);
   for (const [color, r, t, h] of [[0xffbb55,1.581,.009,.083], [0x2f86b8,1.05,.010,.393], [0x6fdcff,.72,.014,.406],
     [0x2f86b8,.66,.006,.406], [0x6fdcff,.974,.006,.417], [0x2f86b8,.484,.005,.419], [0x6fdcff,.144,.010,.45]]) glow(color, r, t, h);
   for (let i = 0; i < 64; i++) {
     const a = TAU * i / 64, s = Math.sin(a), c = Math.cos(a);
-    add(i % 4 ? steel : gold, new THREE.BoxGeometry(.018, .008, i % 4 ? .05 : .175).rotateY(a).translate(s*1.245, .393, c*1.245));
+    add(i % 4 ? machined : satin, new THREE.BoxGeometry(i % 4 ? .008 : .018, .008, i % 4 ? .05 : .175).rotateY(a).translate(s*1.245, .393, c*1.245));
     if (i % 4) continue;
     add(night, new THREE.BoxGeometry(.29,.122,.035).rotateY(a).translate(s*1.54, .184, c*1.54));
     lamp(new THREE.BoxGeometry(.21,.028,.015).rotateY(a).translate(s*1.56, .183, c*1.56), 0xffbb55, 5);
   }
-  disc(steel, .21, .044, .426);
+  disc(satin, .21, .044, .426);
   // A narrow shaft ties the levitating keel to the concentric emitters.
   lamp(new THREE.CylinderGeometry(.007,.025,.185,12).translate(0, .539, 0), 0x6fdcff, 5);
   lamp(new THREE.CylinderGeometry(.0022,.005,.575,8).translate(0, .915, 0), 0x3f9fce, 5);
@@ -911,7 +989,7 @@ function dais(add, lamp) {
 function shutters() {
   const across = [0, 0, .035, .045, .34, .62, .88, 1.01, 1.36], tones = [.35, 1.2, 1.05, 1.35, 1.15, .85, .38, .06, .04];
   const along = 13, position = [], blade = [], color = [], finish = [], uv = [], index = [];
-  const tint = new THREE.Color(), leafSkin = new THREE.Color(0x6b7080), lip = new THREE.Color(0xf0b562);
+  const tint = new THREE.Color(), leafSkin = new THREE.Color(0x65748a), lip = new THREE.Color(0xf0b562);
   for (const hand of [-1, 1]) for (let leaf = 0; leaf < 8; leaf++) for (let j = 0; j <= along; j++) {
     across.forEach((v, n) => {
       const k = position.length / 3, r = lerp(.31, .336, j / along), a = (leaf + Math.min(v, 1)) * TAU / 8;
@@ -943,47 +1021,44 @@ function movers(material) {
   const shapes = {
     report: [
       [ivory, new THREE.CapsuleGeometry(.0345, .078, 7, 22).rotateZ(Math.PI/2)],
-      ...[-.034, .034].map(x => [gold, new THREE.CylinderGeometry(.0362, .0362, .0085, 24, 1, true).rotateZ(Math.PI/2).translate(x, 0, 0)]),
-      ...[-.0725, .0725].map(x => [gold, new THREE.SphereGeometry(.0125, 10, 6).scale(.5, 1, 1).translate(x, 0, 0)]),
-      [slate, chamfer(.112, .052, .020, .004).translate(0, 0, -.044)],
-      ...[-.034, .034].flatMap(x => [-.029, .029].map(y => [gold, chamfer(.013, .012, .046, .003).translate(x, y, -.030)])),
+      ...[-.0365, .0365].map(x => [brass, new THREE.CylinderGeometry(.0354, .0354, .0050, 24, 1, true).rotateZ(Math.PI/2).translate(x, 0, 0)]),
+      ...[-.0725, .0725].map(x => [brass, new THREE.SphereGeometry(.0090, 10, 6).scale(.5, 1, 1).translate(x, 0, 0)]),
+      [satin, chamfer(.112, .052, .020, .004).translate(0, 0, -.044)],
+      ...[-.0365, .0365].flatMap(x => [-.029, .029].map(y => [satin, chamfer(.013, .012, .046, .003).translate(x, y, -.030)])),
     ],
     latch: [
-      [bright, crowned(slab([[-.026,-.014],[-.020,.020],[.030,.027],[.120,.027],[.180,.010],[.197,-.040],[.188,-.108],[.176,-.056],[.160,-.013],[.110,-.002],[.024,-.017]], -.009, .018, .0035), .085, -.020, 7)],
-      [bright, new THREE.CylinderGeometry(.0150, .0150, .034, 18).rotateX(Math.PI/2)],
+      [brass, crowned(slab([[-.026,-.014],[-.020,.020],[.030,.027],[.120,.027],[.180,.010],[.197,-.040],[.188,-.108],[.176,-.056],[.160,-.013],[.110,-.002],[.024,-.017]], -.009, .018, .0035), .085, -.020, 7)],
+      [machined, new THREE.CylinderGeometry(.0150, .0150, .034, 18).rotateX(Math.PI/2)],
       [night, new THREE.CylinderGeometry(.0055, .0055, .037, 12).rotateX(Math.PI/2)],
     ],
-    bead: [
-      [bright, chamfer(.046, .044, .020, .005)],
-      [night, new THREE.BoxGeometry(.004, .030, .003).translate(0, 0, .0095)],
+    pointer: [
+      [brass, chamfer(.028, .036, .018, .004)],
+      [night, new THREE.PlaneGeometry(.0030, .026).translate(0, 0, .0093)],
     ],
-    // Hinged along its upper edge.
+    // A sash hinged along its upper edge. It shuts the well without hiding that
+    // the well is vacant.
     lid: [
-      [gold, chamfer(.1195, .146, .009, .003).translate(0, -.073, 0)],
-      [tile, pane(.104, .128).translate(0, -.073, .0049)],
-      [slate, pane(.104, .128).rotateY(Math.PI).translate(0, -.073, -.0049)],
-      [bright, new THREE.CylinderGeometry(.0052, .0052, .112, 10).rotateZ(Math.PI/2)],
+      [machined, chamfer(.1195, .0150, .009, .002).translate(0, -.0075, 0)],
+      [machined, chamfer(.1195, .0130, .009, .002).translate(0, -.1395, 0)],
+      ...[-.0540, .0540].map(x => [machined, chamfer(.0115, .1200, .009, .002).translate(x, -.0740, 0)]),
+      ...[-.0165, .0165].map(x => [machined, chamfer(.0045, .1200, .006, .001).translate(x, -.0740, 0)]),
+      [brass, new THREE.PlaneGeometry(.0960, .0024).translate(0, -.1395, .0047)],
+      [satin, new THREE.CylinderGeometry(.0052, .0052, .112, 10).rotateZ(Math.PI/2)],
     ],
     // Holds a retired report beside the spine, clear of its rail.
-    tray: [
-      [steel, chamfer(.060, .030, .150, .003).translate(0, 0, -.080)],
-      [gold, chamfer(.152, .062, .014, .003)],
-      [night, chamfer(.138, .048, .005, .001).translate(0, 0, .0065)],
-    ],
+    tray: [[satin, chamfer(.060, .030, .150, .003).translate(0, 0, -.080)], ...seat(.016)],
     bar: [
-      [gold, chamfer(.108, .015, .014, .004).translate(.050, 0, 0)],
-      [bright, new THREE.CylinderGeometry(.010, .010, .020, 14).rotateX(Math.PI/2)],
+      [brass, chamfer(.108, .010, .012, .003).translate(.050, 0, 0)],
+      [machined, new THREE.CylinderGeometry(.010, .010, .020, 14).rotateX(Math.PI/2)],
     ],
   };
   for (const key of 'ABC') shapes['tag' + key] = [
-    [gold, new THREE.CylinderGeometry(.0275, .0275, .007, 24).rotateX(Math.PI/2)],
-    [ivory, new THREE.CircleGeometry(.0235, 24).translate(0, 0, .0037)],
-    [night, letter(key, .029, .003).translate(0, 0, .0045)],
+    ...badge(key, .043), [night, letter(key, .027).translate(0, 0, .0041)],
   ];
   for (const key of 'AB') shapes['stamp' + key] = [
-    [bright, chamfer(.102, .126, .010, .003)],
-    [ivory, chamfer(.090, .114, .006, .002).translate(0, 0, .0045)],
-    [night, letter(key, .070, .004).translate(0, 0, .0085)],
+    [brass, chamfer(.102, .126, .010, .003)],
+    [ivory, chamfer(.096, .120, .006, .002).translate(0, 0, .0045)],
+    ...badge(key, .0760, .0060), [night, letter(key, .044).translate(0, 0, .0101)],
   ];
   const ready = Object.entries(shapes).map(([name, parts]) =>
     [name, collect(parts.map(([skin, geometry]) => dress(geometry, skin)))]);
@@ -1043,7 +1118,8 @@ export function createInstrument(scene, { exterior = false } = {}) {
   spine(gather(metal), beam(light));
   if (!exterior) dais(gather(metal), beam(light));
   for (const x of [-GATE, GATE]) for (const [key, side] of [['A', -1], ['B', 1]]) {
-    metal.push(dress(letter(key, .034).translate(x + side*.126, 1.9, .119), enamel));
+    const at = geometry => geometry.translate(x + side*.1120, 1.9, .1171);
+    metal.push(dress(at(letter(key, .0225)), print), dress(at(outline(key, .0400, .0022)), key === 'A' ? token : ice));
   }
   // Shadows and the deck mirror need the castings, not the screws. Broad parts
   // come first in the index, and those two passes stop there.
@@ -1053,8 +1129,9 @@ export function createInstrument(scene, { exterior = false } = {}) {
   const only = count => body.geometry.setDrawRange(0, count);
   body.onBeforeShadow = () => only(castings);
   body.onAfterShadow = () => only(Infinity);
-  // The mirror looks through a private camera that is never part of the scene.
-  body.onBeforeRender = (renderer, world, camera) => only(camera.parent || exterior ? Infinity : castings);
+  // Only the deck's mirror looks from under the floor. The trace lens is also a
+  // private camera, and it needs every part.
+  body.onBeforeRender = (renderer, world, camera) => only(!exterior && camera.matrixWorld.elements[13] < 0 ? castings : Infinity);
   body.onAfterRender = () => only(Infinity);
   root.add(body);
   root.add(new THREE.Mesh(collect(light), emitters(uniforms)));
@@ -1078,7 +1155,7 @@ export function createInstrument(scene, { exterior = false } = {}) {
     reports: [...(sign ? 'ABC' : 'AB')].map(key => [make('report'), make('tag' + key)]),
     latch: make('latch'), stamps: ['A', 'B'].map(key => make('stamp' + key)),
     lids: sign ? [0,1,2].map(() => make('lid')) : [make('lid')],
-    bead: sign ? make('bead') : null, bar: sign ? null : make('bar'), tray: sign ? null : make('tray'),
+    bead: sign ? make('pointer') : null, bar: sign ? null : make('bar'), tray: sign ? null : make('tray'),
   }));
 
   const matrix = new THREE.Matrix4(), at = new THREE.Vector3(), scale = new THREE.Vector3();
@@ -1102,7 +1179,7 @@ export function createInstrument(scene, { exterior = false } = {}) {
     angles.set(0, flip, 0);
     batch.setMatrixAt(latch, matrix.compose(at.set(sign * (.5 - .095*SN), railY(.5) + .095*CS, .075),
       spin.setFromEuler(angles.set(0, flip, SLOPE + open, 'YXZ')), scale.setScalar(1)));
-    put(bead, sign * GATE + value[CH.counter] * .076, 1.9, lerp(.106, .124, value[CH.shown]));
+    put(bead, sign * GATE + value[CH.counter] * .064, 1.9, lerp(.104, .124, value[CH.shown]));
     for (let i = 0; i < 3; i++) {
       // Wells read A, B, C from left to right on both wings.
       const a = sign * (i - 1) * WELL, lift = value[CH.lids + i];
@@ -1112,15 +1189,15 @@ export function createInstrument(scene, { exterior = false } = {}) {
       rail(stamps[i], RECEIVER, a, .17 * up, .030 + .13 * up, 0, -.7 * up, smoothstep(drop, 0, .35));
     }
     const run = runner[port ? 0 : 2];
-    run.y = 0;
+    run.set(0, 0, 0);
     for (let i = 0; i < 3; i++) {
       const s = value[CH.travel + i], clear = value[CH.clear + i];
       const u = s < 1 ? lerp(.13, DETENT, s) : s < 2 ? lerp(DETENT, MOUTH, s - 1) : lerp(MOUTH, 1.35, s - 2);
       const size = smoothstep(s, .02, .22) * (1 - smoothstep(s, 2.5, 2.95));
       const lift = smoothstep(clear, 0, .45), swing = smoothstep(clear, .3, 1);
-      const x = sign * lerp(u - .05*SN*lift, .236, swing), y = lerp(railY(u) + .06*lift, 2.137, swing);
+      const x = sign * lerp(u - .05*SN*lift, POCKET[0], swing), y = lerp(railY(u) + .06*lift, POCKET[1], swing);
       const z = .075 + .075 * lift * (1 - swing) + .012 * swing;
-      put(reports[i][0], x, y, z, sign * lerp(SLOPE, -.34, swing), 0, size);
+      put(reports[i][0], x, y, z, sign * lerp(SLOPE, TILT, swing), 0, size);
       put(reports[i][1], x, y, z + .0355, 0, 0, size);
       if (size > .1 && !clear) {
         run.x = u / CS;

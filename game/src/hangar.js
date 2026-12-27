@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { RAKE, createHardware, createSheet, engraved, finishes, flank, ink, round, tilt } from './hardware.js';
 
 const PI = Math.PI;
 const V = THREE.Vector3;
@@ -16,18 +17,26 @@ function grainTile() {
   let seed = 83;
   const rand = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
   const centres = Float32Array.from({ length: cells * cells * 2 }, () => .12 + .76 * rand());
+  const near = new Float32Array(18);
   for (let y = 0; y < size; y++) {
     const streak = 58 * rand(), b = y * 2 * PI / size;
+    let cell = -1;
     for (let x = 0; x < size; x++) {
       let first = 81, next = 81;
-      const u = x * cells / size, v = y * cells / size;
-      for (let i = Math.floor(u) - 1; i <= Math.floor(u) + 1; i++) {
-        for (let j = Math.floor(v) - 1; j <= Math.floor(v) + 1; j++) {
-          const c = 2 * ((i + cells) % cells + cells * ((j + cells) % cells));
-          const dx = u - i - centres[c], dy = v - j - centres[c + 1], d = dx * dx + dy * dy;
-          if (d < first) { next = first; first = d; }
-          else if (d < next) next = d;
+      const u = x * cells / size, v = y * cells / size, i = Math.floor(u);
+      if (i !== cell) {
+        cell = i;
+        for (let k = 0; k < 9; k++) {
+          const p = i + k % 3 - 1, q = Math.floor(v) + Math.floor(k / 3) - 1;
+          const c = 2 * ((p + cells) % cells + cells * ((q + cells) % cells));
+          near[2 * k] = p + centres[c];
+          near[2 * k + 1] = q + centres[c + 1];
         }
+      }
+      for (let k = 0; k < 18; k += 2) {
+        const dx = u - near[k], dy = v - near[k + 1], d = dx * dx + dy * dy;
+        if (d < first) { next = first; first = d; }
+        else if (d < next) next = d;
       }
       // The glaze has crazed in patches, never as an even net.
       const a = x * 2 * PI / size;
@@ -63,8 +72,9 @@ export function createPalette(table) {
   return { slot, paint, trait };
 }
 
+// Each prop answers to its own lamp in place of the room's point lights.
 const lights = THREE.ShaderChunk.lights_fragment_begin
-  .replace('#if ( NUM_POINT_LIGHTS > 0 ) && defined( RE_Direct )', '#if ( NUM_POINT_LIGHTS > 0 ) && defined( RE_Direct ) && !defined( BAY )')
+  .replace('#if ( NUM_POINT_LIGHTS > 0 ) && defined( RE_Direct )', '#if 0')
   .replace('getDirectionalLightInfo( directionalLight, directLight );', `getDirectionalLightInfo( directionalLight, directLight );
     #ifdef BAY
       directLight.color *= doorway( directLight.direction );
@@ -177,7 +187,7 @@ function dress(shader) {
       irradiance += lampTint * baked.x * .16 * saturate(-facing.y);
       irradiance += vec3(9.5, 4.1, 1.35) * service * vTone.y * baked.y;
       float gold = saturate(.5 - .62 * facing.z) * smoothstep(15., 5., vSpot.z);
-      irradiance += vec3(2.6, 1.27, .42) * max(sunrise - 1., 0.) * gold * gold;
+      irradiance += vec3(1.7, .84, .3) * max(sunrise - 1., 0.) * gold * gold;
     #endif
     irradiance *= vTone.x;
     iblIrradiance *= vTone.x;
@@ -244,6 +254,18 @@ const blockIndex = (() => {
   for (let c = 0; c < 8; c++) tri([c, 0], [c, 1], [c, 2]);
   return index;
 })();
+
+// Counter-clockwise outline with a mitred offset at every corner. A corner that
+// turns less than 35 degrees belongs to a curve, so its facets share a normal.
+function mitred(outline) {
+  let points = outline.map(([x, y]) => new THREE.Vector2(x, y));
+  if (THREE.ShapeUtils.area(points) < 0) points = points.reverse();
+  return points.map((p, i) => {
+    const a = p.clone().sub(points[(i || points.length) - 1]).normalize(), b = points[(i + 1) % points.length].clone().sub(p).normalize();
+    const nx = a.y + b.y, ny = -a.x - b.x, k = 2 / (nx * nx + ny * ny), l = Math.hypot(nx, ny);
+    return { x: p.x, y: p.y, nx: nx * k, ny: ny * k, soft: a.dot(b) > .82 ? [nx / l, ny / l] : null };
+  });
+}
 
 export const range = (a, b, n) => Array.from({ length: n + 1 }, (_, i) => a + (b - a) * i / n);
 
@@ -420,6 +442,55 @@ export function createKit(palette) {
     add(name, g, { matrix, at, ...options });
   }
 
+  const planes = {
+    zy: new THREE.Matrix4().set(0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1),
+    xz: new THREE.Matrix4().set(1, 0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 1),
+  };
+
+  // Sweep a [offset, height] profile round an outline. Every facet keeps its own
+  // normal, so a 45 degree chamfer stays a crisp line. Run the profile downwards
+  // for the inside of an opening.
+  function loft(name, outline, profile, { plane, ...options } = {}) {
+    const loop = mitred(outline), position = [], normal = [], uv = [], index = [];
+    profile.slice(1).forEach(([b, zb], k) => {
+      const [a, za] = profile[k], l = Math.hypot(b - a, zb - za), out = (zb - za) / l, up = (a - b) / l;
+      let run = 0;
+      loop.forEach((p, i) => {
+        const q = loop[(i + 1) % loop.length], base = position.length / 3, long = Math.hypot(q.x - p.x, q.y - p.y);
+        const flat = [(q.y - p.y) / long, (p.x - q.x) / long];
+        for (const [r, d, z, u] of [[p, a, za, run], [q, a, za, run + long], [p, b, zb, run], [q, b, zb, run + long]]) {
+          position.push(r.x + r.nx * d, r.y + r.ny * d, z);
+          const [nx, ny] = r.soft || flat;
+          normal.push(nx * out, ny * out, up);
+          uv.push(u, z + d);
+        }
+        index.push(base, base + 1, base + 2, base + 1, base + 3, base + 2);
+        run += long;
+      });
+    });
+    add(name, raw(position, normal, uv, index), { matrix: planes[plane], ...options });
+  }
+
+  function sheet(name, outline, z, { plane, offset = 0, holes = [], down = false, ...options } = {}) {
+    const rim = mitred(outline).map(p => new THREE.Vector2(p.x + p.nx * offset, p.y + p.ny * offset));
+    const cuts = holes.map(hole => hole.map(([x, y]) => new THREE.Vector2(x, y))), points = [rim, ...cuts].flat();
+    const index = THREE.ShapeUtils.triangulateShape(rim, cuts).flatMap(([a, b, c]) => down ? [a, c, b] : [a, b, c]);
+    add(name, raw(points.flatMap(p => [p.x, p.y, z]), points.flatMap(() => [0, 0, down ? -1 : 1]), points.flatMap(p => [p.x, p.y]), index),
+      { matrix: planes[plane], ...options });
+  }
+
+  // Machined casting with one chamfer. Only a centred part has a back. The rest
+  // always sit on something.
+  function slab(name, outline, depth, { bevel = .003, edge = name, centred = false, holes, ...options } = {}) {
+    const top = centred ? depth / 2 : depth, low = top - depth;
+    loft(name, outline, [[0, centred ? low + bevel : low], [0, top - bevel]], options);
+    if (bevel) loft(edge, outline, [[0, top - bevel], [-bevel, top]], options);
+    sheet(name, outline, top, { offset: -bevel, holes, ...options });
+    if (!centred) return;
+    if (bevel) loft(edge, outline, [[-bevel, low], [0, low + bevel]], options);
+    sheet(name, outline, low, { offset: -bevel, holes, down: true, ...options });
+  }
+
   // Evaluate one surface over a grid. Normals come from the surface itself, so
   // neighbouring strips of paint reflect as a single skin.
   function patch(name, surface, us, vs, { flip = false, lift = 0, normal: normalAt = null, shade = 1, uv: map = null, ...options } = {}) {
@@ -508,10 +579,19 @@ export function createKit(palette) {
     pieces = [];
     return mesh;
   }
-  return Object.assign(kit, { add, raw, block, lathe, drum, bolt, rod, hose, plate, patch, beam, both, take, last: () => pieces[pieces.length - 1] });
+  return Object.assign(kit, { add, raw, block, lathe, drum, bolt, rod, hose, plate, loft, sheet, slab, patch, beam, both, take, last: () => pieces[pieces.length - 1] });
 }
 
-const column = (rows, k) => spline(rows.map(row => row[0]), rows.map(row => row[k]));
+// Whole rings of vertices share a station, so each curve is solved once there.
+function memo(f) {
+  const seen = new Map();
+  return x => {
+    let y = seen.get(x);
+    if (y === undefined) seen.set(x, y = f(x));
+    return y;
+  };
+}
+const column = (rows, k) => memo(spline(rows.map(row => row[0]), rows.map(row => row[k])));
 
 // z, half-width, chine height, shoulder rise, canopy rise, canopy half-width,
 // keel depth and keel sharpness. The nose stays inside the walkable footprint.
@@ -531,10 +611,11 @@ const hullRows = [
 ];
 const hullAt = hullRows[0].slice(1).map((_, k) => column(hullRows, k + 1));
 const [girth, chine] = hullAt;
+const hullRow = memo(z => hullAt.map(f => f(z)));
 
 // The angle runs from the crown over the chine to the keel.
 function hull(a, z) {
-  const [w, mid, rise, dome, bell, keel, vee] = hullAt.map(f => f(z));
+  const [w, mid, rise, dome, bell, keel, vee] = hullRow(z);
   if (a <= PI / 2) {
     const x = w * Math.sin(a), t = x / bell;
     return [x, mid + rise * Math.cos(a) + (t < 1 ? dome * (1 - t * t) ** 3 : 0), z];
@@ -554,7 +635,7 @@ const hullNormal = gradient(hull);
 const skinAt = (y, z) => hull(hullAngle(y, z), z)[0];
 function hullAngle(y, z) {
   let a = .3, b = 2.7;
-  for (let i = 0; i < 26; i++) {
+  for (let i = 0; i < 20; i++) {
     const mid = (a + b) / 2;
     if (hull(mid, z)[1] > y) a = mid;
     else b = mid;
@@ -574,8 +655,9 @@ const lowerWing = upperWing.map(([x, y, a, b, h], i) =>
 
 function foil(rows) {
   const at = rows[0].map((_, k) => spline(range(0, 1, rows.length - 1), rows.map(row => row[k])));
+  const row = memo(s => at.map(f => f(s)));
   const wing = (phi, s) => {
-    const [x, y, lead, trail, h] = at.map(f => f(s));
+    const [x, y, lead, trail, h] = row(s);
     const c = (1 - Math.cos(phi)) / 2, root = Math.abs(Math.sin(phi / 2));
     const half = 10 * (.2969 * root - .126 * c - .3516 * c * c + .2843 * c ** 3 - .1036 * c ** 4);
     return [x, y + (trail - lead) * .1 * c * (1 - c) + Math.sign(Math.sin(phi)) * h * half, lead + (trail - lead) * c];
@@ -623,7 +705,7 @@ function fairing(wing, seat, fore, aft, gap) {
 }
 
 const planform = [upperWing, lowerWing].map(rows => {
-  const [lead, trail, rise] = [2, 3, 1].map(k => spline(rows.map(row => row[0]), rows.map(row => row[k])));
+  const [lead, trail, rise] = [2, 3, 1].map(k => column(rows, k));
   return { lead, trail, rise, root: rows[0][0], tip: rows[rows.length - 1][0] };
 });
 // Share of the overhead light that the craft itself keeps from a point.
@@ -707,7 +789,7 @@ function craft(kit, veil, art) {
     else footwell(kit, veil, belly, zs, low);
 
     for (const [z, a, b] of [[7.38, 1.02, 3.1], [9.9, .98, 1.5], [9.94, 1.66, 3.1], [11.35, .84, 1.4], [12.2, .86, 3.1]]) {
-      kit.patch('seam', hull, range(a, b, 14), [z, z + .005], { normal: hullNormal, lift: .0012, fine: 5 });
+      kit.patch('seam', hull, range(a, b, 9), [z, z + .005], { normal: hullNormal, lift: .0012, fine: 5 });
     }
     // Service panels with quarter-turn fasteners.
     for (const [z0, z1, a0, a1] of [[10.35, 11.0, 1.9, 2.35], [7.55, 7.86, 1.86, 2.4]]) {
@@ -893,7 +975,7 @@ function gear(kit, x, z, top, r) {
     [r, .09], [r * .97, .38], [r * .84, .55], [r * .56, .5]].map(([a, b]) => [a, b * w]);
   for (const s of [-1, 1]) {
     const at = [s * gapAt, r, 0];
-    kit.lathe('rubber', tyre, 18, { at, axis: [1, 0, 0] });
+    kit.lathe('rubber', tyre, 16, { at, axis: [1, 0, 0] });
     kit.lathe('silver', [[r * .57, .44 * w], [r * .5, .4 * w], [r * .42, .12 * w], [r * .2, .2 * w], [r * .17, .5 * w], [0, .52 * w]], 14, { at, axis: [s, 0, 0] });
     kit.lathe('gold', [[r * .6, .43 * w], [r * .57, .5 * w]], 16, { at, axis: [s, 0, 0] });
     for (let i = 0; i < 6; i++) {
@@ -995,287 +1077,184 @@ function stencils(veil, art) {
 }
 
 // Outline of a link that wraps two bearings of different radius.
-function link(ax, ay, ra, bx, by, rb, n = 7) {
+export function link(ax, ay, ra, bx, by, rb, n = 7) {
   const heading = Math.atan2(by - ay, bx - ax), lean = Math.acos(clamp((ra - rb) / Math.hypot(bx - ax, by - ay), -1, 1));
   const end = (x, y, r, from, to) => range(from, to, n).map(a => [x + r * Math.cos(a), y + r * Math.sin(a)]);
   return [...end(ax, ay, ra, heading + lean, heading + 2 * PI - lean), ...end(bx, by, rb, heading - lean, heading + lean)];
 }
-const round = (w, h, r, n = 3) => [[1, 1], [-1, 1], [-1, -1], [1, -1]].flatMap(([sx, sy], q) =>
-  range(q * PI / 2, (q + 1) * PI / 2, n).map(a => [sx * (w / 2 - r) + r * Math.cos(a), sy * (h / 2 - r) + r * Math.sin(a)]));
-
-function rover(kit, veil, art) {
-  const origin = new THREE.Matrix4().makeTranslation(4.6, 0, 6.5);
-  kit.frame.copy(origin);
-  veil.frame.copy(origin);
-  // Local +z is the tail. Nothing may cross z = -.65, the stop line in front.
-  kit.bake = (p, n) => [(.42 + .58 * smoothstep(p.y, .05, .62)) * (.7 + .3 * smoothstep(n.y, -1, .2)), smoothstep(p.y, .1, .8)];
-
-  kit.block('steel', 0, .43, .1, 1.18, .15, .96, .03);
-  kit.block('gold', 0, .51, .1, 1.1, .022, .9, .006);
-  kit.block('dark', 0, .335, .1, .86, .06, .72, .02);
-  for (const z of [-.41, .61]) {
-    kit.block('rubber', 0, .43, z, 1.2, .1, .06, .02);
-    for (const x of [-.42, .42]) kit.drum('bare', [x, .43, z + Math.sign(z) * .033], .02, .012, { axis: [0, 0, 1], sides: 6 });
-  }
-  const flank = [[-.35, .53], [-.35, .8], [-.255, 1.12], [-.16, 1.2], [.42, 1.2], [.545, 1.1], [.565, .98], [.565, .53]];
-  kit.plate('ivory', flank, .84, .022, { plane: 'zy' });
-  kit.plate('navy', [[-.13, 1.19], [-.09, 1.245], [.38, 1.245], [.43, 1.19]], .7, .014, { plane: 'zy' });
-  for (const x of [-.352, .352]) kit.hose('gold', [[x, 1.21, -.13], [x, 1.252, -.09], [x, 1.252, .38], [x, 1.21, .425]], .008, { steps: 10 });
-
-  // Slewing ring on the deck: races, bolts and a sealed cap.
-  kit.lathe('bronze', [[.262, 0], [.262, .03], [.25, .038]], 32, { at: [0, 1.243, .13] });
-  kit.lathe('gold', [[.25, .034], [.238, .05], [.224, .05]], 32, { at: [0, 1.243, .13] });
-  kit.lathe('steel', [[.224, .042], [.216, .046], [.216, .1], [.2, .112], [.172, .112]], 32, { at: [0, 1.243, .13] });
-  kit.lathe('gold', [[.176, .11], [.168, .122], [.156, .122]], 32, { at: [0, 1.243, .13] });
-  kit.lathe('navy', [[.158, .114], [.12, .132], [.06, .14], [0, .14]], 28, { at: [0, 1.243, .13] });
-  kit.lathe('gold', [[.055, .136], [.05, .16], [.035, .17], [0, .172]], 16, { at: [0, 1.243, .13] });
-  for (let i = 0; i < 12; i++) {
-    const a = (i + .5) * PI / 6;
-    kit.bolt('bare', [.237 * Math.cos(a), 1.291, .13 + .237 * Math.sin(a)], .0105, .01);
-  }
-
-  // Auxiliary supply. An open ring crossed by a bar is the status mark: its
-  // outline stays legible when colour does not.
-  const slope = .29, face = (x, y, out) => [x, y + out * .28, -.362 + (y - .8) * .3 - out * .96];
-  const lean = [slope, 0, 0];
-  for (const [y, z] of [[.55, -.351], [1.115, -.258]]) kit.rod('gold', [-.42, y, z], [.42, y, z], .006, 6);
-  kit.both(() => {
-    kit.rod('gold', [.418, .56, -.349], [.418, 1.11, -.262], .006, 6);
-    kit.block('seam', .3, .845, -.3475, .22, .0035, .004, 0, { spin: lean, shade: .8 });
-  });
-  kit.block('dark', 0, .665, -.36, .56, .24, .05, .018);
-  kit.block('gold', 0, .665, -.376, .53, .212, .03, .012);
-  kit.block('void', 0, .665, -.386, .504, .186, .026, .008);
-  const ring = range(-1.05, 4.2, 22).map(a => [-.09 + .05 * Math.cos(a), .665 + .05 * Math.sin(a), -.403]);
-  kit.hose('power', ring, .0085, { steps: 20, sides: 5 });
-  kit.rod('power', [-.09, .667, -.403], [-.09, .737, -.403], .0085, 8);
-  for (let i = 0; i < 5; i++) {
-    const h = .032 + .021 * i;
-    kit.block('power', -.004 + i * .034, .607 + h / 2, -.402, .022, h, .012, 0);
-  }
-  for (const y of [.585, .745]) kit.hose('polished', [[-.25, y, -.37], [-.245, y, -.44], [-.2, y, -.455], [.2, y, -.455], [.245, y, -.44], [.25, y, -.37]], .0095, { steps: 14, sides: 5 });
-  for (const x of [-.055, .235]) kit.rod('polished', [x, .585, -.455], [x, .745, -.455], .007);
-
-  // Lamps sit in deep housings behind their guards.
-  for (let i = 0; i < 5; i++) kit.block('steel', 0, .868 + i * .031, -.346 + i * .0094, .225, .008, .028, 0, { spin: [-.5, 0, 0] });
-  kit.plate('gold', round(.262, .172, .02), .02, .005, { at: face(0, .93, .002), spin: lean });
-  kit.plate('void', round(.238, .148, .014), .02, 0, { at: face(0, .93, .004), spin: lean });
-  kit.both(() => {
-    const at = face(.25, .965, .02);
-    kit.plate('gold', round(.21, .175, .04), .05, .008, { at, spin: lean });
-    kit.plate('dark', round(.17, .135, .028), .012, 0, { at: face(.25, .965, .046), spin: lean });
-    kit.plate('warm', round(.145, .11, .022), .008, 0, { at: face(.25, .965, .05), spin: lean, shade: .8 });
-    for (const k of [-.036, .036]) {
-      kit.rod('bronze', face(.25 + k, .89, .066), face(.25 + k, 1.045, .066), .0055, 6);
-    }
-    kit.rod('bronze', face(.165, .968, .068), face(.335, .968, .068), .0055, 6);
-  });
-
-  kit.both(() => {
-    // Shoulder housing with a mesh access panel.
-    kit.plate('ivory', [[-.13, .53], [-.13, 1.02], [-.06, 1.12], [.42, 1.12], [.5, 1.04], [.5, .53]], .17, .02, { plane: 'zy', at: [.47, 0, 0] });
-    kit.plate('gold', round(.25, .3, .03), .012, 0, { plane: 'zy', at: [.558, .77, .33] });
-    kit.plate('void', round(.222, .272, .022), .01, 0, { plane: 'zy', at: [.562, .77, .33] });
-    for (let i = -4; i <= 4; i++) for (const t of [-1, 1]) {
-      kit.rod('bronze', [.569, .77 - .128, .33 + i * .024 - t * .02], [.569, .77 + .128, .33 + i * .024 + t * .02], .0032, 4);
-    }
-    for (const [y, z] of [[.6, -.08], [.6, .46], [.96, .46]]) kit.drum('bare', [.558, y, z], .012, .008, { axis: [1, 0, 0], sides: 6 });
-
-    // Force path: body clevis, ram, crank, wrist bearing, palm and jaws.
-    const shoulder = [.6, .97, .1], elbow = [.6, .7, -.27];
-    kit.lathe('steel', [[.135, -.06], [.135, 0], [.122, .012], [.11, .012]], 24, { at: [.555, shoulder[1], shoulder[2]], axis: [1, 0, 0] });
-    kit.plate('ivory', link(shoulder[2], shoulder[1], .098, elbow[2], elbow[1], .082), .062, .01, { plane: 'zy', at: [.612, 0, 0] });
-    for (const [x, y, z, r] of [[.64, ...shoulder.slice(1), .082], [.64, ...elbow.slice(1), .068]]) {
-      kit.lathe('gold', [[r, -.01], [r, .012], [r * .88, .02], [r * .78, .02]], 24, { at: [x, y, z], axis: [1, 0, 0] });
-      kit.lathe('dark', [[r * .8, .006], [r * .66, .018], [r * .5, .018]], 20, { at: [x, y, z], axis: [1, 0, 0] });
-      kit.lathe('silver', [[r * .5, .01], [r * .46, .034], [r * .34, .042], [0, .042]], 14, { at: [x, y, z], axis: [1, 0, 0] });
-    }
-    const back = [.71, 1.06, .42], crank = [.71, .8, -.29], along = t => back.map((v, i) => lerp(v, crank[i], t));
-    const pull = crank.map((v, i) => v - back[i]);
-    kit.plate('steel', link(back[2], back[1], .045, .4, .93, .07), .03, .005, { plane: 'zy', at: [.665, 0, 0] });
-    kit.block('steel', .61, .95, .41, .13, .1, .12, .012);
-    for (const at of [back, crank]) kit.drum('silver', at, .024, .125, { axis: [1, 0, 0], sides: 12 });
-    kit.plate('steel', link(crank[2], crank[1], .042, elbow[2], elbow[1], .06), .026, .005, { plane: 'zy', at: [.668, 0, 0] });
-    kit.drum('steel', along(.05), .036, .07, { axis: pull, sides: 14 });
-    kit.rod('ivory', along(.1), along(.58), .046, 18);
-    for (const [t, r] of [[.1, .05], [.33, .05], [.58, .052]]) kit.drum('gold', along(t), r, .024, { axis: pull, sides: 14 });
-    kit.hose('rubber', [along(.6), along(.7), along(.79)], .036, { steps: 14, sides: 10, swell: (t, i) => (i % 2 ? .74 : 1.06) * (1 - .22 * t) });
-    kit.rod('silver', along(.78), along(.97), .021, 12);
-    kit.drum('steel', along(.97), .036, .05, { axis: pull, sides: 12 });
-
-    // Forearm, boot and wrist.
-    kit.block('steel', .575, .7, -.335, .11, .12, .13, .014);
-    kit.hose('rubber', [[.57, .7, -.36], [.535, .7, -.43], [.47, .7, -.475]], .062, { steps: 10, sides: 10, swell: (t, i) => i % 2 ? .82 : 1.04 });
-    kit.block('steel', .425, .7, -.5, .11, .17, .13, .016);
-    kit.lathe('gold', [[.052, -.006], [.052, .012], [.044, .02], [.03, .02]], 18, { at: [.425, .7, -.565], axis: [0, 0, -1] });
-    kit.lathe('dark', [[.034, .006], [.02, .03], [0, .032]], 12, { at: [.425, .7, -.565], axis: [0, 0, -1] });
-    for (const k of [-1, 1]) {
-      const jaw = [[.425, .028], [.445, .075], [.43, .13], [.37, .175], [.225, .185], [.145, .155], [.118, .1], [.128, .058], [.17, .058],
-        [.187, .098], [.24, .118], [.315, .112], [.35, .07], [.36, .028]].map(([a, b]) => [a, .7 + k * b]);
-      kit.plate('silver', jaw, .062, .008, { at: [0, 0, -.55] });
-      kit.plate('ivory', [[.405, .1], [.36, .145], [.235, .158], [.225, .14], [.33, .13], [.385, .085]].map(([a, b]) => [a, .7 + k * b]), .066, 0, { at: [0, 0, -.55] });
-      kit.block('rubber', .149, .7 + k * .051, -.55, .044, .02, .058, .004);
-      for (let i = 0; i < 5; i++) kit.block('rubber', .205 + i * .028, .7 + k * (.104 + .006 * Math.sin(i * .8)), -.55, .017, .018, .058, .003, { spin: [0, 0, k * .7] });
-      for (const [a, b, r] of [[.405, .07, .018], [.19, .15, .011]]) kit.drum('bronze', [a, .7 + k * b, -.55], r, .084, { axis: [0, 0, 1], sides: 10 });
-      kit.rod('silver', [.452, .7 + k * .03, -.485], [.43, .7 + k * .11, -.515], .011, 8);
-    }
-
-    // Both lines leave a threaded port and arrive square to another.
-    const lines = [
-      [[.33, 1.222, .38], [.33, 1.33, .38], [.47, 1.39, .33], [.66, 1.33, .24], [.7, 1.17, .22], [.71, 1.04, .23]],
-      [[.33, 1.222, .24], [.33, 1.32, .23], [.46, 1.36, .12], [.55, 1.24, -.1], [.56, 1.0, -.3], [.505, .87, -.42], [.44, .84, -.47], [.425, .775, -.49]],
-    ];
-    for (const points of lines) {
-      kit.hose('rubber', points, .0165, { steps: 20, sides: 6 });
-      for (const [end, next] of [[points[0], points[1]], [points.at(-1), points.at(-2)]]) {
-        const axis = next.map((v, i) => v - end[i]), l = Math.hypot(...axis), step = t => end.map((v, i) => v + axis[i] / l * t);
-        kit.drum('gold', step(.012), .027, .024, { axis, sides: 6 });
-        kit.drum('silver', step(.036), .021, .03, { axis, sides: 8 });
-      }
-    }
-    const grip = [[.4, 1.11, -.02], [.4, 1.2, -.02], [.42, 1.29, 0], [.43, 1.31, .06], [.43, 1.31, .42], [.42, 1.29, .48], [.4, 1.2, .5], [.4, 1.11, .5]];
-    kit.hose('gold', grip, .0175, { steps: 18, sides: 6 });
-    kit.hose('rubber', [[.43, 1.31, .12], [.43, 1.31, .24], [.43, 1.31, .36]], .0215, { steps: 8, sides: 8 });
-
-    for (const z of [-.22, .44]) {
-      kit.lathe('gold', [[.052, 0], [.06, .012], [.06, .03], [.045, .04]], 16, { at: [.5, .32, z] });
-      kit.block('steel', .5, .31, z + .02, .135, .022, .12, .008);
-      for (const t of [-1, 1]) kit.plate('steel', link(z + .02, .3, .032, z + .05, .158, .036, 3), .014, 0, { plane: 'zy', at: [.5 + t * .062, 0, 0] });
-      kit.lathe('rubber', [[.09, -.046], [.138, -.05], [.156, -.022], [.151, -.006], [.151, .006], [.156, .022], [.138, .05], [.09, .046]], 16, { at: [.5, .158, z + .05], axis: [1, 0, 0] });
-      for (const t of [-1, 1]) kit.lathe('bronze', [[.093, .038], [.075, .03], [0, .034]], 14, { at: [.5, .158, z + .05], axis: [t, 0, 0] });
-      kit.drum('gold', [.5, .158, z + .05], .017, .16, { axis: [1, 0, 0], sides: 10 });
-    }
-  });
-  const [u0, v0, u1, v1] = art.tug;
-  kit.block('gold', ...face(0, 1.066, .004), .3, .056, .014, .004, { spin: lean });
-  veil.add('ink', new THREE.PlaneGeometry(.29, .046), { matrix: new THREE.Matrix4().makeRotationY(PI), spin: lean, at: face(0, 1.066, .0125) });
-  map(veil, u0, v0, u1, v1);
+// Rover and pumps face the pilot, so both are drawn looking along +z and then
+// turned about on the spot.
+function facing(kit, veil, art, x, z, build) {
+  const matrix = new THREE.Matrix4().makeRotationY(PI).setPosition(x, 0, z);
+  kit.frame.copy(matrix);
+  veil.frame.copy(matrix);
+  const anchor = build(createHardware(kit, veil, art));
   kit.bake = null;
   kit.frame.identity();
   veil.frame.identity();
+  return anchor;
 }
 
+// Nothing may cross z = .65, the stop line in front of the pilot.
+const rover = (kit, veil, art) => facing(kit, veil, art, 4.6, 6.5, tools => {
+  const { band, group, guard, hinge, hull, key, latch, mark, mirrored, panel, vent, within } = tools;
+  let anchor;
+  kit.bake = (p, n) => [(.38 + .62 * smoothstep(p.y, .05, .6)) * (.72 + .28 * smoothstep(n.y, -1, .1)), smoothstep(p.y, .08, .5)];
+
+  // Chassis, wedge body and a battery pack that lifts out as one piece.
+  hull([[-.6, .2], [.5, .2], [.545, .25], [.545, .435], [-.62, .435], [-.62, .25]], .9);
+  hull([[-.095, .45], [.5, .45], [.55, .5], [.55, .6], [.26, 1.08], [.24, 1.092], [-.095, 1.092]], 1.04);
+  hull([[-.63, .45], [-.11, .45], [-.11, 1.185], [-.135, 1.21], [-.59, 1.21], [-.63, 1.17]], 1.0);
+  within(tilt(1.145, -.11), () => band(.9, 0, 0));
+
+  within(tilt(.84, .405, RAKE), () => {
+    const face = panel(.96, .5);
+    // The patch field follows the circuit on the panel: battery at the first
+    // row, Vesper across from it, the lab on the third. A cross slot looks the
+    // same after every quarter turn, so no tile claims a setting.
+    group(.54, .42, 'BACKUP POWER', { x: -.185, z: face });
+    const field = [-.185, -.022], pitch = .088;
+    kit.sheet('shadow', round(.28, .28, .006, 2, ...field), face + .0006);
+    for (let i = 0; i < 9; i++) {
+      const at = [field[0] + (i % 3 - 1) * pitch, field[1] + (1 - Math.floor(i / 3)) * pitch, face];
+      kit.slab('alloy', round(.081, .081, .006, 2), .011, { bevel: .002, at });
+      kit.lathe('graphite', [[.022, .0114], [0, .0114]], 18, { at, axis: [0, 0, 1] });
+      for (const [w, h] of [[.03, .005], [.005, .03]]) kit.sheet('shadow', round(w, h, .001, 1), .0118, { at });
+    }
+    const [left, right, high, low] = [field[0] - .142, field[0] + .142, field[1] + pitch, field[1] - pitch];
+    mark('BATTERY', .0165, left - .057, high + .012, face);
+    mark('right', .014, left - .03, high - .012, face);
+    mark('VESPER', .0165, right + .057, high + .012, face);
+    mark('left', .014, right + .028, high - .012, face);
+    mark('LAB', .0165, right + .057, low + .012, face);
+    mark('left', .014, right + .028, low - .012, face);
+    group(.3, .18, 'ENGAGE POWER', { x: .285, y: .12, z: face });
+    guard(.285, .105, face);
+    anchor = key(.285, -.085, face, .7, 'ring');
+  });
+
+  mirrored(s => {
+    within(flank(s, .52, .75, .12), () => {
+      const face = panel(.34, .44);
+      mark('SERVICE', .024, 0, .165, face);
+      hinge(-s * .145, -.12, face);
+      hinge(-s * .145, .09, face);
+      latch(s * .135, -.015, face);
+    });
+    within(flank(s, .5, .83, -.37), () => vent(.42, .4, { title: 'BATTERY', em: .03, top: .035 }));
+    // Two lifting handles on the pack.
+    for (const z of [-.5, -.24]) kit.block('alloy', s * .3, 1.235, z, .02, .055, .03, 0);
+    kit.slab('ceramic', round(.03, .024, .006, 1), .3, { centred: true, bevel: .003, at: [s * .3, 1.27, -.37] });
+
+    // Flat work lamps light the undercarriage.
+    within(tilt(.322, .545), () => {
+      const slot = round(.15, .036, .006, 2, s * .3);
+      kit.slab('graphite', round(.19, .076, .006, 2, s * .3), .008, { edge: 'alloy', holes: [slot] });
+      kit.sheet('warm', slot, .002);
+      kit.loft('alloy', slot, [[0, .008], [0, .002]]);
+    });
+
+    for (const z of [-.41, .25]) {
+      const turn = (name, profile, sides = 28) => kit.lathe(name, profile, sides, { at: [s * .55, .178, z], axis: [s, 0, 0] });
+      kit.rod('alloy', [s * .4, .24, z], [s * .56, .178, z], .03, 8);
+      turn('hose', [[.112, -.065], [.17, -.063], [.178, -.05], [.178, -.007], [.172, -.004], [.172, .004], [.178, .007], [.178, .05], [.17, .063], [.112, .065]]);
+      turn('graphite', [[.112, .06], [.108, .066], [.1, .066], [.09, .05], [.045, .05]]);
+      turn('alloy', [[.045, .046], [.045, .064], [.041, .068], [0, .068]], 20);
+      for (let k = 0; k < 5; k++) kit.bolt('alloy', [s * .6, .178 + .067 * Math.sin(k * 1.2566), z + .067 * Math.cos(k * 1.2566)], .0085, .007, [s, 0, 0]);
+    }
+
+    // Clamp: two flat parallel links, one ram and a padded jaw for the nose leg.
+    const arm = (name, a, b, ra, rb, x, w) => kit.slab(name, link(...a, ra, ...b, rb, 5), w, { plane: 'zy', centred: true, bevel: .004, edge: 'alloy', at: [s * x, 0, 0] });
+    kit.block('alloy', s * .62, .47, -.06, .2, .1, .12, 0);
+    arm('graphite', [-.06, .52], [.52, .36], .05, .042, .712, .036);
+    arm('alloy', [-.06, .43], [.52, .285], .028, .026, .712, .022);
+    for (const [z, y, r] of [[-.06, .52, .024], [.52, .36, .02], [-.06, .43, .013], [.52, .285, .012]]) {
+      kit.lathe('trim', [[r, 0], [r, .006], [r - .003, .009], [0, .009]], 14, { at: [s * .729, y, z], axis: [s, 0, 0] });
+    }
+    kit.rod('alloy', [s * .755, .62, -.2], [s * .755, .5, .12], .014, 10);
+    kit.rod('graphite', [s * .755, .645, -.267], [s * .755, .545, 0], .025, 12);
+    kit.block('alloy', s * .74, .645, -.27, .07, .05, .05, 0);
+    kit.slab('graphite', [[.4, .5], [.735, .5], [.735, .57], [.4, .63], [.33, .63], [.33, .57]].map(([x, z]) => [s * x, z]), .17, { plane: 'xz', centred: true, edge: 'alloy', bevel: .004, at: [0, .325, 0] });
+    kit.slab('alloy', [[.33, .575], [.33, .63], [.2, .63], [.14, .6], [.14, .565], [.21, .59], [.28, .575]].map(([x, z]) => [s * x, z]), .11, { plane: 'xz', centred: true, bevel: .003, at: [0, .325, 0] });
+    kit.slab('hose', [[.215, .586], [.15, .562], [.15, .545], [.23, .558], [.3, .558], [.3, .572]].map(([x, z]) => [s * x, z]), .09, { plane: 'xz', centred: true, bevel: .003, at: [0, .325, 0] });
+  });
+  // One lead feeds the body from the pack.
+  kit.hose('hose', [[.38, 1.21, -.19], [.38, 1.262, -.19], [.38, 1.268, -.12], [.38, 1.22, -.04], [.38, 1.093, -.04]], .013, { steps: 14, sides: 8 });
+  for (const [y, z] of [[1.21, -.19], [1.092, -.04]]) kit.lathe('alloy', [[.024, 0], [.024, .012], [.02, .016], [.02, .03], [.013, .034]], 14, { at: [.38, y, z] });
+  within(new THREE.Matrix4().makeRotationX(-PI / 2).setPosition(0, 1.093, .13), () => mark('TUG', .044, 0, 0, 0));
+  return anchor;
+});
+
 // Aim the last quad added at its cell in the printed sheet.
-function map(kit, u0, v0, u1, v1) {
+export function map(kit, u0, v0, u1, v1) {
   const { uv } = kit.last().attributes;
   for (let i = 0; i < uv.count; i++) uv.setXY(i, lerp(u0, u1, uv.getX(i)), lerp(v0, v1, uv.getY(i)));
 }
 
-function pumps(kit, veil, art) {
-  const origin = new THREE.Matrix4().makeTranslation(-6, 0, 6.6);
-  kit.frame.copy(origin);
-  veil.frame.copy(origin);
-  kit.bake = (p, n) => [(.4 + .6 * smoothstep(p.y, .1, 1)) * (.72 + .28 * smoothstep(n.y, -1, .3)), 1];
-  kit.block('steel', 0, .1, 0, 1.56, .2, 1.36, .02);
-  kit.block('gold', 0, .2, 0, 1.5, .014, 1.3, .004);
-  kit.block('steel', 0, .204, 0, 1.45, .012, 1.25, 0, { shade: .6 });
-  for (let i = -6; i <= 6; i++) kit.block('dark', i * .11, .211, -.5, .07, .008, .28, .002);
-  kit.both(() => {
-    for (const z of [-.6, .6]) {
-      kit.block('steel', .735, 1.2, z, .07, 2.0, .075, .01);
-      kit.block('gold', .735, .25, z, .1, .09, .1, .01);
-      kit.plate('steel', [[0, 0], [-.17, 0], [0, -.17]], .02, .003, { at: [.71, 2.14, z] });
-    }
-    for (const y of [.55, 2.18]) kit.block('steel', .735, y, 0, .055, .06, 1.2, .008);
-    kit.rod('gold', [.72, 1.02, -.56], [.72, 1.02, .56], .02);
-  });
-  for (const z of [-.6, .6]) kit.block('steel', 0, 2.18, z, 1.54, .075, .08, .01);
-  kit.rod('gold', [-.7, 2.03, .3], [.7, 2.03, .3], .034, 16);
+const pumps = (kit, veil, art) => facing(kit, veil, art, -6, 6.6, tools => {
+  const { band, hull, key, mark, mirrored, panel, screws, vent, within } = tools;
+  let anchor;
+  kit.bake = (p, n) => [(.42 + .58 * smoothstep(p.y, .05, .8)) * (.72 + .28 * smoothstep(n.y, -1, .1)), smoothstep(p.y, .1, .6)];
+  hull([[-.62, 0], [.63, 0], [.63, .045], [-.62, .045]], 1.54, { name: 'shadow', bevel: .006 });
+  kit.block('shadow', 0, .0525, -.04, 1.4, .015, .64, 0);
 
-  for (const [i, x] of [-.48, 0, .48].entries()) {
-    // Rounded enamel casing with a domed shoulder.
-    const wall = [[.21, .2, .17], [.23, .205, .175], [.9, .205, .175], [1.36, .205, .175], [1.45, .19, .16], [1.52, .14, .112], [1.545, .05, .045], [1.55, .001, .001]];
-    const at = [0, 1, 2].map(k => spline(range(0, 1, wall.length - 1), wall.map(row => row[k])));
-    const casing = (u, t) => {
-      const w = Math.max(at[1](t), .001), d = Math.max(at[2](t), .001), [a, b] = slotSection(u, w - .11, .11);
-      return [x + a, at[0](t), .02 + b * d / .11];
-    };
-    kit.patch('navy', casing, slotSteps, [0, 1, 2, 3, 3.5, 4, 4.5, 5, 5.5, 6, 7].map(i => i / 7), { flip: true, uv: (u, t, [a, b, c]) => [a + c, b] });
-    for (const y of [.33, 1.3]) kit.patch('gold', (u, t) => {
-      const [a, b] = slotSection(u, .098, .114 + .008 * Math.sin(PI * t));
-      return [x + a, y + (t - .5) * .024, .02 + b * 1.57];
-    }, slotSteps, 3, { flip: true });
+  const lower = Math.atan(1 / 6);
+  for (const [i, x] of [-.53, -.11, .31].entries()) {
+    hull([[-.36, .06], [.3, .06], [.414, .744], [.414, .79], [-.36, .79]], .37, { x });
+    hull([[-.36, .803], [.45, .803], [.45, .86], [.2, 1.277], [.18, 1.29], [-.36, 1.29]], .39, { x });
 
-    // Gauge: rolled bezel, dished well, printed face, needle and its own glass.
-    const head = [x, 1.74, -.3], out = [0, 0, -1];
-    kit.rod('bronze', [x, 1.53, .02], [x, 1.74, .02], .036, 14);
-    kit.drum('gold', [x, 1.565, .02], .052, .035);
-    kit.lathe('bronze', [[0, -.36], [.05, -.36], [.06, -.3], [.09, -.12], [.13, -.06], [.138, 0]], 20, { at: head, axis: out });
-    kit.lathe('gold', [[.138, -.005], [.156, .004], [.162, .022], [.156, .042], [.14, .05], [.125, .036]], 36, { at: head, axis: out });
-    kit.lathe('dark', [[.126, .042], [.118, -.012]], 28, { at: head, axis: out, shade: .55 });
-    veil.lathe('glass', [[.127, .04], [.085, .056], [0, .064]], 24, { at: head, axis: out, lamp: .035 });
-    kit.lathe('cream', [[.119, -.012], [0, -.012]], 28, { at: head, axis: out, shade: .8 });
-    veil.add('ink', new THREE.CircleGeometry(.117, 32).rotateY(PI), { at: [x, 1.74, -.2895] });
-    map(veil, ...art.dial);
-    // Two hold pressure. The third has settled on its stop.
-    const angle = [.72, -2.2, .35][i], tip = r => [x + r * Math.sin(angle), 1.74 + r * Math.cos(angle), -.312];
-    kit.rod('void', tip(-.03), tip(.088), .0032, 5);
-    kit.drum('gold', [x, 1.74, -.313], .011, .014, { axis: out, sides: 12 });
-    kit.hose('bronze', [[x + .1, 1.7, -.14], [x + .15, 1.62, -.1], [x + .16, 1.5, -.06], [x + .15, 1.4, 0]], .011, { steps: 8, sides: 5 });
+    // Gauge behind flat glass. The pumps stand idle, so the needle is on its stop.
+    within(tilt(1.0685, .325, RAKE, x), () => {
+      const dial = range(0, 40, 40).slice(1).map(k => [.118 * Math.cos(k * PI / 20), .045 + .118 * Math.sin(k * PI / 20)]);
+      const face = panel(.33, .43, { holes: [dial] });
+      kit.loft('graphite', dial, [[.012, face], [.012, face + .004], [.008, face + .008], [.002, face + .008], [0, face + .005], [0, face]]);
+      veil.add('engraved', new THREE.CircleGeometry(.118, 40), { at: [0, .045, .0018] });
+      map(veil, ...art.dial);
+      const a = -.75 * PI;
+      kit.slab('ceramic', [[-.0035, -.022], [.0035, -.022], [.0015, .092], [-.0015, .092]], .0012, { bevel: 0, at: [0, .045, .0035], spin: [0, 0, -a] });
+      kit.lathe('alloy', [[.013, 0], [.013, .004], [.01, .006], [0, .006]], 16, { at: [0, .045, .003], axis: [0, 0, 1] });
+      veil.add('glass', new THREE.CircleGeometry(.118, 40), { at: [0, .045, face + .004], lamp: .05 });
+      mark('<FUEL', .026, -.14, -.155, face);
+      mark(String(i + 1), .044, .128, -.155, face);
+    });
 
-    // Sight glass: the level is a height, not a colour.
-    const sx = x - .11, level = [.24, .03, .17][i];
-    for (const y of [.93, 1.235]) {
-      kit.drum('gold', [sx, y, -.185], .027, .04, { sides: 12 });
-      kit.rod('gold', [sx, y, -.185], [sx, y, -.13], .014, 8);
-    }
-    kit.rod('void', [sx, .945, -.176], [sx, 1.22, -.176], .009, 6);
-    kit.rod('fuel', [sx, .945, -.187], [sx, .945 + level, -.187], .0115, 8, { shade: .8 });
-    veil.rod('glass', [sx, .945, -.187], [sx, 1.22, -.187], .018, 10, { lamp: .14 });
-
-    // Nozzle on its cradle. The paint behind it has been rubbed bright.
-    const nx = x + .075;
-    kit.patch('primer', (t, r) => [nx + .012 + .085 * r * (1 + .13 * Math.sin(4 * t + i)) * Math.sin(t), 1.06 + .15 * r * (1 + .1 * Math.sin(5 * t + 2 * i)) * Math.cos(t), -.1575], range(0, 2 * PI, 22), 1);
-    kit.patch('bare', (t, r) => [nx + .015 + .055 * r * (1 + .16 * Math.sin(3 * t + i)) * Math.sin(t), 1.08 + .1 * r * (1 + .12 * Math.sin(5 * t + i)) * Math.cos(t), -.1585], range(0, 2 * PI, 22), 1);
-    kit.block('dark', nx, .955, -.2, .09, .09, .09, .012);
-    kit.lathe('gold', [[.03, 0], [.046, .05], [.05, .06], [.043, .062]], 14, { at: [nx, .945, -.21], axis: [0, 1, -.28] });
-    kit.hose('silver', [[nx, .95, -.215], [nx, 1.03, -.24], [nx, 1.1, -.262], [nx, 1.15, -.29]], .0185, { steps: 6, sides: 8 });
-    kit.hose('steel', [[nx, 1.1, -.262], [nx, 1.155, -.292], [nx, 1.18, -.34], [nx, 1.165, -.4]], .031, { steps: 9, sides: 8, swell: t => 1.05 - .25 * Math.abs(t - .45) });
-    kit.hose('gold', [[nx, 1.1, -.29], [nx, 1.075, -.33], [nx, 1.085, -.385], [nx, 1.14, -.405]], .0065, { steps: 9, sides: 4 });
-    kit.hose('bronze', [[nx, 1.14, -.315], [nx, 1.115, -.34], [nx, 1.115, -.375]], .0075, { steps: 8, sides: 5 });
-    // Braided line with crimped couplings at both ends.
-    const slack = [.33, .29, .34][i];
-    const line = [[nx, 1.155, -.41], [nx + .01, 1.06, -.46], [nx + .025, .72, -.47], [nx + .02, slack + .03, -.44], [nx - .05, slack - .035, -.4], [nx - .14, slack + .02, -.36], [nx - .185, .47, -.29], [nx - .185, .56, -.2], [nx - .185, .57, -.155]];
-    kit.hose('rubber', line, .0195, { steps: 28, sides: 6 });
-    for (const [at2, axis] of [[line[0], [0, -1, -.3]], [line[8], [0, 0, -1]]]) {
-      kit.drum('gold', at2, .031, .032, { axis, sides: 6 });
-      kit.drum('silver', at2.map((v, k) => v + axis[k] * .03), .026, .036, { axis, sides: 9 });
-    }
+    // The nozzle hangs in its boot, with its grip towards the hand.
+    within(tilt(.425, .361, lower, x), () => {
+      const boot = round(.13, .3, .018, 3, 0, .08), face = panel(.3, .6, { depth: .02, holes: [boot] });
+      const gun = [[.012, .125], [.06, .15], [.115, .135], [.14, .09], [.135, -.085], [.106, -.085], [.106, .055], [.09, .08], [.066, .075], [.054, .045], [.05, -.045], [.018, -.045], [.012, .02]];
+      kit.slab('alloy', gun, .042, { plane: 'zy', centred: true, bevel: .004, at: [0, .06, 0] });
+      kit.slab('ceramic', [[.137, .075], [.146, .068], [.142, -.055], [.133, -.06]], .034, { plane: 'zy', centred: true, bevel: .003, at: [0, .06, 0] });
+      kit.slab('trim', [[.088, .062], [.094, .058], [.084, -.04], [.079, -.04]], .016, { plane: 'zy', centred: true, bevel: 0, at: [0, .06, 0] });
+      kit.rod('alloy', [0, .02, .034], [0, -.05, .03], .012, 12);
+      kit.lathe('alloy', [[.024, 0], [.024, .03], [.02, .034]], 6, { at: [0, -.056, .12] });
+      kit.lathe('alloy', [[.034, 0], [.034, .01], [.024, .012], [.024, .036], [.018, .04]], 16, { at: [.09, -.19, face], axis: [0, 0, 1] });
+      kit.hose('hose', [[0, -.05, .12], [0, -.13, .12], [.012, -.235, .125], [.05, -.29, .125], [.085, -.255, .12], [.092, -.2, .09], [.09, -.19, .05]], .0165, { steps: 22, sides: 8 });
+    });
   }
-
-  kit.block('gold', 0, 1.42, -.6, 1.42, .024, .03, .005);
-  kit.block('gold', 0, 1.42, -.622, .56, .102, .02, .005);
-  veil.add('ink', new THREE.PlaneGeometry(.54, .084), { matrix: new THREE.Matrix4().makeRotationY(PI), at: [0, 1.42, -.6335] });
-  map(veil, ...art.fuel);
-
-  // A work tag, tied to the empty pump and never collected.
-  const tag = (u, v) => [.03 + (u - .5) * .062, .925 - v * .115 + .006 * Math.sin(6 * u), -.44 + .02 * v * v + .01 * u];
-  kit.patch('cream', tag, 3, 5, { lamp: .9 });
-  kit.patch('cream', tag, 3, 5, { flip: true });
-  kit.hose('bronze', [[.03, .92, -.44], [.045, .99, -.42], [.07, 1.075, -.35]], .0022, { steps: 8, sides: 4 });
-  for (let i = 0; i < 4; i++) kit.block('seam', .034, .885 - i * .018, -.4395 + .002 * i, .044 - .012 * (i === 3), .0024, .002, .0005);
+  // One header ties the three together.
+  hull([[-.34, 1.3], [.08, 1.3], [.08, 1.42], [-.34, 1.42]], 1.24, { x: -.11 });
+  within(new THREE.Matrix4().setPosition(-.11, 1.36, .08), () => {
+    mark('FUEL / 06', .046, 0, .023, 0);
+    band(1.16, -.031, 0);
+    screws(1.24, .12, 0, 0, 0);
+  });
+  within(flank(-1, .722, .43, -.03), () => vent(.5, .4));
+  within(flank(1, .502, 1.05, -.1), () => panel(.34, .36));
+  // Supply main along the back.
+  kit.rod('alloy', [-.73, .5, -.45], [.62, .5, -.45], .045, 14);
+  for (const x of [-.53, -.11, .31]) kit.rod('alloy', [x, .5, -.45], [x, .5, -.35], .03, 12);
+  for (const x of [-.7, -.32, .1, .5]) kit.lathe('graphite', [[.045, -.012], [.066, -.012], [.066, .012], [.045, .012]], 16, { at: [x, .5, -.45], axis: [1, 0, 0] });
 
   // The open microphone that kept those eleven minutes.
-  const m = [.7, 1.62, -.655];
-  kit.block('dark', m[0], m[1], m[2] + .012, .1, .17, .03, .01);
-  for (let i = -2; i <= 2; i++) kit.block('void', m[0], m[1] + .035 + i * .013, m[2] - .004, .06, .005, .006, .001);
-  kit.drum('dial', [m[0], m[1] - .045, m[2] - .004], .0085, .01, { axis: [0, 0, 1], sides: 12 });
-  kit.hose('gold', [[m[0], m[1] - .1, m[2] + .02], [m[0], m[1] - .115, m[2] - .01], [m[0], m[1] - .1, m[2] - .02]], .006, { steps: 8 });
-  kit.lathe('dark', [[.0, -.05], [.017, -.046], [.02, -.01], [.026, .012], [.032, .03], [.032, .05]], 18, { at: [m[0], m[1] - .16, m[2] + .005], axis: [0, 1, -.15] });
-  kit.lathe('silver', [[.032, .046], [.033, .062], [.024, .078], [0, .084]], 18, { at: [m[0], m[1] - .16, m[2] + .005], axis: [0, 1, -.15] });
-  kit.hose('rubber', range(0, 1, 84).map(t => {
-    const sag = [lerp(m[0], .725, t), lerp(m[1] - .212, .72, t) - .13 * Math.sin(PI * t), lerp(m[2] + .01, -.63, t)];
-    const a = t * 2 * PI * 15;
-    return [sag[0] + .013 * Math.cos(a), sag[1], sag[2] + .013 * Math.sin(a) - .012];
-  }), .0036, { steps: 112, sides: 3 });
-
-  // One hooded strip still burns over the gauges.
-  kit.plate('steel', [[-.7, 2.08], [-.6, 2.14], [-.56, 2.14], [-.56, 2.08]], 1.24, .005, { plane: 'zy' });
-  kit.block('warm', 0, 2.083, -.625, 1.1, .014, .05, .004, { shade: .55 });
-  kit.bake = null;
-  kit.frame.identity();
-  veil.frame.identity();
-}
+  hull([[-.3, .06], [.28, .06], [.3, .3], [.2, 1.7], [.185, 1.715], [-.06, 1.715], [-.3, .3]], .21, { x: .635 });
+  within(tilt(1.2, .2357, Math.atan(1 / 14), .635), () => {
+    const slot = round(.13, .2, .018, 3, 0, .25), face = panel(.176, .84, { holes: [slot] });
+    for (let i = -2; i <= 2; i++) kit.slab('alloy', round(.112, .022, .004, 1), .0075, { bevel: .003, at: [0, .25 + i * .038, .001] });
+    mark('MIC', .03, 0, .377, face);
+    anchor = key(0, .03, face, .6, 'calm');
+  });
+  return anchor;
+});
 
 const ribs = [5.25, 7.0, 8.75, 10.5, 12.25];
 // Each frame stands a little inside the one before it. The legs only lean in
@@ -1284,6 +1263,9 @@ const frame = k => [[7.77, 0], [7.77, 2.3], [7.3 - .34 * k, 3.45 - .05 * k], [6.
   [6.0 - .75 * k, 4.8 - .24 * k], [1.95 - .1 * k, 5.95 - .5 * k], [0, 5.95 - .5 * k]];
 
 function bay(kit, veil, art) {
+  const { band, hull, mark, panel, vent, within } = createHardware(kit, veil, art);
+  // Shared castings take only a trace of the warm wash that lights the walls.
+  const fitted = p => [.55 + .45 * smoothstep(p.y, .1, 1.4), .1 * smoothstep(p.y, 3, .4)];
   kit.block('wall', 0, 3.15, 14.12, 16.2, 6.3, .18, 0, { shade: .2 });
   kit.block('wall', 0, 6.39, 9, 16.2, .18, 10.2, 0, { shade: .28 });
   kit.both(() => {
@@ -1299,12 +1281,18 @@ function bay(kit, veil, art) {
         const [x, y] = path[i];
         kit.bolt('bronze', [x + .11, y + .06, z - .21], .045, .02, [0, 0, -1], { shade: .7 });
       }
-      kit.block('steel', 7.69, .62, z, .16, 1.24, .5, .03, { shade: .75, lamp: .15 });
-      kit.block('gold', 7.608, 1.2, z, .012, .03, .44, .002, { shade: .8 });
-      // Low fixtures at the foot of every frame.
-      kit.block('void', 7.606, .74, z, .012, .62, .13, .002);
-      kit.block('service', 7.601, .74, z, .012, .54, .045, .003);
-      kit.block('gold', 7.6, .74, z, .016, .02, .14, .002);
+      // Each frame lands in a casting with one louvred lamp at ankle height.
+      kit.bake = fitted;
+      within(new THREE.Matrix4().makeRotationY(-PI / 2).setPosition(7.77, 0, z), () => {
+        hull([[-.06, 0], [.18, 0], [.18, .045], [-.06, .045]], .52, { name: 'shadow', bevel: .006 });
+        hull([[-.06, .06], [.165, .06], [.105, 1.2], [.09, 1.22], [-.06, 1.22]], .44, { shade: .85 });
+        within(tilt(.63, .135, .0526), () => {
+          const slot = round(.13, .26, .018, 2, 0, -.2), face = panel(.3, .92, { holes: [slot], edge: 'alloy', fixed: false });
+          kit.sheet('service', slot, .002);
+          for (let i = 0; i < 5; i++) kit.sheet('shadow', round(.13, .024, .001, 1, 0, -.2 + (i - 2) * .05), face - .001);
+        });
+      });
+      kit.bake = null;
       if (k === ribs.length - 1) continue;
       const mid = z + .875, wash = y => 1.1 * Math.exp(-Math.abs(y - 2.55) * 1.25);
       kit.patch('panel', (u, v) => [7.93, lerp(.46, 2.72, u), mid + (v - .5) * 1.3], 6, 4, { shade: (u, v) => .35 + .4 * u,
@@ -1315,21 +1303,25 @@ function bay(kit, veil, art) {
         tone.array[4 * i + 2] = 255 * clamp(wash(position.getY(i)) * f, 0, 1);
       }
       for (const t of [-.68, .68]) kit.block('steel', 7.92, 1.6, mid + t, .07, 2.3, .07, 0, { shade: .5, lamp: .12 });
-      for (const t of [-.44, .44]) kit.block('bronze', 7.922, 1.45, mid + t, .012, 1.5, .014, .002, { shade: .8, lamp: .4 });
-      kit.block('void', 7.925, 1.02, mid, .012, .26, .52, 0);
-      for (let i = 0; i < 5; i++) kit.block('steel', 7.918, .93 + i * .046, mid, .014, .012, .5, .002, { shade: .8, lamp: .3 });
+      kit.bake = fitted;
+      within(new THREE.Matrix4().makeRotationY(-PI / 2).setPosition(7.926, 0, mid), () => {
+        vent(1.02, .32, { y: .92 });
+        panel(1.02, .9, { y: 1.72, edge: 'alloy' });
+      });
+      kit.bake = null;
       // Balcony with its lamp tucked beneath the edge.
       kit.block('steel', 7.52, 2.86, mid, .84, .1, 1.36, 0, { shade: .6 });
-      kit.block('gold', 7.095, 2.88, mid, .014, .035, 1.34, .003, { shade: .9 });
+      kit.block('alloy', 7.095, 2.88, mid, .014, .035, 1.34, 0, { shade: .9 });
       kit.block('dark', 7.5, 2.79, mid, .5, .05, .9, 0, { shade: .6 });
       kit.block('service', 7.5, 2.762, mid, .07, .012, .62, .003);
-      for (const t of [-.62, -.31, 0, .31, .62]) kit.rod('gold', [7.12, 2.9, mid + t], [7.12, 3.36, mid + t], .011, 4, { shade: .8 });
-      for (const y of [3.12, 3.36]) kit.rod('gold', [7.12, y, mid - .69], [7.12, y, mid + .69], y > 3.2 ? .017 : .009, 6, { shade: .9 });
+      for (const t of [-.66, -.33, 0, .33, .66]) kit.block('alloy', 7.12, 3.13, mid + t, .01, .46, .034, 0, { shade: .8 });
+      kit.block('alloy', 7.12, 3.13, mid, .008, .03, 1.36, 0, { shade: .8 });
+      kit.block('graphite', 7.12, 3.375, mid, .05, .024, 1.4, .004);
       for (const t of [-.4, .4]) kit.plate('steel', [[7.95, 2.8], [7.2, 2.8], [7.95, 2.4]], .035, .004, { at: [0, 0, mid + t], shade: .5, lamp: .2 });
     }
     kit.block('steel', 7.88, .225, 9, .22, .45, 9.7, .012, { shade: .55 });
-    kit.block('gold', 7.77, .44, 9, .012, .022, 9.7, .003, { shade: .8 });
-    for (const y of [.7, .96]) kit.rod('gold', [7.8, y, 4.3], [7.8, y, 13.7], .014, 8, { shade: .7, lamp: .1 });
+    kit.block('alloy', 7.77, .44, 9, .012, .016, 9.7, 0, { shade: .8 });
+    kit.block('alloy', 7.8, .52, 9, .012, .04, 9.4, 0, { shade: .7, lamp: .1 });
 
     // Upper wall in deep flutes, falling into darkness.
     const pitch = 44, flute = (y0, y1) => kit.patch('wall', (u, v) => {
@@ -1379,47 +1371,27 @@ function bay(kit, veil, art) {
     kit.block('inlay', 2.72, .3, 13.86, 5.2, .02, .06, .004, { shade: .9 });
   });
 
-  // A girih band of eight-point stars crowns the threshold.
-  const y = 5.4, z = 13.72, star = (x, r) => range(0, 16, 16).slice(0, -1).map(i => {
-    const a = i * PI / 8, k = r * (i % 2 ? .765 : 1);
-    return [x + k * Math.cos(a), y + k * Math.sin(a)];
+  // One sign beam over the threshold.
+  kit.bake = fitted;
+  within(new THREE.Matrix4().makeRotationY(PI).setPosition(0, 5.12, 13.74), () => {
+    panel(3.3, .52, { depth: .05 });
+    mark('BAY 03 / SURVEY', .2, 0, .065, .05);
+    band(2.9, -.15, .05, .1);
   });
-  kit.plate('navy', [[-1.86, 5.05], [1.86, 5.05], [2.16, 5.4], [1.86, 5.76], [-1.86, 5.76], [-2.16, 5.4]], .06, .012, { at: [0, 0, z + .06], shade: .85 });
-  const bar = (points, w) => {
-    const loop = [...points, points[0], points[1]];
-    kit.beam(loop, [[w, 0, 'gold'], [w * .3, -.022, 'gold'], [-w, 0]], { at: [0, 0, z + .022] });
-  };
-  bar([[-1.86, 5.05], [1.86, 5.05], [2.16, 5.4], [1.86, 5.76], [-1.86, 5.76], [-2.16, 5.4]], .02);
-  for (const x of [-1.24, 0, 1.24]) {
-    bar(star(x, .345), .02);
-    bar(star(x, .2), .011);
-  }
-  for (const x of [-.62, .62]) for (const s of [-1, 1]) {
-    kit.beam([[x - .275, y + s * .12], [x - .13, y], [x, y + s * .13], [x + .13, y], [x + .275, y + s * .12]], [[.013, 0, 'gold'], [0, -.018, 'gold'], [-.013, 0]], { at: [0, 0, z + .02] });
-  }
-  kit.block('gold', 0, 4.68, 13.74, 2.36, .3, .06, .014);
-  kit.block('dark', 0, 4.68, 13.71, 2.3, .245, .02, .006);
-  veil.add('ink', new THREE.PlaneGeometry(2.2, .2), { matrix: new THREE.Matrix4().makeRotationY(PI), at: [0, 4.68, 13.697] });
-  map(veil, ...art.sign);
+  kit.bake = null;
 
-  // The work light left burning over the craft: two crossed squares.
-  const lamp = (r, turn) => range(0, 4, 4).map(i => [r * Math.cos(i * PI / 2 + turn), r * Math.sin(i * PI / 2 + turn)]);
-  for (const turn of [0, PI / 4]) {
-    for (const [name, inner, outer, h, height] of [['gold', .9, 1.0, .05, 5.12], ['work', .925, .975, .012, 5.09]]) {
-      const a = lamp(outer * 1.05, turn), b = lamp(inner * 1.05, turn);
-      for (let i = 0; i < 4; i++) {
-        const quad = [a[i], a[i + 1], b[i + 1], b[i]];
-        kit.plate(name, quad, h, .002, { plane: 'xz', at: [0, height + (turn ? .003 : 0), 8.9], lamp: 0 });
-      }
-    }
+  // Two straight work lamps hang along the craft, each in a deep housing.
+  for (const x of [-.95, .95]) {
+    kit.slab('graphite', [[x - .13, 5.1], [x + .13, 5.1], [x + .09, 5.22], [x - .09, 5.22]], 3.4, { centred: true, edge: 'alloy', bevel: .005, at: [0, 0, 8.9], lamp: 0 });
+    kit.block('work', x, 5.098, 8.9, .075, .012, 3.24, 0, { lamp: 0 });
+    for (const z of [-1.3, 1.3]) kit.block('alloy', x, 5.72, 8.9 + z, .03, 1.0, .008, 0, { shade: .6, lamp: 0 });
   }
-  for (const [x, zz] of [[.74, .74], [-.74, .74], [.74, -.74], [-.74, -.74]]) kit.rod('bronze', [x, 5.13, 8.9 + zz], [x * .8, 6.3, 8.9 + zz * .8], .012, 6);
 }
 
 // Light and shade on the deck multiply whatever floor lies beneath them, so
 // the plates, inlays and reflections keep their own finish.
 function parkedShadow(state) {
-  const width = 384, height = 256, x0 = -7.6, x1 = 7.6, z0 = 4.3, z1 = 13.75;
+  const width = 256, height = 160, x0 = -7.6, x1 = 7.6, z0 = 4.3, z1 = 13.75;
   const data = new Uint8Array(width * height * 2);
   const soft = (d, r) => 1 - smoothstep(d, 0, r);
   for (let j = 0; j < height; j++) for (let i = 0; i < width; i++) {
@@ -1443,7 +1415,7 @@ function parkedShadow(state) {
   const mesh = new THREE.Mesh(new THREE.PlaneGeometry(x1 - x0, z1 - z0).rotateX(-PI / 2), new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, toneMapped: false,
     blending: THREE.CustomBlending, blendSrc: THREE.DstColorFactor, blendDst: THREE.SrcColorFactor,
-    uniforms: { map: { value: map }, power: state.power },
+    uniforms: { map: { value: map }, power: state.power, direct: { value: 0 } },
     vertexShader: /* glsl */`
       varying vec2 st;
       void main() {
@@ -1452,103 +1424,65 @@ function parkedShadow(state) {
       }`,
     fragmentShader: /* glsl */`
       uniform sampler2D map;
-      uniform float power;
+      uniform float power, direct;
       varying vec2 st;
       void main() {
         vec2 light = texture2D(map, st).rg;
         // Half is neutral: the blend doubles the product of source and deck.
         vec3 edge = mix(vec3(.6, .76, 1.), vec3(1.), smoothstep(0., .5, light.r));
-        gl_FragColor = vec4(.5 * light.g * edge * (1. + power * light.r * vec3(3.1, 2.4, 1.5)), 1.);
+        vec3 gain = light.g * edge * (1. + power * light.r * vec3(3.1, 2.4, 1.5));
+        // Without a linear target the deck below is already display colour.
+        gl_FragColor = vec4(.5 * mix(gain, pow(gain, vec3(.36)), direct), 1.);
       }`,
   }));
   mesh.position.set((x0 + x1) / 2, .016, (z0 + z1) / 2);
   mesh.name = 'Hangar deck light';
+  mesh.onBeforeRender = renderer => { mesh.material.uniforms.direct.value = renderer.getRenderTarget() ? 0 : 1; };
   return mesh;
 }
 
-// One printed sheet holds every label. Transparent cells sit over the paint.
 function printSheet() {
-  const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = 1024;
-  const ctx = canvas.getContext('2d');
-  const art = {};
-  function cell(name, x, y, w, h, draw) {
-    art[name] = [x / 1024, 1 - (y + h) / 1024, (x + w) / 1024, 1 - y / 1024];
-    if (!ctx) return;
-    ctx.save();
+  const sheet = createSheet(1024, 832), { ctx, art, cell, text } = sheet;
+  sheet.stock(0);
+  sheet.words(['OPEN', 'BATTERY', 'VESPER', 'LAB', '<BACKUP POWER', '<ENGAGE POWER', 'SERVICE', 'TUG', '<FUEL', '1', '2', '3', 'MIC', 'FUEL / 06', 'BAY 03 / SURVEY'], 74);
+  for (const [i, name] of ['left', 'right'].entries()) cell(name, 860 + 70 * i, 260, 64, 40, () => {
+    const x = i ? 58 : 6, s = i ? -1 : 1;
+    ctx.fillStyle = ctx.strokeStyle = ink.ivory;
+    ctx.lineWidth = 6;
     ctx.beginPath();
-    ctx.rect(x, y, w, h);
-    ctx.clip();
-    ctx.translate(x, y);
-    draw(w, h);
-    ctx.restore();
-  }
-  function text(value, x, y, size, colour, weight = 600, spacing = 0) {
-    ctx.font = weight + ' ' + size + 'px sans-serif';
-    ctx.fillStyle = colour;
-    ctx.textBaseline = 'middle';
-    ctx.textAlign = 'center';
-    const width = [...value].reduce((sum, c) => sum + ctx.measureText(c).width + spacing, -spacing);
-    let at = x - width / 2;
-    for (const c of value) {
-      const w = ctx.measureText(c).width;
-      ctx.fillText(c, at + w / 2, y);
-      at += w + spacing;
-    }
-  }
-  const label = value => (w, h) => {
-    ctx.fillStyle = '#0b1d38';
-    ctx.fillRect(0, 0, w, h);
-    ctx.strokeStyle = '#c9924f';
-    ctx.lineWidth = 3;
-    ctx.strokeRect(6, 6, w - 12, h - 12);
-    text(value, w / 2, h * .53, h * .5, '#f3dfba', 600, h * .06);
-  };
-  cell('sign', 0, 0, 1024, 93, (w, h) => text('BAY  03    /    SURVEY', w / 2, h * .54, 66, '#ffe0ab', 600, 9));
-  cell('tug', 0, 100, 620, 96, label('TUG   /   02'));
-  cell('fuel', 0, 204, 620, 96, label('FUEL   /   06'));
-  cell('ground', 0, 310, 320, 96, (w, h) => {
-    text('GROUND POWER', w / 2, h * .34, 33, '#22344fd8', 600, 2);
-    text('28 V', w / 2, h * .76, 28, '#22344fd8', 600, 3);
+    ctx.moveTo(x + s * 14, 20);
+    ctx.lineTo(x + s * 52, 20);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(x, 20);
+    ctx.lineTo(x + s * 20, 6);
+    ctx.lineTo(x + s * 20, 34);
+    ctx.fill();
   });
-  cell('service', 330, 310, 400, 130, (w, h) => {
+  cell('ground', 520, 310, 320, 96, (w, h) => text('POWER', w / 2, h / 2, 40, '#22344fd8'));
+  cell('service', 520, 412, 400, 130, (w, h) => {
     ctx.strokeStyle = '#22344fc8';
     ctx.lineWidth = 3;
     ctx.strokeRect(5, 5, w - 10, h - 10);
-    text('SERVICE PANEL', w / 2, h * .32, 36, '#22344fd8', 600, 2);
-    text('QUARTER TURN TO OPEN', w / 2, h * .7, 23, '#22344fd8', 500, 2);
+    text('SERVICE', w / 2, h * .34, 38, '#22344fd8');
+    text('OPEN', w / 2, h * .7, 26, '#22344fd8');
   });
-  cell('dial', 0, 450, 512, 512, w => {
+  cell('dial', 0, 310, 512, 512, w => {
     ctx.translate(w / 2, w / 2);
-    ctx.strokeStyle = '#3c2a1c';
-    ctx.lineWidth = 2.5;
+    ctx.fillStyle = ctx.strokeStyle = ink.ivory;
+    ctx.lineWidth = 3;
     ctx.beginPath();
-    ctx.arc(0, 0, 178, .75 * PI, 2.25 * PI);
+    ctx.arc(0, 0, 216, .75 * PI, 2.25 * PI);
     ctx.stroke();
     for (let i = 0; i <= 40; i++) {
-      const a = (-.75 + 1.5 * i / 40) * PI, major = i % 5 === 0;
-      ctx.lineWidth = major ? 8 : 3;
-      ctx.beginPath();
-      ctx.moveTo(214 * Math.sin(a), -214 * Math.cos(a));
-      ctx.lineTo((major ? 172 : 193) * Math.sin(a), -(major ? 172 : 193) * Math.cos(a));
-      ctx.stroke();
+      ctx.save();
+      ctx.rotate((-.75 + 1.5 * i / 40) * PI);
+      const major = i % 10 === 0, long = major ? 46 : i % 5 ? 20 : 32;
+      ctx.fillRect(major ? -4 : -2, -216, major ? 8 : 4, long);
+      ctx.restore();
     }
-    ctx.lineWidth = 11;
-    ctx.strokeStyle = '#a5562c';
-    ctx.beginPath();
-    ctx.arc(0, 0, 150, .75 * PI, .92 * PI);
-    ctx.stroke();
-    // Age has browned the paper from the rim inwards.
-    const age = ctx.createRadialGradient(0, 0, 130, 0, 0, 256);
-    age.addColorStop(0, '#6b431c00');
-    age.addColorStop(1, '#6b431c88');
-    ctx.fillStyle = age;
-    ctx.fillRect(-w / 2, -w / 2, w, w);
   });
-  const sheet = new THREE.CanvasTexture(canvas);
-  sheet.colorSpace = THREE.SRGBColorSpace;
-  sheet.anisotropy = 4;
-  return { sheet, art };
+  return { sheet: sheet.print(), art };
 }
 
 export function createHangar(scene) {
@@ -1562,10 +1496,10 @@ export function createHangar(scene) {
     leather: [0x74401f, 0, .48, 0, .1, .3], cabin: [0x1b2a42, .1, .7, 0, 0, .3], boot: [0x4a2c18, 0, .46, 0, .1, .22],
     service: [0xff9a3e, 0, .4, 0, 0, 3], warm: [0xffd29a, 0, .4, 0, 0, 2.4], work: [0xfff0d6, 0, .4, 0, 0, 3.2],
     dial: [0xffb765, 0, .4, 0, 0, 1.7], ion: [0x7fe4ff, 0, .4, 0, 0, 2.4], beacon: [0xffe9c8, 0, .3, 0, 0, 1.4],
-    power: [0xb9f1ff, 0, .4, 0, 0, 1.2], fuel: [0xe7b25a, 0, .35, 0, 0, .3],
+    ...finishes, ring: [0xffab46, 0, .4, 0, 0, 1.2], calm: [0xffab46, 0, .4, 0, 0, 1.2],
   });
   const { sheet, art } = printSheet();
-  const clear = createPalette({ glass: [0x0c2246, .3, .06], ink: [0xffffff, .05, .5, 0, 1] });
+  const clear = createPalette({ glass: [0x0c2246, .3, .06], ink: [0xffffff, .05, .5, 0, 1], engraved });
   const state = { sunrise: { value: 1 }, service: { value: 1 }, power: { value: 1 } };
   const ground = { value: new THREE.Color(0xe6d8be) };
   // Every prop has a lamp of its own, aimed down from the frames above it.
@@ -1584,13 +1518,15 @@ export function createHangar(scene) {
   ];
   const levels = lamps.map(lamp => lamp.lampTint.value.clone());
   const kit = createKit(palette), veil = createKit(clear);
-  const solid = (build, i, name) => {
-    build(kit, veil, art);
+  const anchors = {};
+  const solid = (build, i, name, id) => {
+    const anchor = build(kit, veil, art);
+    if (id) anchors[id] = anchor;
     scene.add(kit.take(createSurface(palette, lamps[i], { bay: true }), 'Hangar ' + name));
   };
   solid(craft, 0, 'aircraft');
-  solid(rover, 1, 'rover');
-  solid(pumps, 2, 'pumps');
+  solid(rover, 1, 'rover', 'rover');
+  solid(pumps, 2, 'pumps', 'fuel');
   solid(bay, 3, 'frames');
   scene.add(veil.take(createSurface(clear, lamps[4], { bay: true, overlay: sheet }), 'Hangar glazing and labels'));
   scene.add(parkedShadow(state));
@@ -1598,6 +1534,7 @@ export function createHangar(scene) {
   const { slot, paint } = palette;
   const amber = new THREE.Color(0xff9a3e), ember = new THREE.Color(0xff4a22), mix = new THREE.Color();
   return {
+    anchors,
     update(time, mood) {
       const { dawn = .5, alert = 0 } = mood ?? {};
       state.sunrise.value = dawn < .5 ? lerp(.06, 1, dawn * 2) : lerp(1, 2.1, dawn * 2 - 1);
@@ -1609,7 +1546,9 @@ export function createHangar(scene) {
       paint[slot.service].set(mix.r, mix.g, mix.b, lerp(3, 1.1, alert));
       paint[slot.work].w = lerp(3.2, .35, alert);
       paint[slot.warm].w = lerp(2.4, .9, alert);
-      paint[slot.power].w = lerp(1.1, 4.2, alert);
+      // The rover carries its own battery, so only its key brightens.
+      paint[slot.ring].w = lerp(1.2, 2.4, alert);
+      paint[slot.calm].w = lerp(1.2, .3, alert);
       paint[slot.beacon].w = 1.3 + .5 * Math.sin(time * .9);
     },
   };

@@ -1,461 +1,1076 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { MARKERS } from './approach.js';
 
+const { clamp, lerp, smoothstep } = THREE.MathUtils;
 const TAU = Math.PI * 2;
-const black = 0x070a11, graphite = 0x181b26, midnight = 0x0a1b38;
-const lapis = 0x11356a, gold = 0xe6a34f, gilt = 0xffcd83, bronze = 0x8f4c22;
-const hide = 0x413b3a, suede = 0x231f22, pearl = 0xe6cdb1;
 
-// Static brasswork, upholstery and trim share one draw per finish. Only the
-// yoke, needles and the floating attitude card need their own local transforms.
-function workshop(target) {
-  const sets = new Map();
-  function cast(material, color, geometry, x = 0, y = 0, z = 0) {
-    const g = geometry.index ? geometry.toNonIndexed() : geometry;
-    g.translate(x, y, z);
-    const positions = g.attributes.position;
-    const tint = new THREE.Color(color);
-    const rgb = new Float32Array(positions.count * 3);
-    const uv = new Float32Array(positions.count * 2);
-    for (let i = 0; i < positions.count; i++) {
-      tint.toArray(rgb, 3 * i);
-      // Continuous grain across adjacent cut panels and the curved seam tape.
-      uv[i * 2] = (positions.getX(i) + positions.getZ(i) * .38) / 95;
-      uv[i * 2 + 1] = (positions.getY(i) + positions.getZ(i) * .19) / 95;
+// One unit is a millimetre on the dashboard, 753 mm from the pilot's eye. At
+// a vertical FOV of 64° that is also one pixel of the 941-high reference
+// plates. Nearer and deeper parts are placed along the same sight lines.
+const EYE = 753, YOKE = .64, HUB = -338;
+const sight = (x, y, z) => {
+  const k = (EYE - z) / EYE;
+  return [x * k, y * k, z];
+};
+// The wheel hangs at 64% of the distance, where its own units read the same.
+const reach = ([x, y, z]) => [x * YOKE, (y + HUB) * YOKE, z * YOKE + EYE * (1 - YOKE)];
+const held = (x, y, z) => {
+  const k = (EYE - z) / EYE;
+  return new THREE.Vector3(x * k, (y + HUB) * k - HUB, z);
+};
+
+// Rig channels. Every moving part turns about its own pivot in the shader,
+// so the cabin, wheel, needles and gloves share two opaque draws.
+const STILL = [0, 0, 0, 0], WHEEL = [0, HUB * YOKE, 1, 1];
+const CARD = 2, BRAKE = 3, LOAD = 4, LAMP = 5;
+
+// colour, metalness, roughness, texture
+const PLAIN = 0, HIDE = 1, CRACKLE = 2, TURNED = 3, STONE = 4, GLOVE = 5, CLOTH = 6, WORN = 7;
+const skins = {
+  black: [0x06070a, .2, .55, PLAIN], pit: [0x020204, 0, .95, PLAIN], well: [0x030406, .1, .8, HIDE],
+  graphite: [0x191a20, .12, .58, HIDE], fascia: [0x14151a, .16, .54, HIDE],
+  roll: [0x101218, .14, .42, HIDE], deck: [0x1c1d22, .82, .36, WORN],
+  ivory: [0xb79d84, .04, .44, CRACKLE], lapis: [0x0a2768, .3, .2, STONE],
+  gold: [0xc98a3c, .92, .26, PLAIN], gilt: [0xe8ae60, .92, .2, PLAIN],
+  bronze: [0x7d4c26, .88, .33, PLAIN], turned: [0xd09a52, .9, .28, TURNED],
+  glove: [0xffffff, .03, .6, GLOVE], cuff: [0x060b1a, .04, .66, CLOTH],
+  sleeve: [0x0b1a45, .02, .78, CLOTH],
+};
+
+function vectors(points) {
+  return points.map(p => p.isVector3 ? p : new THREE.Vector3(p[0], p[1], p[2] ?? 0));
+}
+// Sampling by control point keeps matching edges of a panel in step.
+function curve(points, count) {
+  const path = new THREE.CatmullRomCurve3(vectors(points), false, 'centripetal');
+  return Array.from({ length: count + 1 }, (_, i) => path.getPoint(i / count));
+}
+// The starboard half of a symmetric moulding, level where it meets the port.
+function half(points, count) {
+  const [, [x, y]] = points;
+  const path = new THREE.CatmullRomCurve3(vectors([[-x, y], ...points]), false, 'centripetal');
+  const start = 1 / points.length;
+  return Array.from({ length: count + 1 }, (_, i) => path.getPoint(lerp(start, 1, i / count)));
+}
+// Positive distances lie to the right of the direction of travel.
+function offset(path, distance) {
+  return path.map((p, i) => {
+    const a = path[Math.max(0, i - 1)], b = path[Math.min(path.length - 1, i + 1)];
+    const x = b.x - a.x, y = b.y - a.y, l = Math.hypot(x, y) || 1;
+    return new THREE.Vector3(p.x + y / l * distance, p.y - x / l * distance, p.z);
+  });
+}
+const depth = (path, z) => path.map((p, i) => new THREE.Vector3(...sight(p.x, p.y, typeof z === 'function' ? z(i / (path.length - 1)) : z)));
+
+// Collect the cabin into one geometry. The eye never leaves the seat, so
+// faces that turn away from it through the whole travel of the wheel are
+// dropped before upload.
+function workshop() {
+  const parts = [];
+  function add(skin, geometry, { rig = STILL, twin = true, shade, seam, axis } = {}) {
+    if (!geometry.index) {
+      geometry.setIndex(Array.from({ length: geometry.attributes.position.count }, (_, i) => i));
     }
-    g.setAttribute('color', new THREE.BufferAttribute(rgb, 3));
-    g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
-    if (!sets.has(material)) sets.set(material, []);
-    sets.get(material).push(g);
+    parts.push({ skin: skins[skin], geometry, rig, twin, shade, seam, axis });
   }
-  function plate(material, color, outline, front, depth, bevel) {
-    const shape = new THREE.Shape(outline.map(([x, y]) => new THREE.Vector2(x, y)));
-    cast(material, color, new THREE.ExtrudeGeometry(shape, {
-      depth, bevelEnabled: bevel > 0, bevelSegments: 3, bevelThickness: bevel, bevelSize: bevel,
-    }), 0, 0, front - depth - bevel);
-  }
-  function wire(material, color, path, radius, sides = 8) {
-    const spline = new THREE.CatmullRomCurve3(path.map(p => new THREE.Vector3(...p)));
-    cast(material, color, new THREE.TubeGeometry(spline, (path.length - 1) * 5, radius, sides));
-  }
-  function disc(material, color, x, y, z, radius, depth, base = radius, sides = 40) {
-    const g = new THREE.CylinderGeometry(radius, base, depth, sides).rotateX(Math.PI / 2);
-    cast(material, color, g, x, y, z - depth / 2);
-  }
-  function rim(material, color, x, y, z, radius, width) {
-    cast(material, color, new THREE.TorusGeometry(radius, width, 8, radius > 25 ? 56 : 28), x, y, z);
-  }
-  function finish(mirror = false) {
-    for (const [material, pieces] of sets) {
-      const geometry = mergeGeometries(pieces);
-      const mesh = new THREE.Mesh(geometry, material);
-      target.add(mesh);
-      if (mirror) {
-        const twin = mesh.clone();
-        twin.scale.x = -1;
-        target.add(twin);
+  function grid(skin, rows, options = {}) {
+    const wide = rows[0].length, index = [];
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(rows.flat().flatMap(p => p.isVector3 ? p.toArray() : p), 3));
+    for (let i = 0; i < rows.length - 1; i++) {
+      for (let j = 0; j < wide - 1; j++) {
+        const k = i * wide + j;
+        index.push(k, k + 1, k + wide, k + wide, k + 1, k + wide + 1);
       }
     }
-    sets.clear();
+    geometry.setIndex(index);
+    if (!options.outward) turnToEye(geometry);
+    geometry.computeVertexNormals();
+    if (options.loop) weld(geometry, rows.length, wide);
+    add(skin, geometry, options);
   }
-  return { cast, plate, wire, disc, rim, finish };
+  // A smooth skin between two edges. Each step is a share of the way across
+  // and a depth, so a separate call makes a crease.
+  function sheet(skin, a, b, steps, options) {
+    grid(skin, steps.map(([t, z]) => a.map((p, i) => sight(lerp(p.x, b[i].x, t), lerp(p.y, b[i].y, t), z))), options);
+  }
+  function bead(skin, path, radius, options = {}) {
+    const track = new THREE.CatmullRomCurve3(vectors(path), Boolean(options.closed), 'centripetal');
+    const steps = options.steps ?? (path.length > 24 ? path.length : path.length * 4);
+    add(skin, new THREE.TubeGeometry(track, steps, radius, options.sides ?? 7, Boolean(options.closed)), options);
+  }
+  function polygon(skin, points, z, options) {
+    const shape = new THREE.Shape(points.map(p => new THREE.Vector2(p.x ?? p[0], p.y ?? p[1])));
+    const geometry = new THREE.ShapeGeometry(shape, 1);
+    place(geometry, (x, y) => sight(x, y, z));
+    add(skin, geometry, options);
+  }
+  function plaque(skin, points, front, thick, bevel, options) {
+    const shape = new THREE.Shape(points.map(p => new THREE.Vector2(p.x ?? p[0], p.y ?? p[1])));
+    const geometry = new THREE.ExtrudeGeometry(shape, {
+      depth: thick, bevelEnabled: true, bevelSegments: 2, bevelSize: bevel, bevelThickness: bevel, bevelOffset: -bevel,
+    });
+    place(geometry, (x, y, z) => sight(x, y, front - thick - bevel + z));
+    geometry.computeVertexNormals();
+    add(skin, geometry, options);
+  }
+  // Turned parts. The profile lists radius and height above the panel.
+  function lathe(skin, x, y, z, profile, options = {}) {
+    const geometry = new THREE.LatheGeometry(profile.map(([r, h]) => new THREE.Vector2(r, h)), options.sides ?? 48);
+    geometry.rotateX(Math.PI / 2);
+    if (options.knurl) {
+      const p = geometry.attributes.position;
+      for (let i = 0; i < p.count; i++) {
+        const k = 1 + (Math.floor(i / profile.length) % 2 ? options.knurl : 0);
+        p.setXY(i, p.getX(i) * k, p.getY(i) * k);
+      }
+      geometry.computeVertexNormals();
+    }
+    const k = (EYE - z) / EYE;
+    geometry.translate(x * k, y * k, z);
+    // Texture space is centred on the axis for the turned finish.
+    add(skin, geometry, { ...options, axis: [x * k, y * k] });
+  }
+
+  function finish() {
+    const list = parts.flatMap(part => part.twin ? [part, { ...part, port: true }] : [part]);
+    const vertices = list.reduce((n, { geometry }) => n + geometry.attributes.position.count, 0);
+    const out = {
+      position: new Float32Array(vertices * 3), normal: new Float32Array(vertices * 3), uv: new Float32Array(vertices * 2),
+      color: new Float32Array(vertices * 3), finish: new Float32Array(vertices * 4), rig: new Float32Array(vertices * 4),
+    };
+    const index = [], colour = new THREE.Color();
+    let base = 0;
+    for (const { skin, geometry, rig, port, shade, seam, axis } of list) {
+      const { position, normal } = geometry.attributes, flip = port ? -1 : 1;
+      colour.set(skin[0]);
+      const fluid = rig.length > 4;
+      for (let i = 0; i < position.count; i++) {
+        const k = base + i, x = position.getX(i), y = position.getY(i), z = position.getZ(i);
+        const k2 = k * 2, k3 = k * 3, k4 = k * 4, tone = shade ? shade[i] : 1;
+        out.position[k3] = x * flip; out.position[k3 + 1] = y; out.position[k3 + 2] = z;
+        out.normal[k3] = normal.getX(i) * flip; out.normal[k3 + 1] = normal.getY(i); out.normal[k3 + 2] = normal.getZ(i);
+        // One continuous hide runs across adjacent panels, laid out along the
+        // sight lines so that no surface shows a stretched grain.
+        const grain = EYE / (EYE - z) / 95;
+        out.uv[k2] = axis ? (x - axis[0]) / 20 : x * flip * grain;
+        out.uv[k2 + 1] = axis ? (y - axis[1]) / 20 : y * grain;
+        out.color[k3] = colour.r * tone; out.color[k3 + 1] = colour.g * tone; out.color[k3 + 2] = colour.b * tone;
+        out.finish[k4] = skin[1]; out.finish[k4 + 1] = skin[2]; out.finish[k4 + 2] = skin[3]; out.finish[k4 + 3] = seam ? seam[i] : 99;
+        for (let n = 0; n < 4; n++) out.rig[k4 + n] = rig[fluid ? i * 4 + n : n];
+      }
+      const order = geometry.index.array;
+      for (let i = 0; i < order.length; i += 3) {
+        const a = base + order[i], b = base + order[i + (port ? 2 : 1)], c = base + order[i + (port ? 1 : 2)];
+        if (seen(out, a, b, c)) index.push(a, b, c);
+      }
+      base += position.count;
+    }
+    for (const { geometry } of parts) geometry.dispose();
+    const geometry = new THREE.BufferGeometry();
+    for (const [name, array] of Object.entries(out)) {
+      geometry.setAttribute(name, new THREE.BufferAttribute(array, array.length / vertices));
+    }
+    geometry.setIndex(index);
+    return geometry;
+  }
+  return { add, grid, sheet, bead, polygon, plaque, lathe, finish };
 }
 
-function paint(size, draw) {
-  const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = size;
+function place(geometry, map) {
+  const p = geometry.attributes.position;
+  for (let i = 0; i < p.count; i++) p.setXYZ(i, ...map(p.getX(i), p.getY(i), p.getZ(i)));
+}
+
+// Twice the area of a triangle as the eye sees it; negative from behind.
+function facing(ax, ay, az, bx, by, bz, cx, cy, cz) {
+  const ux = bx - ax, uy = by - ay, uz = bz - az, vx = cx - ax, vy = cy - ay, vz = cz - az;
+  return (uy * vz - uz * vy) * -ax + (uz * vx - ux * vz) * -ay + (ux * vy - uy * vx) * (EYE - az);
+}
+const corner = new Float64Array(9);
+function seen({ position: p, rig }, a, b, c) {
+  const i = a * 3, j = b * 3, k = c * 3;
+  if (facing(p[i], p[i + 1], p[i + 2], p[j], p[j + 1], p[j + 2], p[k], p[k + 1], p[k + 2]) > 0) return true;
+  if (!rig[a * 4 + 3] && !rig[c * 4 + 3]) return false;
+  for (let turn = -.25; turn < .3; turn += .5) {
+    for (let n = 0; n < 3; n++) {
+      const v = n === 0 ? a : n === 1 ? b : c, angle = turn * rig[v * 4 + 3], cos = Math.cos(angle), sin = Math.sin(angle);
+      const ox = rig[v * 4], oy = rig[v * 4 + 1], x = p[v * 3] - ox, y = p[v * 3 + 1] - oy;
+      corner[n * 3] = ox + x * cos - y * sin;
+      corner[n * 3 + 1] = oy + x * sin + y * cos;
+      corner[n * 3 + 2] = p[v * 3 + 2];
+    }
+    if (facing(corner[0], corner[1], corner[2], corner[3], corner[4], corner[5], corner[6], corner[7], corner[8]) > 0) return true;
+  }
+  return false;
+}
+function turnToEye(geometry) {
+  const p = geometry.attributes.position.array, order = geometry.index.array;
+  let sum = 0;
+  for (let i = 0; i < order.length; i += 3) {
+    const a = order[i] * 3, b = order[i + 1] * 3, c = order[i + 2] * 3;
+    sum += facing(p[a], p[a + 1], p[a + 2], p[b], p[b + 1], p[b + 2], p[c], p[c + 1], p[c + 2]);
+  }
+  if (sum < 0) for (let i = 0; i < order.length; i += 3) [order[i], order[i+1]] = [order[i+1], order[i]];
+}
+function weld(geometry, rows, wide) {
+  const n = geometry.attributes.normal;
+  for (let i = 0; i < rows; i++) {
+    const a = i * wide, b = a + wide - 1;
+    const x = n.getX(a) + n.getX(b), y = n.getY(a) + n.getY(b), z = n.getZ(a) + n.getZ(b), l = Math.hypot(x, y, z) || 1;
+    n.setXYZ(a, x / l, y / l, z / l);
+    n.setXYZ(b, x / l, y / l, z / l);
+  }
+}
+
+// Red is pebbled grain, green the crackled joints of the pale leather, blue
+// a woven thread and alpha the pyrite scattered through the lapis.
+function hideMap() {
+  const size = 256, cells = 9, data = new Uint8Array(size * size * 4);
+  let seed = 314;
+  const random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
+  const scatter = n => Array.from({ length: n * n }, () => [random(), random()]);
+  const coarse = scatter(cells), fine = scatter(40);
+  function edges(points, n, x, y) {
+    const u = x * n / size, v = y * n / size, cx = Math.floor(u), cy = Math.floor(v);
+    let near = 9, next = 9;
+    for (let j = -1; j <= 1; j++) {
+      for (let i = -1; i <= 1; i++) {
+        const [px, py] = points[((cy + j + n) % n) * n + (cx + i + n) % n];
+        const dx = cx + i + px - u, dy = cy + j + py - v, d = Math.sqrt(dx * dx + dy * dy);
+        if (d < near) { next = near; near = d; } else if (d < next) next = d;
+      }
+    }
+    return next - near;
+  }
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const i = (y * size + x) * 4;
+      data[i] = 255 * smoothstep(edges(fine, 40, x, y), 0, .5);
+      data[i+1] = 255 * smoothstep(edges(coarse, cells, x, y), .01, .06);
+      data[i+2] = 128 + 90 * Math.sin(x * TAU / 8) * Math.cos(y * TAU / 8) + 36 * (random() - .5);
+      data[i+3] = random() > .994 ? 255 : 0;
+    }
+  }
+  const map = new THREE.DataTexture(data, size, size);
+  map.wrapS = map.wrapT = THREE.RepeatWrapping;
+  map.magFilter = THREE.LinearFilter;
+  map.minFilter = THREE.LinearMipmapLinearFilter;
+  map.anisotropy = 4;
+  map.generateMipmaps = true;
+  map.needsUpdate = true;
+  return map;
+}
+
+const rigging = /* glsl */`
+  attribute vec4 rig;
+  uniform float turns[6];
+  vec2 swing(vec2 p) {
+    float a = turns[int(rig.z + .5)] * rig.w, c = cos(a), s = sin(a);
+    return vec2(c * p.x - s * p.y, s * p.x + c * p.y);
+  }`;
+
+// The dials light the leather around them and the sunrise is mirrored in
+// every polished edge. View space is fixed to the seat, so both are constant.
+function upholstery(uniforms) {
+  const material = new THREE.MeshStandardMaterial({ vertexColors: true, envMapIntensity: .55 });
+  material.defines.USE_UV = '';
+  material.onBeforeCompile = shader => {
+    Object.assign(shader.uniforms, uniforms);
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', `#include <common>
+        ${rigging}
+        attribute vec4 finish;
+        varying vec4 vFinish;
+        varying vec4 vPlace;`)
+      .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
+        objectNormal.xy = swing(objectNormal.xy);`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        transformed.xy = rig.xy + swing(transformed.xy - rig.xy);
+        vFinish = finish;
+        vPlace = vec4(position, rig.w);`);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', /* glsl */`#include <common>
+        uniform sampler2D hide;
+        uniform vec3 lampColour;
+        uniform vec4 beacon;
+        varying vec4 vFinish;
+        varying vec4 vPlace;
+        // The shared room environment, fitted to its two softest levels. The cabin
+        // covers half the screen, where looking it up per pixel is the largest cost.
+        float room(vec3 d) {
+          return max(.35, 1.04 + .02 * d.x + .706 * d.y + .439 * d.z + .297 * d.y * d.y - .48 * d.x * d.x);
+        }
+        // What polished parts see: a dark cabin behind the seat, and ahead a
+        // black sky over the limb, warm to port where the Sun is.
+        vec3 sunrise(vec3 r, float rough) {
+          float ahead = smoothstep(.15, -.35, r.z);
+          float west = smoothstep(.35, -.75, r.x);
+          float lobe = exp((dot(r, vec3(-.482, .115, -.868)) - 1.) * mix(150., 10., rough));
+          float limb = exp(-abs(r.y - .06) * mix(26., 7., rough));
+          float open = smoothstep(-.12, .5, r.y);
+          float passing = exp((dot(vec3(abs(r.x), r.y, r.z), beacon.xyz) - 1.) * mix(90., 12., rough)) * beacon.w;
+          return vec3(4.2, 1.75, .55) * lobe * mix(2.2, .8, rough) + vec3(4.6, 2.2, .6) * passing +
+            ahead * (limb * mix(vec3(.1, .3, .78), vec3(1.15, .5, .19), west) + open * mix(vec3(.05, .08, .15), vec3(.3, .17, .1), west));
+        }`)
+      .replace('#include <color_fragment>', /* glsl */`#include <color_fragment>
+        float kind = floor(vFinish.z + .5);
+        vec4 grain = texture2D(hide, vUv * .92);
+        float rise = 0., sheen = vFinish.y, metal = vFinish.x;
+        if (kind == 1.) {
+          rise = grain.r * .14;
+          diffuseColor.rgb *= .84 + .2 * grain.r;
+          sheen += .1 * (1. - grain.r);
+        } else if (kind == 2.) {
+          vec4 broad = texture2D(hide, vUv * .52);
+          rise = broad.g * .4 + grain.r * .05;
+          diffuseColor.rgb *= mix(vec3(.52, .42, .35), vec3(1.), broad.g) * (.93 + .09 * grain.r);
+          sheen += .22 * (1. - broad.g);
+        } else if (kind == 3.) {
+          // Concentric tool marks spread the highlight into opposed fans.
+          float a = atan(vUv.y, vUv.x), r = length(vUv);
+          float fan = .5 + .5 * cos(2. * a + 1.1);
+          diffuseColor.rgb *= .62 + .75 * fan * fan + .05 * sin(r * 150.) * step(fwidth(r) * 150., 2.);
+        } else if (kind == 4.) {
+          vec4 cloud = texture2D(hide, vUv * .13 + .2);
+          float vein = (1. - texture2D(hide, vUv * .31 + .06 * cloud.r).g) * cloud.r;
+          diffuseColor.rgb *= .6 + .45 * cloud.r + .2 * grain.r;
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.62, .4, .14), max(smoothstep(.15, .5, grain.a) * .7, vein * .3));
+        } else if (kind == 7.) {
+          float worn = texture2D(hide, vUv * vec2(.05, 1.1)).r * .6 + texture2D(hide, vUv * vec2(.03, .31) + .4).r * .4;
+          sheen += .22 * (.62 - worn);
+          diffuseColor.rgb *= .72 + .4 * worn;
+          rise = .035 * worn;
+        } else if (kind == 5.) {
+          float s = vFinish.w, px = fwidth(s) + .0001;
+          grain = texture2D(hide, vUv * 1.7);
+          float pale = smoothstep(-px, px, s);
+          diffuseColor.rgb *= mix(vec3(.012, .012, .017), vec3(.5, .4, .3), pale) * (.8 + .28 * grain.r);
+          float stitch = step(.38, fract((vUv.x + vUv.y) * 17.)) * (1. - smoothstep(.45, .45 + px, abs(s - 4.6)));
+          float cord = 1. - smoothstep(1.25, 1.25 + px, abs(s));
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.62, .37, .13) * vColor, max(cord, stitch * .7));
+          metal = .72 * cord;
+          sheen = mix(sheen, .32, cord);
+          rise = grain.r * mix(.24, .12, pale) + .9 * (1. - smoothstep(0., 2.4, abs(s))) + .25 * smoothstep(1.2, 4., abs(s));
+        } else if (kind == 6.) {
+          float s = vFinish.w, px = fwidth(s) + .0001;
+          rise = grain.b * .12;
+          diffuseColor.rgb *= .82 + .32 * grain.b;
+          float cord = 1. - smoothstep(1., 1. + px, abs(abs(s) - 3.4));
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.62, .37, .13), cord);
+          metal = mix(metal, .7, cord);
+          rise += cord * .5;
+        }`)
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(sheen, .08, 1.);')
+      .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = metal;')
+      .replace('#include <normal_fragment_maps>', /* glsl */`
+        {
+          vec3 sx = dFdx(-vViewPosition) * 1000., sy = dFdy(-vViewPosition) * 1000.;
+          vec3 across = cross(sy, normal), down = cross(normal, sx);
+          float det = dot(sx, across);
+          vec3 slope = sign(det) * (dFdx(rise) * across + dFdy(rise) * down);
+          normal = normalize(abs(det) * normal - slope * 1.15);
+        }`)
+      .replace('#include <lights_fragment_maps>', /* glsl */`
+        #ifdef USE_ENVMAP
+          iblIrradiance += PI * envMapIntensity * room(geometryNormal);
+          radiance += envMapIntensity * room(reflect(-geometryViewDir, geometryNormal));
+        #endif`)
+      .replace('#include <aomap_fragment>', /* glsl */`
+        // Daylight comes in over the glareshield, so faces turned towards the
+        // seat stand in the shade of the cabin and the footwell is dark.
+        float exposed = mix(.2, 1.05, smoothstep(-.3, .85, normal.y - .25 * normal.x));
+        exposed *= vPlace.w == 0. ? mix(.42, 1., smoothstep(-460., -150., vPlace.y)) : 1.;
+        reflectedLight.indirectDiffuse *= exposed;
+        reflectedLight.indirectSpecular *= exposed;
+        // Low sun skims the glareshield as a warm sheen. It never reaches the
+        // throats of the dials, which take their light from the face below.
+        if (kind == 7.) reflectedLight.directSpecular *= vec3(.62, .4, .24);
+        reflectedLight.directSpecular *= 1. - throat;
+        reflectedLight.indirectSpecular *= 1. - throat;`)
+      .replace('#include <emissivemap_fragment>', /* glsl */`
+        vec3 toEye = normalize(vViewPosition);
+        vec3 bounce = reflect(-toEye, normal);
+        vec3 tint = mix(vec3(.045), diffuseColor.rgb, metalnessFactor);
+        float graze = pow(1. - clamp(dot(normal, toEye), 0., 1.), 5.);
+        totalEmissiveRadiance += sunrise(bounce, roughnessFactor) * (tint + (1. - tint) * graze * (1. - roughnessFactor) * .32);
+        float throat = step(.9, vFinish.y);
+        totalEmissiveRadiance += throat * vec3(.05, .026, .009) * smoothstep(16., 0., vPlace.z);
+        if (vPlace.w == 0. && vPlace.z < 30. && throat == 0.) {
+          vec2 p = vec2(abs(vPlace.x), vPlace.y);
+          float light = exp(-max(0., length(vPlace.xy - vec2(0., -206.)) - 64.) * .1) * .8;
+          light += exp(-max(0., length(p - vec2(149., -214.)) - 52.) * .1) * .7;
+          light += exp(-max(0., length(p - vec2(295., -228.)) - 29.) * .12) * .6;
+          vec3 lit = (diffuseColor.rgb + .006) * (1. - .86 * metalnessFactor);
+          totalEmissiveRadiance += lit * vec3(1., .5, .17) * light * 1.7;
+          float row = max(0., length(vec2(max(0., abs(p.x - 403.) - 28.), p.y + 322.)) - 9.);
+          totalEmissiveRadiance += (lit + .004) * lampColour * exp(-row * .11) * 2.6;
+        }`);
+  };
+  return material;
+}
+
+// A faceted wind rose. Opposite faces of every point differ in tone as well
+// as angle, so the relief reads on cloth and in flat light.
+function rose(shop, skin, radius, height, place, rig) {
+  const points = [], shade = [];
+  for (let i = 0; i < 8; i++) {
+    const a = i * TAU / 8 + Math.PI / 2, long = radius * (i % 2 ? .62 : 1);
+    const spot = (angle, r, h) => place(r * Math.cos(angle), r * Math.sin(angle), h);
+    const top = spot(0, 0, height), tip = spot(a, long, height * .1);
+    const right = spot(a - TAU / 16, radius * .25, height * .1), left = spot(a + TAU / 16, radius * .25, height * .1);
+    points.push(...top, ...right, ...tip, ...top, ...tip, ...left);
+    shade.push(.5, .5, .5, 1.1, 1.1, 1.1);
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(points, 3));
+  geometry.computeVertexNormals();
+  shop.add(skin, geometry, { rig, shade, twin: rig !== WHEEL });
+}
+
+// Lip and arch frame the view of the runway. Nothing may rise above the lip
+// or stand inboard of the arch.
+const lip = [[0,-109],[180,-114],[352,-126],[534,-155],[690,-182],[860,-225],[1170,-310],[1890,-360]];
+const arch = [[514,-173],[588,-163],[636,-139],[689,-74],[749,78],[813,294],[880,558],[985,1010]];
+const browTop = [[0,-127],[150,-134],[267,-150],[345,-170],[395,-195],[448,-232],[560,-250],[660,-266],[770,-300],[900,-362],[1300,-560]];
+const browFoot = [[0,-140],[150,-147],[262,-163],[338,-184],[388,-210],[442,-247],[545,-264],[628,-282],[700,-324],[775,-412],[1010,-800]];
+const knee = [[0,-297],[70,-298],[200,-300],[252,-306],[330,-356],[420,-372],[490,-402],[560,-472],[640,-600],[800,-960]];
+const quarter = [[1062,1010],[954,558],[884,294],[816,78],[766,-46],[750,-96],[757,-138],[788,-176],[846,-201],[930,-219],[1170,-292],[1890,-345]];
+
+function cabin(shop) {
+  const { sheet, bead, polygon, plaque, lathe, grid } = shop;
+  const edge = half(lip, 72), top = half(browTop, 72), foot = half(browFoot, 72), well = half(knee, 60);
+
+  // Glareshield: a rolled lip, then a polished inlay running up to the hide.
+  const inlay = edge.map((p, i) => p.clone().lerp(top[i], .34)), sill = edge.map((p, i) => p.clone().lerp(top[i], .86));
+  sheet('roll', edge, inlay, [[-.02, -128], [.25, -112], [.7, -104], [1, -108]]);
+  sheet('deck', inlay, sill, [[0, -106], [1, -20]]);
+  sheet('roll', sill, top, [[0, -20], [.4, -8], [1, -10]]);
+  bead('gilt', depth(edge, -122), 2.6);
+  bead('bronze', depth(inlay, -105), 1.7);
+  bead('bronze', depth(sill, -18), 1.3);
+  const strap = [[402,-140],[418,-142],[424,-226],[452,-231]];
+  sheet('graphite', curve([strap[0], strap[2]], 4), curve([strap[1], strap[3]], 4), [[0, -40], [.12, -26], [.88, -26], [1, -40]]);
+
+  // The hide runs across the whole dash between piped edges.
+  sheet('ivory', top, foot, [[0, -8], [.1, 2], [.3, 8], [.6, 10], [.85, 6], [1, -2]]);
+  bead('gilt', depth(top, -4), 1.9);
+  bead('gilt', depth(foot, 3), 2.3);
+  sheet('black', foot, offset(foot, 7), [[0, 0], [1, 0]]);
+  bead('bronze', depth(offset(foot, 8), 1), 1.4);
+  polygon('fascia', [...foot, ...well.slice().reverse()], -.5);
+  sheet('roll', offset(well, -5), offset(well, 5), [[0, 0], [.3, 7], [.7, 6], [1, -6]]);
+  bead('bronze', depth(offset(well, -7), 1), 1);
+  polygon('well', [...well, new THREE.Vector3(800, -1400), new THREE.Vector3(0, -1400)], -46);
+  for (const x of [96, 142, 188]) plaque('black', [[x, -318], [x + 30, -319], [x + 34, -900], [x + 2, -900]], -30, 8, 2);
+
+  // Windscreen post: gold edge, pale hide, dark channel, gold edge. Its foot
+  // sinks behind the glareshield, so the two rolled edges meet cleanly.
+  const post = curve(arch, 56), side = curve(quarter, 72), root = 25;
+  const sunk = z => t => lerp(-160, z, smoothstep(t, .13, .38));
+  polygon('fascia', [...post, ...side.slice(0, 50), new THREE.Vector3(900, -232), new THREE.Vector3(690, -186), new THREE.Vector3(534, -159)], -150);
+  bead('gilt', depth(offset(post, 1.6), sunk(-26)), 2.7);
+  bead('bronze', depth(offset(post, 6), sunk(-29)), 2);
+  const hem = offset(post, 5).slice(root), seam = offset(post, 28).slice(root);
+  sheet('ivory', hem, seam, [[0, -30], [.12, -20], [.45, -14], [.8, -17], [1, -26]]);
+  bead('bronze', depth(seam, -23), 2.2);
+  bead('gold', depth([hem[0], hem[0].clone().lerp(seam[0], .5), seam[0]], -16), 2, { steps: 8 });
+  bead('gold', depth(offset(post, 34).slice(root), -30), 1.2);
+  sheet('gold', side, offset(side, 15), [[0, -34], [.15, -22], [.5, -18], [.85, -24], [1, -34]]);
+  bead('gilt', depth(offset(side, 1), -24), 2.4);
+  bead('bronze', depth(offset(side, 18), -30), 2.6);
+  const gusset = [...offset(post, 11).slice(9, 21), new THREE.Vector3(683, -128), new THREE.Vector3(677, -171), new THREE.Vector3(628, -162)];
+  plaque('lapis', gusset, -26, 5, 2);
+  bead('gold', depth(gusset, -25), 1.9, { closed: true, steps: 96 });
+
+  // Fascia modules, screws and the lower lapis panels.
+  const plate = (x0, x1, y0, y1, r = 9) => [[x0+r,y0],[x1-r,y0],[x1,y0+r],[x1,y1-r],[x1-r,y1],[x0+r,y1],[x0,y1-r],[x0,y0+r]];
+  bead('black', plate(81, 217, -286, -157).map(([x, y]) => [x, y, .4]), 1.5, { closed: true, steps: 64, sides: 5 });
+  bead('bronze', [[74, -290, .4], [222, -291, .4], [330, -290, .4]], .8, { sides: 5 });
+  for (const [x, y] of [[70,-160],[70,-262],[92,-167],[206,-172],[92,-275],[206,-275],[326,-262],[470,-272],[646,-300]]) screw(x, y);
+  function screw(x, y) {
+    lathe('bronze', x, y, 0, [[5, 0], [4.6, 1.8], [3.4, 2.2], [3.1, 1.2], [0, 1.2]], { sides: 14 });
+  }
+  const lower = [[552,-386],[610,-395],[668,-422],[730,-468],[820,-560],[664,-560],[602,-474],[546,-398]];
+  plaque('lapis', lower, 5, 6, 3);
+  bead('gold', lower.map(([x, y]) => [x, y, 4]), 2.6, { closed: true, steps: 64 });
+  rose(shop, 'gilt', 17, 4, (x, y, h) => sight(640 + x, -440 + y, 6 + h), STILL);
+
+  // Annunciator and trim panel.
+  const panel = [[356,-292],[560,-289],[574,-296],[628,-370],[620,-380],[596,-379],[460,-360],[362,-347],[340,-328],[340,-308]];
+  plaque('fascia', panel, 5, 5, 2);
+  bead('gold', panel.map(([x, y]) => [x, y, 5]), 2.2, { closed: true, steps: 72 });
+  bead('black', [[449, -295, 5.2], [462, -357, 5.2]], 1.2, { sides: 5 });
+  for (const x of [374, 403, 432]) lathe('gold', x, -322, 5, [[13, 0], [12.4, 4], [10.6, 5.6], [9.2, 4.4], [9, 0]], { sides: 32 });
+  for (const [x, y, z] of [[368,-251,0],[493,-318,5],[555,-331,5]]) {
+    lathe('black', x, y, z, [[25, 0], [24, 2.4], [0, 2.6]], { sides: 36 });
+    lathe('bronze', x, y, z, [[21.5, 2], [20.5, 13], [18.6, 15.5]], { sides: 72, knurl: .035 });
+    lathe('gilt', x, y, z, [[18.6, 15.2], [18, 17.4], [16.4, 17.8], [16, 16.8]], { sides: 40 });
+    lathe('turned', x, y, z, [[16, 16.8], [0, 17]], { sides: 40 });
+    grid('black', [[[x - 1.2, y + 7, z + 17.4], [x + 1.2, y + 7, z + 17.4]], [[x - 1.2, y + 15, z + 17.4], [x + 1.2, y + 15, z + 17.4]]]);
+  }
+
+  // Bezels stand proud of the panel and fall back to a sunken dial.
+  for (const [x, y, r, twin] of [[0,-206,61,false],[149,-214,48,true],[293,-226,25,true]]) {
+    const w = r > 30 ? 1 : .7, options = { sides: r > 30 ? 72 : 40, twin };
+    lathe('black', x, y, 0, [[r + 13 * w, 0], [r + 11 * w, 3 * w], [r + 8.5 * w, 3.4 * w]], options);
+    lathe('bronze', x, y, 0, [[r + 9 * w, 3 * w], [r + 7.6 * w, 13 * w]], options);
+    lathe('gilt', x, y, 0, [[r + 7.6 * w, 13 * w], [r + 6 * w, 16 * w], [r + 3.4 * w, 16.6 * w], [r + 1.4 * w, 14.6 * w]], options);
+    lathe('pit', x, y, 0, [[r + 1.4 * w, 14.6 * w], [r - .4, 1.2]], options);
+  }
+  for (const x of [-149, 149]) {
+    lathe('gilt', x, -214, 0, [[5, 3], [5, 9], [3.6, 11], [0, 11.4]], { sides: 20, twin: false });
+  }
+}
+
+const mix = (a, b, k) => {
+  const h = k - Math.abs(a - b), low = a < b ? a : b;
+  return h > 0 ? low - h * h / k * .25 : low;
+};
+
+// The glove is one distance field, so fingers, palm and gauntlet meet in real
+// creases, and it is measured from the grip it holds: fingers pass behind the
+// horn and return inboard, the thumb closes across the front.
+const GRIP = { x: 283, y: 14, radius: 22, along: [-.25, .968], out: [.968, .25] };
+const forearm = [[336,-34,56],[366,-68,82],[404,-108,118],[478,-184,196],[640,-352,330]].map(p => held(...p));
+
+function glove() {
+  const around = (row, angle, r) => {
+    const a = angle * Math.PI / 180, u = Math.cos(a) * r;
+    return [GRIP.x + GRIP.along[0] * row + GRIP.out[0] * u, GRIP.y + GRIP.along[1] * row + GRIP.out[1] * u, Math.sin(a) * r];
+  };
+  const chain = points => {
+    const list = [];
+    for (let i = 0; i < points.length - 1; i++) list.push([...points[i], ...points[i + 1]]);
+    return list;
+  };
+  const wrist = forearm[0].toArray(), collar = forearm[1].toArray();
+  const palm = [], fingers = [];
+  const rows = [[31, 12.4], [9.5, 12.8], [-12, 12.2], [-32, 10.6]];
+  for (const [row, r] of rows) {
+    const wrap = GRIP.radius + r - 1.4, slant = row * .12;
+    const knuckle = around(row + slant, 6, wrap + 9);
+    fingers.push(chain([
+      [...knuckle, r + 1.6], [...around(row, -42, wrap + 5), r + .6], [...around(row - 1, -92, wrap), r - .2],
+      [...around(row - 3, -140, wrap), r + .5], [...around(row - 4, -180, wrap - .5), r - .6], [...around(row - 5, -214, wrap - 1), r - 1.4],
+    ]));
+    palm.push([...knuckle, r + 3.5, lerp(wrist[0], knuckle[0], .12), lerp(wrist[1], knuckle[1], .25), wrist[2] - 6, 27]);
+  }
+  palm.push([...wrist, 33, ...collar, 41]);
+  const [heel, base, joint, bend, tip] = [[326,-26,50], [306,4,45], [276,31,41], [252,39,36], [232,37,23]];
+  const thumb = chain([[...heel, 24], [...base, 19.5], [...joint, 17], [...bend, 15], [...tip, 14.2]]);
+
+  // A tapered rod as start, direction, inverse square length and radii. This
+  // is evaluated a few hundred thousand times while the cabin is built.
+  const tapers = list => list.map(([ax, ay, az, ar, bx, by, bz, br]) => {
+    const ux = bx - ax, uy = by - ay, uz = bz - az;
+    return { ax, ay, az, ar, ux, uy, uz, k: 1 / (ux * ux + uy * uy + uz * uz), dr: br - ar };
+  });
+  const rod = (p, x, y, z) => {
+    const px = x - p.ax, py = y - p.ay, pz = z - p.az;
+    let t = (px * p.ux + py * p.uy + pz * p.uz) * p.k;
+    t = t < 0 ? 0 : t > 1 ? 1 : t;
+    const dx = px - p.ux * t, dy = py - p.uy * t, dz = pz - p.uz * t;
+    return Math.sqrt(dx * dx + dy * dy + dz * dz) - p.ar - p.dr * t;
+  };
+  const palms = tapers(palm), thumbRods = tapers(thumb), fingerRods = fingers.map(tapers);
+  const cut = forearm[1].clone().sub(forearm[0]).normalize();
+  const end = cut.dot(forearm[1]) + 6;
+  return (x, y, z) => {
+    let hand = 1e3, thumbs = 1e3, digits = 1e3;
+    for (const part of palms) hand = mix(hand, rod(part, x, y, z), 11);
+    // Leather gathers across the wrist, where the hand bends back.
+    const along = cut.x * x + cut.y * y + cut.z * z - end;
+    if (along > -56) hand += 1.5 * smoothstep(along, -56, -36) * Math.sin(along * .52 + Math.sin(y * .06) * 1.3);
+    for (const part of thumbRods) thumbs = mix(thumbs, rod(part, x, y, z), 5);
+    // A finger stays within a few millimetres of its own row on the grip.
+    const row = (x - GRIP.x) * GRIP.along[0] + (y - GRIP.y) * GRIP.along[1], best = Math.min(hand, thumbs);
+    for (let i = 0; i < 4; i++) {
+      if (Math.abs(row - rows[i][0]) - rows[i][1] - 14 > best) continue;
+      const finger = fingerRods[i];
+      let digit = 1e3;
+      for (const part of finger) digit = mix(digit, rod(part, x, y, z), 4);
+      digits = mix(digits, digit, 1.6);
+    }
+    return Math.max(mix(mix(hand, digits, 4.5), mix(hand, thumbs, 12), 1), along);
+  };
+}
+
+// Naive surface nets: one vertex per cell the surface passes through, then
+// drawn on to the surface along its own gradient.
+function skinned(field, [x0, y0, z0], [x1, y1, z1], cell) {
+  const nx = Math.ceil((x1 - x0) / cell) + 1, ny = Math.ceil((y1 - y0) / cell) + 1, nz = Math.ceil((z1 - z0) / cell) + 1;
+  const value = new Float32Array(nx * ny * nz), id = new Int32Array(nx * ny * nz).fill(-1);
+  const block = 4, far = block * cell * .9 + 7, stride = [1, nx, nx * ny];
+  for (let k = 0; k < nz; k += block) for (let j = 0; j < ny; j += block) for (let i = 0; i < nx; i += block) {
+    const mid = (block - 1) / 2 * cell, d = field(x0 + i * cell + mid, y0 + j * cell + mid, z0 + k * cell + mid);
+    const skip = Math.abs(d) > far;
+    for (let c = k; c < Math.min(k + block, nz); c++) for (let b = j; b < Math.min(j + block, ny); b++) {
+      for (let a = i; a < Math.min(i + block, nx); a++) {
+        value[a + nx * (b + ny * c)] = skip ? d : field(x0 + a * cell, y0 + b * cell, z0 + c * cell);
+      }
+    }
+  }
+  const position = [], normal = [], index = [], e = 1.1;
+  for (let k = 0; k < nz - 1; k++) for (let j = 0; j < ny - 1; j++) for (let i = 0; i < nx - 1; i++) {
+    const base = i + nx * (j + ny * k);
+    let below = 0;
+    for (let m = 0; m < 8; m++) if (value[base + (m & 1) + nx * (m >> 1 & 1) + nx * ny * (m >> 2)] < 0) below++;
+    if (below === 0 || below === 8) continue;
+    // Average of the crossings on the twelve edges of the cell.
+    const sum = [0, 0, 0];
+    let n = 0;
+    for (let axis = 0; axis < 3; axis++) for (let m = 0; m < 4; m++) {
+      const u = (axis + 1) % 3, v = (axis + 2) % 3;
+      const from = base + (m & 1) * stride[u] + (m >> 1) * stride[v], p = value[from], q = value[from + stride[axis]];
+      if ((p < 0) === (q < 0)) continue;
+      sum[axis] += p / (p - q); sum[u] += m & 1; sum[v] += m >> 1;
+      n++;
+    }
+    const [x, y, z] = sum;
+    let px = x0 + (i + x / n) * cell, py = y0 + (j + y / n) * cell, pz = z0 + (k + z / n) * cell;
+    let gx = 0, gy = 0, gz = 0;
+    for (let pass = 0; pass < 2; pass++) {
+      const a = field(px + e, py - e, pz - e), b = field(px - e, py - e, pz + e);
+      const c = field(px - e, py + e, pz - e), d = field(px + e, py + e, pz + e);
+      gx = a - b - c + d; gy = c + d - a - b; gz = b + d - a - c;
+      const l = Math.sqrt(gx * gx + gy * gy + gz * gz) || 1;
+      gx /= l; gy /= l; gz /= l;
+      if (pass) break;
+      const step = clamp((a + b + c + d) / 4, -cell, cell) * .8;
+      px -= gx * step; py -= gy * step; pz -= gz * step;
+    }
+    id[base] = position.length / 3;
+    position.push(px, py, pz);
+    normal.push(gx, gy, gz);
+  }
+  for (let k = 1; k < nz - 1; k++) for (let j = 1; j < ny - 1; j++) for (let i = 1; i < nx - 1; i++) {
+    const base = i + nx * (j + ny * k), inside = value[base] < 0;
+    for (let axis = 0; axis < 3; axis++) {
+      if (inside === value[base + stride[axis]] < 0) continue;
+      const step = stride[(axis + 1) % 3], over = stride[(axis + 2) % 3];
+      const a = id[base], b = id[base - step], c = id[base - step - over], d = id[base - over];
+      if (inside) index.push(a, b, c, a, c, d);
+      else index.push(a, c, b, a, d, c);
+    }
+  }
+  return { position, normal, index };
+}
+
+// Distance inside a closed outline drawn on the plate; negative outside.
+function within(outline, x, y) {
+  let near = 1e6, inside = false;
+  for (let i = 0, j = outline.length - 1; i < outline.length; j = i++) {
+    const [ax, ay] = outline[i], [bx, by] = outline[j], ux = bx - ax, uy = by - ay;
+    const t = clamp(((x - ax) * ux + (y - ay) * uy) / (ux * ux + uy * uy), 0, 1);
+    near = Math.min(near, Math.hypot(x - ax - ux * t, y - ay - uy * t));
+    if ((ay > y) !== (by > y) && x < ux * (y - ay) / uy + ax) inside = !inside;
+  }
+  return inside ? near : -near;
+}
+
+function pilot(shop) {
+  const hand = glove();
+  // The pale panel over the back of the hand, as seen from the seat.
+  const back = [[288,44],[312,36],[336,16],[360,1],[392,-12],[470,-30],[440,-150],[286,-150],[296,-92],[309,-44],[307,-8],[297,20]];
+  // A matching band is let into the thumb.
+  const band = [[272,92],[250,92],[242,-8],[266,-8]];
+  const mesh = skinned(hand, [206, -100, -52], [396, 92, 124], 3.9);
+  const count = mesh.position.length / 3, shade = new Float32Array(count), seam = new Float32Array(count);
+  const place = [];
+  for (let i = 0; i < count; i++) {
+    const x = mesh.position[i * 3], y = mesh.position[i * 3 + 1], z = mesh.position[i * 3 + 2];
+    const u = mesh.normal[i * 3], v = mesh.normal[i * 3 + 1], w = mesh.normal[i * 3 + 2];
+    const k = EYE / (EYE - z);
+    seam[i] = Math.max(within(back, x * k, (y + HUB) * k - HUB), z > 34 ? within(band, x * k, (y + HUB) * k - HUB) : -99);
+    // Folds and the hollow of the grip hold their own shade.
+    const open = clamp(Math.min(hand(x + u * 9, y + v * 9, z + w * 9), horn(x + u * 9, y + v * 9, z + w * 9) + 3) / 9, 0, 1);
+    shade[i] = .26 + .8 * open;
+    place.push(...reach([x, y, z]));
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(place, 3));
+  geometry.setAttribute('normal', new THREE.Float32BufferAttribute(mesh.normal, 3));
+  geometry.setIndex(mesh.index);
+  shop.add('glove', geometry, { rig: WHEEL, shade, seam });
+
+  // Cuff and sleeve follow the forearm. The elbow rests outside the frame, so
+  // the wheel turns the wrist fully and the elbow hardly at all.
+  const line = new THREE.CatmullRomCurve3(forearm, false, 'centripetal');
+  const length = line.getLength(), start = .25;
+  const frame = s => {
+    const t = clamp(start + s, 0, 1), centre = line.getPoint(t), tangent = line.getTangent(t);
+    const up = new THREE.Vector3(-.12, .8, .6).addScaledVector(tangent, -tangent.dot(new THREE.Vector3(-.12, .8, .6))).normalize();
+    return { centre, tangent, up, across: new THREE.Vector3().crossVectors(tangent, up) };
+  };
+  const spot = ({ centre, up, across }, angle, r) => centre.clone().addScaledVector(up, Math.cos(angle) * r).addScaledVector(across, Math.sin(angle) * r);
+  const follow = s => 1 - .72 * smoothstep(s, .38, .75);
+  function tube(skin, sections, radius, columns, hollow) {
+    const rows = [], seams = [], rigs = [], shade = [];
+    for (const s of sections) {
+      const f = frame(s);
+      rows.push(Array.from({ length: columns + 1 }, (_, j) => {
+        const angle = j / columns * TAU, r = radius(s, angle);
+        const turn = Math.atan2(Math.sin(angle - .62), Math.cos(angle - .62));
+        seams.push(hollow ? turn * r + 5 * Math.sin(s * 11) : 99);
+        shade.push(hollow ? hollow(s, angle) : 1);
+        rigs.push(0, HUB * YOKE, 1, follow(s));
+        return reach(spot(f, angle, r).toArray());
+      }));
+    }
+    shop.grid(skin, rows, { outward: true, loop: true, rig: new Float32Array(rigs), seam: seams, shade });
+  }
+  const span = (a, b, n) => Array.from({ length: n + 1 }, (_, i) => lerp(a, b, i / n));
+  const HEM = .31, cuff = s => 43.5 + 40 * s;
+  tube('cuff', span(-.012, HEM + .01, 8), s => cuff(s) + 1.1 * Math.sin(Math.PI * clamp(s / HEM, 0, 1)), 44);
+  for (const s of [0, HEM]) {
+    const f = frame(s);
+    shop.bead('gold', Array.from({ length: 36 }, (_, j) => reach(spot(f, j / 36 * TAU, cuff(s) + 1).toArray())), 1.9, { closed: true, steps: 60, rig: WHEEL });
+  }
+  rose(shop, 'gilt', 23, 1.6, (x, y, h) => {
+    const s = HEM * .5 - y / length, f = frame(s);
+    return reach(spot(f, .1 - x / 49, cuff(s) + 1.3 + h).toArray());
+  }, WHEEL);
+  const fold = (s, angle) => {
+    // Long creases run round the arm on two slants and break each other up.
+    const run = (s - HEM) * 34;
+    return 3 * Math.sin(run * .72 + 2 * angle) * Math.sin(run * .31 + angle + .8) + 2.3 * Math.sin(run * 1.5 - 3 * angle + 1.2 * Math.sin(angle)) + 1.4 * Math.sin(run * 2.6 + angle);
+  };
+  tube('sleeve', span(HEM, .8, 36), (s, angle) => {
+    const loose = smoothstep(s, HEM, HEM + .08);
+    return cuff(HEM) - 1.5 + 7 * loose + 40 * (s - HEM) + loose * fold(s, angle);
+  }, 56, (s, angle) => clamp(.74 + .06 * fold(s, angle), .34, 1.15));
+}
+
+// The wheel is one swept grip: pale hide in front, lapis along the inside,
+// piped where they meet.
+const spoke = [[34,-16],[70,-25],[110,-29],[160,-32],[210,-38],[250,-47],[276,-44],[289,-24],[287,2],[279,32],[270,58],[264,76]];
+const girth = [15,15,15.5,16,17,20,24,25,23,22,22,21.5];
+const rim = curve(spoke, 88);
+function horn(x, y, z) {
+  let near = 1e3;
+  for (let i = 0; i < rim.length; i += 2) {
+    const j = i / (rim.length - 1) * (girth.length - 1), k = Math.min(Math.floor(j), girth.length - 2);
+    const dx = x - rim[i].x, dy = y - rim[i].y, dz = z * 1.12;
+    near = Math.min(near, Math.sqrt(dx * dx + dy * dy + dz * dz) - lerp(girth[k], girth[k + 1], j - k));
+  }
+  return near;
+}
+
+function wheel(shop) {
+  const hand = glove(), last = rim.length - 1;
+  const ring = i => {
+    const a = rim[Math.max(0, i - 1)], b = rim[Math.min(last, i + 1)], l = Math.hypot(b.x - a.x, b.y - a.y);
+    const j = i / last * (girth.length - 1), k = Math.min(Math.floor(j), girth.length - 2), r = lerp(girth[k], girth[k + 1], j - k);
+    return (angle, lift = 0) => {
+      const u = Math.cos(angle) * (r + lift), w = Math.sin(angle) * (r + lift) / 1.12;
+      return [rim[i].x - (b.y - a.y) / l * u, rim[i].y + (b.x - a.x) / l * u, w];
+    };
+  };
+  const touch = ([x, y, z]) => x < 200 ? 1 : .3 + .7 * clamp(hand(x, y, z) / 13, 0, 1);
+  const parting = i => lerp(.5, 1.12, smoothstep(i / last, .5, .78));
+  function strip(skin, from, to, first, second, columns) {
+    const rows = [], shade = [];
+    for (let i = from; i <= to; i++) {
+      const spot = ring(i);
+      rows.push(Array.from({ length: columns + 1 }, (_, j) => {
+        const p = spot(lerp(first(i), second(i), j / columns));
+        shade.push(touch(p));
+        return reach(p);
+      }));
+    }
+    shop.grid(skin, rows, { outward: true, rig: WHEEL, shade });
+  }
+  const seat = 17, outer = () => 3.5;
+  strip('lapis', 0, seat, () => -.7, () => 3.9, 20);
+  strip('lapis', seat, last, () => -1.1, parting, 12);
+  strip('ivory', seat, last, parting, outer, 16);
+  strip('roll', seat, last, outer, () => 4.4, 4);
+  const pipe = (angle, from = seat) => Array.from({ length: last - from + 1 }, (_, i) => reach(ring(i + from)(angle(i + from), .4)));
+  shop.bead('gilt', pipe(parting), 1.25, { rig: WHEEL, sides: 6 });
+  shop.bead('gilt', pipe(outer), 1.35, { rig: WHEEL, sides: 6 });
+  shop.bead('gold', Array.from({ length: 15 }, (_, j) => reach(ring(seat)(lerp(-.7, 3.9, j / 14), .6))), 1.5, { rig: WHEEL, steps: 28 });
+
+  // Cap: a gold collar turned about the horn, with a lapis dome.
+  const foot = rim[last], tilt = new THREE.Vector3(-.24, .92, .3).normalize();
+  const stand = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), tilt);
+  for (const [skin, profile] of [
+    ['gold', [[22.6, -12], [23.4, -9], [23, -6], [25.4, 6], [26, 9], [24.8, 12], [21, 12.8], [20, 12]]],
+    ['lapis', [[20, 12], [17, 14.6], [11, 16.6], [0, 17.6]]],
+  ]) {
+    const geometry = new THREE.LatheGeometry(profile.map(p => new THREE.Vector2(...p)), 40).applyQuaternion(stand);
+    place(geometry, (x, y, z) => reach([x + foot.x, y + foot.y, z]));
+    shop.add(skin, geometry, { rig: WHEEL });
+  }
+
+  const boss = EYE * (1 - YOKE), centre = { rig: WHEEL, twin: false, sides: 64 };
+  shop.lathe('lapis', 0, HUB, boss, [[43, -14], [42, 3], [39, 8], [37, 9]], centre);
+  shop.lathe('gilt', 0, HUB, boss, [[37.6, 8], [37, 12], [34.4, 13.6], [31.6, 12.4], [31, 9.6]], centre);
+  shop.lathe('bronze', 0, HUB, boss, [[31, 9.6], [29.6, 11], [28.6, 9.4]], centre);
+  shop.lathe('graphite', 0, HUB, boss, [[28.6, 9.4], [0, 9.6]], centre);
+  rose(shop, 'gilt', 25, 6.5, (x, y, h) => sight(0, HUB, boss).map((v, i) => v + [x, y, 10 + h][i]), WHEEL);
+  const column = [[30, -40], [25, -110], [34, -260], [40, -900]].map(([x, y]) => new THREE.Vector3(x, y));
+  const spine = column.map(p => new THREE.Vector3(0, p.y));
+  shop.grid('graphite', [0, .55, .85, 1].map((t, i) => column.map((p, j) => reach([lerp(spine[j].x, p.x, t), p.y, [-6, -8, -14, -30][i]]))));
+}
+
+// Dials are drawn once into four quarters of a single sheet.
+const faces = { attitude: [0, 0], trim: [1, 0], brake: [0, 1], load: [1, 1] };
+function dialSheet() {
+  const size = 512, canvas = document.createElement('canvas');
+  canvas.width = canvas.height = size * 2;
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('Cockpit instruments require Canvas 2D.');
-  draw(ctx);
+  function ramp(inner, outer, stops, x = 0, y = 0) {
+    const fill = ctx.createRadialGradient(x, y, inner, 0, 0, outer);
+    stops.forEach(([at, colour]) => fill.addColorStop(at, colour));
+    return fill;
+  }
+  function ticks(count, skip, long, major) {
+    for (let i = 0; i < count; i++) {
+      if (skip(i)) continue;
+      const heavy = i % major === 0;
+      ctx.save();
+      ctx.rotate(i * TAU / count);
+      ctx.fillStyle = heavy ? '#ffd998' : '#c98f4a';
+      ctx.fillRect(heavy ? -3.5 : -1.7, -236, heavy ? 7 : 3.4, heavy ? long : long * .48);
+      ctx.restore();
+    }
+  }
+  for (const [kind, [column, row]] of Object.entries(faces)) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(column * size, row * size, size, size);
+    ctx.clip();
+    ctx.translate((column + .5) * size, (row + .5) * size);
+    ctx.fillStyle = ramp(10, 256, [[0, '#22303f'], [.55, '#131d2b'], [1, '#070b13']]);
+    ctx.fillRect(-256, -256, 512, 512);
+    if (kind === 'attitude') {
+      const sky = ctx.createLinearGradient(0, -256, 0, 0);
+      [[0, '#0d2f63'], [.45, '#2468a8'], [.82, '#7db4d4'], [1, '#ffd9a0']].forEach(([at, colour]) => sky.addColorStop(at, colour));
+      ctx.fillStyle = sky;
+      ctx.fillRect(-256, -256, 512, 256);
+      const ground = ctx.createLinearGradient(0, 0, 0, 256);
+      [[0, '#6a4424'], [.2, '#33251d'], [1, '#0c0c12']].forEach(([at, colour]) => ground.addColorStop(at, colour));
+      ctx.fillStyle = ground;
+      ctx.fillRect(-256, 0, 512, 256);
+      ctx.fillStyle = '#ffe2ae';
+      ctx.fillRect(-256, -3, 512, 6);
+      ctx.fillStyle = '#fbf3dc';
+      for (let i = -3; i <= 3; i++) if (i) ctx.fillRect(i % 2 ? -22 : -46, 46 * i - 2, i % 2 ? 44 : 92, 4);
+      ctx.strokeStyle = '#0a1220d0';
+      ctx.lineWidth = 46;
+      ctx.beginPath();
+      ctx.arc(0, 0, 235, 0, TAU);
+      ctx.stroke();
+      ticks(36, () => false, 30, 3);
+    } else if (kind === 'trim') {
+      ctx.shadowBlur = 22;
+      ctx.shadowColor = '#ff7a1e';
+      ctx.strokeStyle = ctx.fillStyle = '#ffc46a';
+      ctx.lineWidth = 16;
+      ctx.beginPath();
+      ctx.arc(0, -6, 138, Math.PI, TAU);
+      ctx.stroke();
+      ctx.fillRect(-196, -10, 118, 9);
+      ctx.fillRect(78, -10, 118, 9);
+      ctx.beginPath();
+      for (const [x, y] of [[0,22],[-46,96],[-13,82],[-13,150],[13,150],[13,82],[46,96]]) ctx.lineTo(x, y);
+      ctx.fill();
+    } else {
+      ticks(60, i => i > 25 && i < 35, 32, 5);
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#ffd998';
+      ctx.font = '600 37px ui-monospace, Menlo, monospace';
+      for (let i = 0; i <= 10; i++) {
+        const angle = (i * 5 - 25) * TAU / 60;
+        ctx.fillText(String(i * (kind === 'brake' ? 10 : 1)), 172 * Math.sin(angle), -172 * Math.cos(angle));
+      }
+      ctx.fillStyle = '#e0ad66';
+      ctx.font = '600 30px ui-monospace, Menlo, monospace';
+      ctx.fillText(kind === 'brake' ? 'BRK %' : 'G', 0, 128);
+    }
+    ctx.restore();
+  }
   const map = new THREE.CanvasTexture(canvas);
   map.colorSpace = THREE.SRGBColorSpace;
   map.anisotropy = 4;
   return map;
 }
 
-function finishes() {
-  const grain = paint(256, ctx => {
-    const data = ctx.createImageData(256, 256);
-    let seed = 314;
-    for (let i = 0; i < data.data.length; i += 4) {
-      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-      const luma = 209 + (seed >>> 27) + ((i / 4 + (i >> 10)) % 5 < 2 ? 15 : 0);
-      data.data[i] = data.data[i + 1] = data.data[i + 2] = luma;
-      data.data[i + 3] = 255;
-    }
-    ctx.putImageData(data, 0, 0);
-    ctx.strokeStyle = '#22180027';
-    ctx.lineWidth = 2.4;
-    for (let x = 0; x <= 256; x += 64) {
-      for (let y = 0; y <= 256; y += 64) {
-        ctx.beginPath();
-        for (let n = 0; n <= 16; n++) {
-          const angle = n * TAU / 16, r = n % 2 ? 22 : 32;
-          ctx.lineTo(x + Math.cos(angle) * r, y + Math.sin(angle) * r);
-        }
-        ctx.stroke();
-      }
-    }
-  });
-  grain.wrapS = grain.wrapT = THREE.RepeatWrapping;
-  const finish = (metalness, roughness, extra) => new THREE.MeshStandardMaterial({
-    vertexColors: true, metalness, roughness, ...extra,
-  });
-  return {
-    metal: finish(.67, .27, { envMapIntensity: 1.35 }),
-    shell: finish(.29, .48, { map: grain }),
-    glove: finish(.05, .71, { map: grain, bumpMap: grain, bumpScale: .0011 }),
-    edge: new THREE.MeshBasicMaterial({ vertexColors: true, color: new THREE.Color(1.6, 1.6, 1.6) }),
-    lamp: new THREE.MeshBasicMaterial({ vertexColors: true }),
+// Dials, needles and lamps emit display light, so their amber keeps its hue.
+function illuminated(uniforms) {
+  const position = [], face = [], color = [], rig = [], index = [];
+  const vertex = (p, colour, turn, u = -9, v = -9, quarter = 0) => {
+    position.push(...p);
+    color.push(...colour);
+    rig.push(...turn);
+    face.push(u, v, quarter);
+    return position.length / 3 - 1;
   };
-}
-
-// A faceted, high-relief wind rose. Each pair of faces catches the light at
-// opposing angles, including on the much smaller embroidered cuff badges.
-function rose(shop, metal, x, y, z, radius, orientation) {
-  for (let side = 0; side < 2; side++) {
-    const vertices = [];
-    for (let i = 0; i < 8; i++) {
-      const a = i * TAU / 8, b = a + (side ? 1 : -1) * TAU / 16;
-      const length = radius * (i % 2 ? .74 : 1);
-      const tip = [length * Math.cos(a), length * Math.sin(a), 0];
-      const foot = [radius * .29 * Math.cos(b), radius * .29 * Math.sin(b), .4];
-      vertices.push(0, 0, radius * .26, ...(side ? tip : foot), ...(side ? foot : tip));
+  const fan = (points, middle, colour, turn, centre = colour) => {
+    const hub = vertex(middle, centre, turn), first = points.map(p => vertex(p, colour, turn))[0];
+    points.forEach((_, i) => index.push(hub, first + i, first + (i + 1) % points.length));
+  };
+  function dial(kind, x, y, r, turn) {
+    const quarter = Object.keys(faces).indexOf(kind), hub = vertex([x, y, 1.6], [1, 1, 1], turn, 0, 0, quarter);
+    for (let i = 0; i <= 64; i++) {
+      const a = i / 64 * TAU;
+      vertex([x + r * Math.cos(a), y + r * Math.sin(a), 1.6], [1, 1, 1], turn, Math.cos(a), Math.sin(a), quarter);
+      if (i) index.push(hub, hub + i, hub + i + 1);
     }
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
-    g.computeVertexNormals();
-    if (orientation) g.applyQuaternion(orientation);
-    shop.cast(metal, side ? gilt : gold, g, x, y, z);
   }
-}
-
-// Full-width mouldings are sampled symmetrically. The coaming sits just below
-// the lower edge of the forward 60% of the frame at a vertical FOV of 64°.
-function canopy(group, { metal, shell, edge }) {
-  const cabin = workshop(group);
-  const across = half => [...half.slice(1).reverse().map(([x, y]) => [-x, y]), ...half];
-  const contour = points => new THREE.SplineCurve(
-    across(points).map(([x, y]) => new THREE.Vector2(x, y))
-  ).getPoints(64).map(v => [v.x, v.y]);
-  const lip = [[0, -109], [180, -114], [352, -126], [534, -155],
-    [690, -182], [860, -225], [1170, -310], [1890, -360]];
-  const brow = [[0, -129], [144, -137], [267, -154], [351, -175], [388, -191],
-    [450, -236], [567, -257], [667, -278], [719, -306], [800, -399], [1044, -684]];
-  const well = [[0, -308], [144, -310], [236, -321], [388, -363],
-    [490, -420], [617, -550], [910, -943]];
-  for (const [path, z, color, bevel] of [[lip, -27, midnight, 7], [brow, -15, pearl, 7]]) {
-    const points = contour(path);
-    cabin.plate(shell, color, [...points, [-points[0][0], -1500], [points[0][0], -1500]], z, 16, bevel);
+  dial('attitude', 0, -206, 61.5, [0, -206, CARD, 1]);
+  dial('brake', -149, -214, 48.5, [-149, -214, BRAKE, 0]);
+  dial('load', 149, -214, 48.5, [149, -214, LOAD, 0]);
+  for (const x of [-293, 293]) dial('trim', x, -226, 25.5, STILL);
+  const amber = [1, .62, .2], pale = [1, .82, .5];
+  for (const [x, turn] of [[-149, BRAKE], [149, LOAD]]) {
+    const [cx, cy] = sight(x, -214, 7), rest = [cx, cy, turn, 1], at = (u, v) => [cx + u, cy + v, 7];
+    fan([at(1.9, 0), at(.8, 38), at(0, 42), at(-.8, 38), at(-1.9, 0), at(-1.5, -13), at(1.5, -13)], at(0, 2), amber, rest, pale);
   }
-  const panel = contour(brow).map(([x, y]) => [x * .944, y - 12]);
-  cabin.plate(shell, graphite, [...panel, [980, -1300], [-980, -1300]], 0, 21, 5);
-  // The recessed lower footwell covers the lower half of the filled fascia.
-  const inset = contour(well).map(([x, y]) => [x * .94, y - 3]);
-  cabin.plate(shell, 0x06090f, [...inset, [840, -1250], [-840, -1250]], 6, 10, 3);
-  for (const [profile, yOff, z, radius, paint, finish] of [
-    [lip, 0, -22, 10, black, shell], [lip, 4, -14, 2.7, gilt, metal],
-    [lip, 6, -12, .95, 0x97d7ff, edge], [lip, -5, -13, 2.3, bronze, metal],
-    [brow, 3, -9, 3.4, gold, metal], [brow, 5, -7, 1.25, gilt, metal],
-    [well, 4, 6, 4, graphite, metal], [well, 0, 9, 1.1, bronze, metal],
-  ]) cabin.wire(finish, paint, across(profile).map(([x, y]) => [x, y + yOff, z]), radius);
-  cabin.wire(metal, gold, across(brow).map(([x, y]) => [.944 * x, y - 12, 2]), 2.4);
-  cabin.finish();
-
-  const side = workshop(group);
-  const arch = [[514, -173], [588, -163], [636, -139], [689, -74],
-    [749, 78], [813, 294], [880, 558], [985, 1010]];
-  const pillar = [[684, -76], [708, -65], [715, -156], [759, -204], [915, -232]];
-  side.plate(shell, midnight, [[480, -162], [595, -162], [644, -141], [694, -71],
-    [726, -73], [734, -160], [775, -206], [860, -224], [802, -242], [539, -194]], -21, 18, 4);
-  for (const [offset, depth, width, tint, finish] of [
-    [24, -29, 25, graphite, shell], [15, -14, 13, bronze, metal],
-    [10, -8, 8, pearl, shell], [1, -5, 3, gilt, metal],
-    [0, -2, 1, 0x9dd6fa, edge], [20, -4, 2, gold, metal], [39, -9, 4, bronze, metal],
-  ]) {
-    // Tuck the ends inside the coaming so the two rolled edges meet smoothly.
-    side.wire(finish, tint, arch.map(([x, y], i) =>
-      [x + offset * Math.min(1, i / 3), y, depth - (i === 0 ? 32 : 0)]), width);
-  }
-  side.wire(metal, bronze, pillar.map(([x, y]) => [x + 18, y, -17]), 12);
-  side.wire(metal, gilt, pillar.map(([x, y]) => [x + 16, y, -6]), 3);
-  side.wire(metal, gold, [[555, -165, -9], [633, -184, -9], [690, -194, -9],
-    [684, -151, -9], [693, -99, -9]], 2.6);
-  side.disc(metal, gold, 702, -71, 0, 4, 8, 5, 12);
-  side.finish(true);
-}
-
-function instrumentFace(kind) {
-  const attitude = kind === 'attitude', trim = kind === 'trim';
-  const map = paint(512, ctx => {
-    ctx.translate(256, 256);
-    const glass = ctx.createRadialGradient(0, 0, 3, 0, 0, 256);
-    glass.addColorStop(0, attitude ? '#ffc36a' : '#20334a');
-    glass.addColorStop(.24, attitude ? '#6ab6e0' : '#182c44');
-    glass.addColorStop(.7, attitude ? '#17497d' : '#101929');
-    glass.addColorStop(1, '#03050a');
-    ctx.fillStyle = glass;
-    ctx.fillRect(-256, -256, 512, 512);
-    if (attitude) {
-      const ground = ctx.createLinearGradient(0, 0, 0, 248);
-      ground.addColorStop(0, '#483121');
-      ground.addColorStop(.32, '#1c1b22');
-      ground.addColorStop(1, '#040811');
-      ctx.fillStyle = ground;
-      ctx.fillRect(-256, 0, 512, 256);
-      ctx.fillStyle = '#ffc466';
-      ctx.fillRect(-256, -4, 512, 8);
-      ctx.fillStyle = '#f3efca';
-      for (let i = -3; i <= 3; i++) {
-        if (!i) continue;
-        const w = i % 2 ? 34 : 74;
-        ctx.fillRect(-w / 2, 52 * i, w, 3);
-      }
-    }
-    if (trim) {
-      ctx.strokeStyle = '#ffab40';
-      ctx.lineWidth = 17;
-      ctx.shadowBlur = 20;
-      ctx.shadowColor = '#fa661c';
-      ctx.beginPath();
-      ctx.arc(0, 6, 148, Math.PI, TAU);
-      ctx.stroke();
-      ctx.fillStyle = '#ffcc74';
-      ctx.fillRect(-208, 5, 416, 9);
-      ctx.beginPath();
-      ctx.moveTo(0, 24);
-      ctx.lineTo(-48, 122);
-      ctx.lineTo(0, 99);
-      ctx.lineTo(48, 122);
-      ctx.fill();
-      return;
-    }
-    const divisions = attitude ? 36 : 60;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.font = 'bold 32px monospace';
-    for (let i = 0; i < divisions; i++) {
-      const angle = i * TAU / divisions;
-      const major = i % (attitude ? 3 : 5) === 0;
-      if (!attitude && i > 25 && i < 35) continue;
-      ctx.fillStyle = major ? '#ffd486' : '#d99b50';
-      ctx.save();
-      ctx.rotate(angle);
-      ctx.fillRect(major ? -3 : -1.5, -238, major ? 6 : 3, major ? 31 : 13);
-      ctx.restore();
-      if (!attitude && major) {
-        ctx.fillText(String(((i + 25) % 60) / 5 * (kind === 'brake' ? 10 : 1)),
-          176 * Math.sin(angle), -176 * Math.cos(angle));
-      }
-    }
-    if (!attitude) {
-      ctx.font = 'bold 26px monospace';
-      ctx.fillStyle = '#e0ad66';
-      ctx.fillText(kind === 'brake' ? 'BRK %' : 'G', 0, 126);
-    }
-    const gleam = ctx.createLinearGradient(-40, -239, 58, 143);
-    gleam.addColorStop(0, '#bcdfff17');
-    gleam.addColorStop(.41, '#d0edff09');
-    gleam.addColorStop(.42, '#10182800');
-    ctx.fillStyle = gleam;
-    ctx.fillRect(-256, -256, 512, 512);
-  });
-  return new THREE.MeshBasicMaterial({ map, color: new THREE.Color(1.65, 1.65, 1.65) });
-}
-
-function instruments(group, { metal, shell, edge, lamp }) {
-  const panel = workshop(group);
-  const trim = instrumentFace('trim');
-  function gauge(kind, x, y, r) {
-    panel.disc(shell, black, x, y, 7, r + 7, 9, r + 10);
-    panel.disc(metal, bronze, x, y, 12, r + 4, 6, r + 7);
-    panel.rim(metal, gilt, x, y, 12, r + 3, 2.3);
-    panel.rim(metal, black, x, y, 13, r, 1.55);
-    const face = new THREE.Mesh(new THREE.CircleGeometry(r, 64),
-      kind === 'trim' ? trim : instrumentFace(kind));
-    face.position.set(x, y, 12.5);
-    group.add(face);
-    return face;
-  }
-  const horizon = gauge('attitude', 0, -206, 61);
-  panel.wire(edge, 0xf8ae40, [[-55, -206, 14], [55, -206, 14]], 1.45);
-  panel.plate(edge, 0xffcf78, [[0, -201], [5, -206], [0, -211], [-5, -206]], 16, 1, 0);
-  panel.plate(metal, gold, [[-8, -265], [-3, -253], [3, -253], [8, -265]], 16, 2, .6);
-  const brake = gauge('brake', -149, -214, 48);
-  const load = gauge('load', 149, -214, 48);
+  // Fixed aircraft and bank index stand in front of the moving card.
   for (const side of [-1, 1]) {
-    gauge('trim', 293 * side, -226, 25);
-    for (const x of [76, 217]) {
-      for (const y of [x === 76 ? -155 : -172, -265]) {
-        panel.disc(metal, bronze, side * x, y, 5, 4.3, 5, 5, 12);
-        panel.disc(metal, black, side * x, y, 5.4, 2, 1, 2, 6);
-      }
-    }
+    const wing = [[side * 12, -204.8], [side * 40, -204.8], [side * 40, -207.2], [side * 14.5, -207.2], [side * 9, -213], [side * 8, -211]];
+    fan((side > 0 ? wing.reverse() : wing).map(p => sight(...p, 7)), sight(side * 14, -206, 7), pale, STILL);
   }
-  panel.finish();
-  const needle = new THREE.Group();
-  const pointer = workshop(needle);
-  pointer.plate(edge, 0xffbf5b, [[-1, 44], [1, 44], [2, -12], [0, -18], [-2, -12]], 2, 1, .25);
-  pointer.disc(metal, gilt, 0, 0, 4, 4, 3, 5, 16);
-  pointer.finish();
-  const second = needle.clone();
-  needle.position.copy(brake.position);
-  second.position.copy(load.position);
-  group.add(needle, second);
-
-  const controls = workshop(group);
-  const plate = [[344, -291], [526, -293], [547, -301], [598, -355], [600, -363],
-    [578, -362], [465, -343], [346, -333], [337, -317], [333, -301]];
-  controls.plate(metal, bronze, plate, 12, 18, 5);
-  controls.plate(metal, gilt, plate, 14, 5, 3);
-  controls.plate(shell, graphite, plate, 16, 4, 1.5);
-  const accent = [[541, -387], [566, -374], [621, -390], [681, -443],
-    [747, -533], [685, -535], [590, -452]];
-  controls.plate(metal, gold, accent, 12, 16, 5);
-  controls.plate(shell, lapis, accent, 14, 4, 2);
-  for (let i = 0; i < 3; i++) {
-    const x = 364 + 28 * i;
-    controls.disc(metal, black, x, -313, 19, 12, 4, 13, 24);
-    controls.rim(metal, gold, x, -313, 19, 9.5, 1.8);
-    controls.cast(lamp, 0xffffff, new THREE.SphereGeometry(8, 16, 10).scale(1, 1, .49), x, -313, 19);
+  fan([[3, -206, 7], [0, -203, 7], [-3, -206, 7], [0, -209, 7]], [0, -206, 7], pale, STILL);
+  fan([[0, -160, 7], [-5.5, -149.5, 7], [5.5, -149.5, 7]], [0, -153, 7], pale, STILL);
+  for (const side of [-1, 1]) for (const x of [374, 403, 432]) {
+    const lens = Array.from({ length: 24 }, (_, i) => sight(side * x + 9.4 * Math.cos(i / 24 * TAU), -322 + 9.4 * Math.sin(i / 24 * TAU), 7));
+    fan(lens, sight(side * x - 1.5, -320.5, 10), [.62, .44, .3], [0, 0, LAMP, 0], [1, 1, 1]);
   }
-  for (const [x, y, z] of [[368, -244, 2], [471, -310, 17], [526, -323, 17]]) {
-    controls.disc(metal, black, x, y, z + 2, 20, 3, 21);
-    controls.disc(metal, bronze, x, y, z + 12, 16, 10, 18);
-    for (let k = 0; k < 20; k++) {
-      const a = TAU * k / 20;
-      controls.cast(metal, gold, new THREE.BoxGeometry(1.6, 1.6, 9).rotateZ(a),
-        x + 16.6 * Math.cos(a), y + 16.6 * Math.sin(a), z + 7);
-    }
-    controls.rim(metal, gilt, x, y, z + 12, 15.5, 1.4);
-    controls.disc(metal, gold, x, y, z + 12.5, 14.3, 2);
-    controls.wire(metal, bronze, [[x - 5, y + 12, z + 13], [x - 2, y + 5, z + 13]], 1);
+  const geometry = new THREE.BufferGeometry();
+  for (const [name, list, size] of [['position', position, 3], ['face', face, 3], ['color', color, 3], ['rig', rig, 4]]) {
+    geometry.setAttribute(name, new THREE.Float32BufferAttribute(list, size));
   }
-  controls.finish(true);
-  return { needle, second, horizon };
+  geometry.setIndex(index);
+  const material = new THREE.ShaderMaterial({
+    uniforms: { ...uniforms, sheet: { value: dialSheet() } },
+    vertexShader: /* glsl */`
+      ${rigging}
+      attribute vec3 face, color;
+      varying vec3 vFace, vTint;
+      varying vec2 vChannel;
+      void main() {
+        vFace = face;
+        vTint = color;
+        vChannel = vec2(rig.z, rig.w);
+        vec3 p = vec3(rig.xy + swing(position.xy - rig.xy), position.z);
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.);
+      }`,
+    fragmentShader: /* glsl */`
+      uniform sampler2D sheet;
+      uniform float turns[6];
+      uniform vec3 lampColour;
+      varying vec3 vFace, vTint;
+      varying vec2 vChannel;
+      void main() {
+        vec3 light = vTint;
+        if (vFace.x > -5.) {
+          float quarter = floor(vFace.z + .5);
+          vec2 cell = vec2(mod(quarter, 2.), floor(quarter / 2.));
+          vec2 at = vFace.xy * .5 * vec2(1., -1.) + .5;
+          light *= texture2D(sheet, vec2((cell.x + at.x) * .5, 1. - (cell.y + at.y) * .5)).rgb;
+          // The bezel and the raised needle shade the sunken face.
+          vec2 p = vFace.xy;
+          float turn = turns[int(vChannel.x + .5)];
+          if (vChannel.x > 1.5 && vChannel.x < 2.5) p = mat2(cos(turn), sin(turn), -sin(turn), cos(turn)) * p;
+          light *= mix(.34, 1., smoothstep(0., .3, 1. - length(p + vec2(-.05, .12))));
+          if (vChannel.x > 2.5) {
+            vec2 q = mat2(cos(turn), -sin(turn), sin(turn), cos(turn)) * (p - vec2(.035, -.07));
+            light *= 1. - .6 * (1. - smoothstep(.02, .07, abs(q.x))) * step(-.27, q.y) * step(q.y, .86);
+          }
+        } else if (vChannel.x > 4.5) light *= lampColour;
+        gl_FragColor = vec4(light, 1.);
+        #include <colorspace_fragment>
+      }`,
+  });
+  return new THREE.Mesh(geometry, material);
 }
 
-// Model one right glove, then instance its geometry under a reflected transform.
-// The curled fingers pass behind the post and return on the inboard side.
-// The opposed thumb lies on the front, with the cuff aligned to the forearm.
-function pilot(shop, { glove, metal }) {
-  const origin = new THREE.Vector3(278, 42, 10);
-  const axis = new THREE.Vector3(.61, -.51, .67).normalize();
-  const dorsal = new THREE.Vector3(-.46, .65, .86).projectOnPlane(axis).normalize();
-  const lateral = new THREE.Vector3().crossVectors(axis, dorsal);
-  const basis = new THREE.Matrix4().makeBasis(lateral, axis, dorsal).setPosition(origin);
-  const point = (s, r, angle = 0) =>
-    new THREE.Vector3(Math.sin(angle) * r, s, Math.cos(angle) * r).applyMatrix4(basis);
-
-  function lathe(finish, color, profile, start = 0, length = TAU) {
-    const section = profile.map(([s, r]) => new THREE.Vector2(r, s));
-    const g = new THREE.LatheGeometry(section, Math.ceil(32 * length / TAU), start, length);
-    shop.cast(finish, color, g.applyMatrix4(basis));
+// Shallow domes over every dial, catching the canopy and the sunrise.
+function glazing() {
+  const position = [], face = [], index = [];
+  for (const [x, y, r] of [[0,-206,62],[-149,-214,49],[149,-214,49],[-293,-226,25.6],[293,-226,25.6]]) {
+    const hub = position.length / 3;
+    position.push(x, y, 13);
+    face.push(0, 0);
+    for (let i = 0; i <= 48; i++) {
+      const a = i / 48 * TAU;
+      position.push(x + r * Math.cos(a), y + r * Math.sin(a), 12);
+      face.push(Math.cos(a), Math.sin(a));
+      if (i) index.push(hub, hub + i, hub + i + 1);
+    }
   }
-  const seam = (profile, angle, r) => shop.wire(metal, gold,
-    profile.map(([s, width]) => point(s, width, angle).toArray()), r, 6);
-  const hand = [[-39, 0], [-34, 18], [-19, 32], [0, 43], [19, 46], [34, 45],
-    [51, 42], [61, 43], [67, 41], [74, 44], [83, 43], [96, 42]];
-  lathe(glove, hide, hand);
-  const back = [[-7, 41], [0, 44.5], [19, 47.5], [34, 46.5], [51, 43.5],
-    [61, 44.5], [67, 42.5], [75, 45.5]];
-  lathe(glove, pearl, back, -.44, .97);
-  for (const angle of [-.44, .53]) seam(back, angle, 1.25);
-  lathe(glove, pearl, [[73, 44], [75, 46.5], [79, 47], [83, 46], [86, 47], [91, 46]]);
-  lathe(glove, midnight, [[84, 43], [86, 47], [90, 48], [114, 50], [121, 50], [123, 47]]);
-  for (const [s, r] of [[86, 47], [120, 50]]) {
-    lathe(metal, gold, [[s - 2, r - 1], [s - 1, r + 1], [s + 1, r + 1], [s + 2, r - 1]]);
-  }
-  const badge = point(103, 50.5);
-  rose(shop, metal, badge.x, badge.y, badge.z, 14, new THREE.Quaternion().setFromRotationMatrix(basis));
-  const folds = [[119, 47], [126, 50], [133, 56], [139, 57], [146, 53], [151, 52],
-    [156, 55], [172, 61], [181, 60], [194, 56], [205, 61], [214, 63],
-    [225, 61], [243, 65], [260, 70], [280, 68], [341, 78], [424, 94]];
-  lathe(glove, 0x102952, folds);
-  for (const angle of [-.4, -.32]) seam(folds, angle, .95);
-
-  for (let i = 0; i < 4; i++) {
-    const y = 70 - i * 22, x = 213 + i * 4;
-    const r = [12.8, 13, 12.2, 10.5][i];
-    const finger = [[289, y - 9, 8], [270, y, -19], [244 + i * 4, y, -29],
-      [x + 5, y - 1, -22], [x, y - 4, -7], [x + 4, y - 8, 7]];
-    shop.wire(glove, suede, finger, r, 12);
-    shop.cast(glove, hide, new THREE.SphereGeometry(r, 12, 8).scale(1, .98, 1.2), ...finger[5]);
-    shop.wire(glove, hide, finger.slice(1, 5), r + .7, 10);
-  }
-  const thumb = [[284, 10, 42], [268, 32, 49], [250, 47, 48],
-    [235, 56, 44], [218, 62, 32]];
-  shop.wire(glove, suede, thumb, 16, 14);
-  shop.wire(glove, hide, thumb.slice(1, 4), 17.2, 14);
-  shop.cast(glove, hide, new THREE.SphereGeometry(15.9, 16, 12), ...thumb[4]);
-  shop.wire(glove, 0x8c7764, [[267, 41, 60], [245, 57, 59], [229, 66, 52],
-    [218, 72, 44], [210, 73, 38]], .95, 6);
-}
-
-function wheel(group, finishes) {
-  const { shell, glove, metal } = finishes;
-  const center = workshop(group);
-  center.plate(shell, graphite, [[-38, -12], [38, -12], [31, -110],
-    [50, -304], [-50, -304], [-31, -110]], -16, 31, 5);
-  center.disc(metal, bronze, 0, 0, 7, 59, 41, 56);
-  center.disc(shell, lapis, 0, 0, 21, 51, 15, 60);
-  center.rim(metal, gold, 0, 0, 21, 48.5, 4.4);
-  center.disc(glove, suede, 0, 0, 22, 44, 6);
-  center.rim(metal, gilt, 0, 0, 22, 43, 1.3);
-  rose(center, metal, 0, 0, 23, 32);
-  center.finish();
-
-  const grip = workshop(group);
-  const arm = [[23, 36], [48, 17], [65, 9], [104, 2], [193, -11],
-    [217, -12], [226, -8], [230, 6], [229, 28], [220, 62], [211, 83],
-    [211, 91], [243, 97], [254, 88], [270, 48], [277, 14], [278, -18],
-    [274, -35], [263, -46], [241, -50], [187, -42], [112, -31],
-    [81, -29], [53, -31], [26, -41]];
-  grip.plate(glove, suede, arm, 2, 20, 9);
-  grip.plate(metal, gold, arm, 8, 5, 5);
-  grip.plate(shell, lapis, arm, 10, 3, 2);
-  const binding = [[96, -1], [161, -11], [212, -19], [227, -17], [236, -9],
-    [239, 10], [232, 42], [218, 83], [242, 88], [257, 51], [267, 12],
-    [268, -22], [261, -38], [247, -43], [220, -41], [156, -32], [86, -24], [76, -23]];
-  grip.plate(metal, gold, binding, 13, 3, 3);
-  grip.plate(glove, 0x735444, binding, 15, 3, 1);
-  grip.wire(glove, pearl, [[107, -4, 15], [169, -13, 15], [208, -19, 15],
-    [228, -17, 15], [237, -6, 15]], 2.5);
-  grip.cast(metal, gilt, new THREE.SphereGeometry(25, 24, 12).scale(1, .49, .88),
-    234, 92, -2);
-  grip.cast(shell, lapis, new THREE.SphereGeometry(20, 24, 12).scale(1, .42, .76),
-    234, 98, -2);
-  pilot(grip, finishes);
-  grip.finish(true);
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
+  geometry.setAttribute('face', new THREE.Float32BufferAttribute(face, 2));
+  geometry.setIndex(index);
+  return new THREE.Mesh(geometry, new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    vertexShader: /* glsl */`
+      attribute vec2 face;
+      varying vec2 vFace;
+      void main() {
+        vFace = face;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.);
+      }`,
+    fragmentShader: /* glsl */`
+      varying vec2 vFace;
+      void main() {
+        float r = length(vFace);
+        // The windscreen, bent by the dome, sits high in the glass.
+        float pane = smoothstep(.93, .86, r) * smoothstep(.02, .10, length((vFace - vec2(.05, -.42)) * vec2(.8, 1.)) - .92);
+        float west = smoothstep(.5, -.8, vFace.x);
+        vec3 light = mix(vec3(.05, .11, .2), vec3(.42, .22, .08), west) * pane * .55;
+        light += mix(vec3(.05, .12, .24), vec3(.5, .24, .07), west) * smoothstep(.86, 1., r) * .5;
+        gl_FragColor = vec4(light, 1.);
+      }`,
+  }));
 }
 
 export function createCockpit(camera) {
-  // The dashboard is 753 mm away. At 64° this maps one millimetre to one
-  // design unit on the 941-high reference plates. The nearer wheel subtends
-  // the same field at 64% of that distance.
-  const cabin = new THREE.Group();
-  cabin.name = 'Replay trainer cockpit';
-  cabin.scale.setScalar(.001);
-  cabin.position.z = -.753;
-  const yoke = new THREE.Group();
-  yoke.name = 'Yoke and pilot';
-  yoke.scale.setScalar(.64);
-  yoke.position.set(0, -338 * .64, 753 * .36);
-  cabin.add(yoke);
-  const finish = finishes();
-  canopy(cabin, finish);
-  const dials = instruments(cabin, finish);
-  wheel(yoke, finish);
-  camera.add(cabin);
+  const group = new THREE.Group();
+  group.name = 'Replay trainer cockpit';
+  group.scale.setScalar(.001);
+  group.position.z = -EYE / 1000;
+  const turns = new Float32Array(6), lampColour = new THREE.Color(), beacon = new THREE.Vector4(0, 0, -1, 0);
+  const uniforms = { turns: { value: turns }, lampColour: { value: lampColour }, beacon: { value: beacon }, hide: { value: hideMap() } };
+  const shop = workshop();
+  cabin(shop);
+  wheel(shop);
+  pilot(shop);
+  const body = new THREE.Mesh(shop.finish(), upholstery(uniforms));
+  body.name = 'Cabin, wheel and pilot';
+  const lit = illuminated(uniforms), glass = glazing();
+  lit.name = 'Dials and lamps';
+  glass.name = 'Dial glass';
+  group.add(body, lit, glass);
+  // The cabin always surrounds the eye.
+  for (const mesh of group.children) mesh.frustumCulled = false;
+  camera.add(group);
 
+  let last = 0, brake = null;
   function update(time, bank, active) {
-    const roll = THREE.MathUtils.clamp(bank, -1, 1);
-    yoke.rotation.z = -.245 * roll;
-    dials.horizon.rotation.z = .38 * roll;
-    dials.needle.rotation.z = (active ? -1 : 1) * TAU * 25 / 60;
-    dials.second.rotation.z = 2.09 - .78 * Math.abs(roll) + (active ? .024 * Math.sin(time * 4) : 0);
-    if (active) finish.lamp.color.setRGB(5.6, 2.25, .32);
-    else finish.lamp.color.setRGB(.95, .23, .012);
+    const roll = clamp(bank, -1, 1), full = TAU * 25 / 60;
+    const target = active ? -full : full, passed = time - last;
+    last = time;
+    // The needle sweeps to its stop, or stands on it when the clock is held.
+    brake = brake === null || passed <= 0 ? target : lerp(target, brake, Math.exp(-14 * passed));
+    turns[1] = -.245 * roll;
+    turns[CARD] = .38 * roll;
+    turns[BRAKE] = brake;
+    turns[LOAD] = 2.09 - .78 * Math.abs(roll) + (active ? .024 * Math.sin(time * 4) : 0);
+    // Each pair of approach lights draws one glint along the brightwork as it
+    // goes by, fading out before the next pair takes over.
+    const lead = (camera.position.z - MARKERS.first) / MARKERS.pitch, pair = Math.floor(lead);
+    const ahead = (lead - pair - .5) * MARKERS.pitch, near = Math.sin(Math.PI * (lead - pair));
+    beacon.set(MARKERS.x, -1.1, -ahead - 1.5, 0).normalize();
+    beacon.w = time && pair >= 0 && pair < MARKERS.pairs ? near * near : 0;
+    if (active) lampColour.setRGB(1, .66, .2);
+    else lampColour.setRGB(.34, .1, .015);
   }
   update(0, 0, false);
   return { update };

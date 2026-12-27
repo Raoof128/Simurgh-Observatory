@@ -2,330 +2,743 @@ import * as THREE from 'three';
 import { createInstrument } from './instrument.js';
 
 const sides = [-1, 1];
-const alloy = (color, metalness = .54, roughness = .33) =>
-  new THREE.MeshStandardMaterial({ color, metalness, roughness });
-const light = (color, strength) =>
-  new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(strength) });
+const DECK = -3, LIP = 38, ROWS = 24, PITCH = LIP / ROWS;
+// Pairs of lights standing out along the approach, in metres.
+export const MARKERS = { x: 4.435, first: LIP + 6, pitch: 5.6, pairs: 19 };
+const FIRST_ARCH = -2.5, ARCHES = 2.95, AFT = -16;
 
-// All parts except the sequenced landing lights and receivers are rigid.
-// Bake the local coordinates once so even the window banks cost a single draw.
-function fabrication(group) {
-  const batches = new Map();
-  function add(material, geometry, x = 0, y = 0, z = 0, angle = 0) {
-    if (angle) geometry.rotateZ(angle);
-    geometry.translate(x, y, z);
-    if (!batches.has(material)) batches.set(material, []);
-    batches.get(material).push(geometry);
+// colour, metalness, roughness, plates per metre, share of lit cabins
+const tones = {
+  shadow: [0x05080e, .3, .62, 0, 0], hull: [0x1b212b, .46, .44, .42, 0],
+  slate: [0x2a313d, .5, .4, .3, 0], cabins: [0x191f29, .44, .47, .42, .3],
+  city: [0x151c27, .42, .5, .5, .44], keel: [0x121923, .42, .52, .32, .16],
+  deck: [0x11161f, .5, .4, .5, 0], steel: [0x3c4757, .62, .36, 0, 0],
+  lapis: [0x0b2a66, .42, .26, 0, 0], brass: [0xe0a45c, .76, .27, 0, 0],
+  bronze: [0x92532d, .68, .33, 0, 0], ivory: [0xe9dcc2, .22, .38, 0, 0],
+};
+// Emitters are given as displayed light. Filmic tone mapping would bleach amber.
+const amber = [1, .53, .16], candle = [.86, .34, .07], ice = [.3, .8, 1], flame = [1, .4, .09];
+
+// Every rigid part of the berth is baked into a single draw. Finish and light
+// travel with the vertices, so a new material never costs another call.
+function fabric(names) {
+  const parts = [];
+  let vertices = 0, elements = 0;
+  function push(geometry, streams) {
+    const count = geometry.attributes.position.count;
+    parts.push({ geometry, streams });
+    vertices += count;
+    elements += geometry.index?.count ?? count;
   }
-  function finish() {
-    for (const [material, parts] of batches) {
-      const geometry = new THREE.BufferGeometry();
-      const count = parts.reduce((n, g) => n + g.attributes.position.count, 0);
-      const elements = parts.reduce((n, g) => n + (g.index?.count ?? g.attributes.position.count), 0);
-      const indices = count > 65535 ? new Uint32Array(elements) : new Uint16Array(elements);
-      const positions = new Float32Array(count * 3), normals = new Float32Array(count * 3);
-      const uv = new Float32Array(count * 2);
-      let offset = 0, element = 0;
-      for (const part of parts) {
-        positions.set(part.attributes.position.array, 3 * offset);
-        normals.set(part.attributes.normal.array, 3 * offset);
-        uv.set(part.attributes.uv.array, 2 * offset);
-        const n = part.index?.count ?? part.attributes.position.count;
-        for (let i = 0; i < n; i++) indices[element++] = offset + (part.index ? part.index.array[i] : i);
-        offset += part.attributes.position.count;
-        part.dispose();
+  function build() {
+    const merged = new THREE.BufferGeometry();
+    const indices = vertices > 65535 ? new Uint32Array(elements) : new Uint16Array(elements);
+    const arrays = { position: new Float32Array(vertices * 3), normal: new Float32Array(vertices * 3) };
+    for (const [name, size] of Object.entries(names)) arrays[name] = new Float32Array(vertices * size);
+    let offset = 0, element = 0;
+    for (const { geometry, streams } of parts) {
+      const n = geometry.attributes.position.count;
+      arrays.position.set(geometry.attributes.position.array, offset * 3);
+      arrays.normal.set(geometry.attributes.normal.array, offset * 3);
+      for (const [name, size] of Object.entries(names)) {
+        const value = streams[name];
+        if (value.length === size) for (let i = 0; i < n; i++) arrays[name].set(value, (offset + i) * size);
+        else arrays[name].set(value, offset * size);
       }
-      geometry.setIndex(new THREE.BufferAttribute(indices, 1));
-      geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-      geometry.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
-      geometry.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
-      group.add(new THREE.Mesh(geometry, material));
+      const index = geometry.index?.array;
+      for (let i = 0; i < (index?.length ?? n); i++) indices[element++] = offset + (index ? index[i] : i);
+      offset += n;
+      geometry.dispose();
     }
-    batches.clear();
-  }
-  function box(material, w, h, d, ...pose) {
-    add(material, new THREE.BoxGeometry(w, h, d), ...pose);
-  }
-  function relief(material, shape, front, depth, bevel) {
-    add(material, new THREE.ExtrudeGeometry(shape, {
-      depth, bevelEnabled: bevel > 0, bevelSize: bevel, bevelThickness: bevel,
-      bevelSegments: 1, curveSegments: 5,
-    }), 0, 0, front - depth);
-  }
-  return { add, box, relief, finish };
-}
-
-function deckFinish() {
-  // Two independent channels carry rolled grain and patches of polished wear.
-  const size = 128, data = new Uint8Array(size * size * 4);
-  let seed = 673;
-  function noise() {
-    seed = (1664525 * seed + 1013904223) >>> 0;
-    return seed / 4294967296 - .5;
-  }
-  for (let y = 0; y < size; y++) {
-    const grain = 41 * noise();
-    for (let x = 0; x < size; x++) {
-      const i = (y * size + x) * 4;
-      data[i] = 127 + 48 * noise() + grain;
-      data[i+1] = 182 + grain + 37 * noise() + 21 * Math.sin((x + 3 * y) * Math.PI / 32);
-      data[i+3] = 255;
+    merged.setIndex(new THREE.BufferAttribute(indices, 1));
+    for (const [name, array] of Object.entries(arrays)) {
+      merged.setAttribute(name, new THREE.BufferAttribute(array, array.length / vertices));
     }
+    parts.length = 0;
+    return merged;
   }
-  const map = new THREE.DataTexture(data, size, size);
-  map.magFilter = THREE.LinearFilter;
-  map.minFilter = THREE.LinearMipmapLinearFilter;
-  map.wrapS = map.wrapT = THREE.RepeatWrapping;
-  map.generateMipmaps = true;
-  map.needsUpdate = true;
-  const metal = alloy(0x344155, .48, .5);
-  metal.bumpMap = metal.roughnessMap = map;
-  metal.bumpScale = .018;
-  return metal;
+  return { push, build };
 }
 
-// Each profile is traced up the port rib and back down the starboard rib.
-// Reversing the outer path closes the moulding without a face across the bay.
-function portal(inner, outer) {
-  const shape = new THREE.Shape();
-  function profile([foot, jamb, shoulder, knee, crown, height], reverse) {
-    const a = reverse ? 1 : -1;
-    if (reverse) shape.lineTo(a*foot, -3.06);
-    else shape.moveTo(a*foot, -3.06);
-    shape.lineTo(a*jamb, -.28);
-    shape.quadraticCurveTo(a*shoulder, .59, a*knee, 1.05);
-    shape.lineTo(a*crown, height-.16);
-    shape.quadraticCurveTo(a*(crown-.28), height, a*(crown-.65), height);
-    shape.lineTo(-a*(crown-.65), height);
-    shape.quadraticCurveTo(-a*(crown-.28), height, -a*crown, height-.16);
-    shape.lineTo(-a*knee, 1.05);
-    shape.quadraticCurveTo(-a*shoulder, .59, -a*jamb, -.28);
-    shape.lineTo(-a*foot, -3.06);
+// Plate joints, occupied cabins and the light spilled by the berth are worked
+// out from position. They cost no triangles and settle to an average tone
+// before they become too fine to resolve.
+const litSurface = /* glsl */`
+  varying vec3 vAt;
+  varying vec3 vOut;
+  varying vec4 vFinish;
+  varying vec3 vWash;
+  const vec3 lampLight = vec3(1., .37, .075);
+  float chance(vec2 p) { return fract(sin(p.x * 41.37 + p.y * 289.13) * 9173.71); }
+  float archLight(float z, float spread) {
+    float gap = abs(fract((z - ${FIRST_ARCH.toFixed(2)}) / ${ARCHES.toFixed(2)} + .5) - .5) * ${ARCHES.toFixed(2)};
+    return exp(-gap * gap / (spread * spread));
+  }`;
+
+const hullColour = /* glsl */`
+  vec3 facing = abs(vOut);
+  float footprint = max(length(dFdx(vAt)), length(dFdy(vAt)));
+  float plateTone = .5, joint = 0.;
+  vec3 cabinLight = vec3(0.);
+  if (vFinish.z > 0.) {
+    vec2 q = facing.y > max(facing.x, facing.z) ? vAt.xz : facing.x > facing.z ? vAt.zy : vAt.xy;
+    q *= vFinish.z * vec2(.58, 1.);
+    float px = footprint * vFinish.z;
+    float course = floor(q.y);
+    q.x += .5 * mod(course, 2.) + .31 * chance(vec2(course, 7.));
+    vec2 cell = floor(q);
+    float split = step(.58, chance(cell + 3.1));
+    q.x *= 1. + split;
+    cell = floor(q) + split * 57.;
+    vec2 inset = .5 - abs(fract(q) - .5);
+    inset.x /= 1. + split;
+    float edge = min(inset.x * 1.7, inset.y);
+    joint = (1. - smoothstep(.012, .012 + px, edge)) * min(1., .05 / max(px, .0001));
+    float settle = 1. - smoothstep(.22, .8, px);
+    plateTone = mix(.5, chance(cell), settle);
+    float lip = (1. - smoothstep(.03, .03 + px, edge)) * min(1., .05 / max(px, .0001)) - joint;
+    diffuseColor.rgb *= (.8 + .4 * plateTone) * (1. - .72 * joint) + .22 * max(0., lip);
   }
-  profile(inner, false);
-  profile(outer, true);
-  shape.closePath();
-  return shape;
+  if (vFinish.w > 0. && facing.y < .5) {
+    vec2 q = vec2(facing.x > facing.z ? vAt.z : vAt.x, vAt.y + .1) / vec2(.52, 1.5);
+    float px = footprint / .52;
+    vec2 cell = floor(q);
+    float occupied = step(1. - vFinish.w, chance(vec2(floor(cell.x / 6.), cell.y)));
+    vec2 pane = abs(fract(q) - .5);
+    float glass = (1. - smoothstep(.29 - px * .5, .29 + px * .5, pane.x)) *
+      (1. - smoothstep(.13 - px * .18, .13 + px * .18, pane.y));
+    float far = smoothstep(.45, 1.3, px);
+    glass = mix(glass, .14, far);
+    float warmth = mix(.35 + .95 * chance(cell + 11.), .8, far);
+    diffuseColor.rgb *= 1. - .8 * glass;
+    cabinLight = glass * occupied * warmth * vec3(1.9, .64, .085);
+  }`;
+
+const hullLight = /* glsl */`
+  vec3 warm = vec3(0.);
+  vec3 up = normalize(vOut);
+  // Wall washers climb each terrace in scallops.
+  if (vWash.y > 0.) {
+    float height = max(0., vAt.y - vWash.x);
+    float along = facing.x > facing.z ? vAt.z : vAt.x;
+    float beam = .3 + .7 * pow(abs(cos(along * .748)), 5. / (1. + height * .5));
+    warm += lampLight * vWash.y * exp(-height * .46) * beam * (1. - facing.y * facing.y);
+  }
+  float bay = smoothstep(9.3, 8.7, abs(vAt.x)) * smoothstep(5.6, 5.1, vAt.y);
+  float within = bay * smoothstep(1., -.6, vAt.z);
+  float strips = archLight(vAt.z, .55);
+  if (up.y > .7) {
+    float side = 8.2 - abs(vAt.x);
+    warm += lampLight * within * (.12 + .9 * strips / (1. + side * side * .2) + .6 / (1. + side * side * .5));
+    // The threshold catches the light that leaves the mouth.
+    warm += lampLight * bay * step(-3.4, vAt.y) * smoothstep(-.5, 1.5, vAt.z) * .42 * exp(-max(0., vAt.z) * .13);
+    float dx = abs(abs(vAt.x) - 4.435);
+    float dz = abs(fract(vAt.z / ${PITCH.toFixed(5)}) - .5) * ${PITCH.toFixed(5)};
+    float runway = step(0., vAt.z) * step(vAt.z, ${LIP.toFixed(1)}) * step(-3.4, vAt.y) * step(vAt.y, -2.6);
+    warm += lampLight * runway * 1.15 * exp(-(dx * dx * 1.1 + dz * dz * .55));
+  } else {
+    float toward = .5 + .5 * dot(up, normalize(vec3(-vAt.x, 1.5 - vAt.y, 0.) + .001));
+    warm += lampLight * within * (.05 + .95 * strips) * (.25 + .75 * toward);
+  }
+  if (vWash.z > 0.) {
+    // The honed deck mirrors the arches. Follow the ray to the first of the
+    // jamb, sloped roof and ceiling planes, all of which bound a convex bay.
+    vec3 ray = normalize(vAt - cameraPosition);
+    ray.y = max(.004, abs(ray.y));
+    ray.x += (plateTone - .5) * .02 + .0002;
+    float s = sign(ray.x), x = vAt.x * s, run = ray.x * s;
+    float t = min((8. - x) / run, (4. - vAt.y) / ray.y);
+    t = min(t, (7.28 - x - 1.749 * (vAt.y - 1.05)) / (run + 1.749 * ray.y));
+    float z = vAt.z + ray.z * t;
+    float grazing = pow(1. - ray.y, 5.);
+    float soft = .2 + .055 * t;
+    float lines = archLight(z, soft) * .24 / soft * smoothstep(.4, -.4, z) * smoothstep(-16.4, -15., z);
+    vec3 aft = vAt + ray * ((${AFT.toFixed(1)} - vAt.z) / min(ray.z, -.001));
+    float gate = step(z, ${AFT.toFixed(1)}) * exp(-dot(aft.xy - vec2(0., 1.), aft.xy - vec2(0., 1.)) * .11);
+    float mirror = (.045 + .8 * grazing) * vWash.z * (1. - .8 * joint);
+    totalEmissiveRadiance += vec3(2.6, .92, .16) * mirror * (lines + gate * .3) / (1. + max(0., vAt.z) * .09);
+  }
+  totalEmissiveRadiance += (diffuseColor.rgb + .012) * warm * 2.6 + cabinLight;`;
+
+// Floodlights on the upper deck graze the sculpture from below, so its ivory
+// stays readable while the whole face is turned away from the Sun. The light
+// is added after the instrument's own finish has been worked out.
+function floodlight(material) {
+  const finish = material.onBeforeCompile, key = material.customProgramCacheKey();
+  material.onBeforeCompile = function (shader, renderer) {
+    finish.call(this, shader, renderer);
+    shader.vertexShader = shader.vertexShader
+      .replace('void main() {', 'varying vec3 vAloft;\nvarying vec3 vAloftOut;\nvoid main() {')
+      .replace('#include <project_vertex>', `#include <project_vertex>
+        vAloft = (modelMatrix * vec4(transformed, 1.)).xyz;
+        vAloftOut = mat3(modelMatrix) * objectNormal;`);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('void main() {', 'varying vec3 vAloft;\nvarying vec3 vAloftOut;\nvoid main() {')
+      .replace('#include <emissivemap_fragment>', /* glsl */`#include <emissivemap_fragment>
+        vec3 plume = normalize(vAloftOut) * (gl_FrontFacing ? 1. : -1.);
+        float flood = 0.;
+        for (int i = 0; i < 4; i++) {
+          vec3 lamp = i < 2 ? vec3(11., 7., -9.) : vec3(33., 2., -10.);
+          if (i == 1 || i == 3) lamp.x = -lamp.x;
+          vec3 ray = lamp - vAloft;
+          float reach = dot(ray, ray);
+          flood += max(0., .1 + dot(plume, ray) / sqrt(reach)) / (1. + reach * .0125);
+        }
+        diffuseColor.rgb *= mix(.46, .2, smoothstep(0., 32., vAloft.y));
+        totalEmissiveRadiance += diffuseColor.rgb * vec3(1., .54, .22) * flood * 9.6;`);
+  };
+  material.customProgramCacheKey = () => 'floodlit ' + key;
+  material.needsUpdate = true;
 }
 
-function octagram(radius) {
-  const shape = new THREE.Shape();
+function berthSurface() {
+  const material = new THREE.MeshStandardMaterial({ vertexColors: true });
+  material.onBeforeCompile = shader => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', `#include <common>
+        attribute vec4 finish;
+        attribute vec3 wash;
+        varying vec3 vAt;
+        varying vec3 vOut;
+        varying vec4 vFinish;
+        varying vec3 vWash;`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        vAt = position;
+        vOut = normal;
+        vFinish = finish;
+        vWash = wash;`);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>' + litSurface)
+      .replace('#include <color_fragment>', '#include <color_fragment>' + hullColour)
+      .replace('#include <roughnessmap_fragment>',
+        'float roughnessFactor = clamp(vFinish.y + (plateTone - .5) * .22 + joint * .3, .08, 1.);')
+      .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vFinish.x;')
+      .replace('#include <emissivemap_fragment>', hullLight);
+  };
+  return material;
+}
+
+// The approach lights chase toward the berth over a constant base, so the
+// line never breaks. Long galleries share one box and draw their own panes.
+const pulse = /* glsl */`
+  uniform float seconds;
+  float swell(float phase) {
+    float beat = fract(phase + seconds * .56) - .5;
+    return phase < 0. ? 0. : exp(-260. * beat * beat);
+  }`;
+
+function lampMaterial(clock) {
+  return new THREE.ShaderMaterial({
+    uniforms: { seconds: clock },
+    vertexShader: pulse + /* glsl */`
+      attribute vec3 color;
+      attribute vec4 beat;
+      varying vec3 vLight;
+      varying vec3 vPane;
+      void main() {
+        vLight = mix(color, vec3(1., .86, .6), .8 * swell(beat.x));
+        vPane = vec3(beat.y > .5 ? position.z : position.x, position.y * 3.7 + beat.w, beat.z);
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.);
+      }`,
+    fragmentShader: /* glsl */`
+      varying vec3 vLight;
+      varying vec3 vPane;
+      void main() {
+        vec3 light = vLight;
+        if (vPane.z > 0.) {
+          float u = vPane.x / vPane.z, px = fwidth(u);
+          float cell = floor(u);
+          float level = fract(sin(cell * 71.7 + vPane.y * .0 + 3.) * 917.3);
+          float pane = 1. - smoothstep(.36 - px * .5, .36 + px * .5, abs(fract(u) - .5));
+          float dark = step(.13, level);
+          light *= mix(.1 + pane * dark * (.5 + .7 * level), .56, smoothstep(.5, 1.5, px));
+        }
+        gl_FragColor = vec4(light, 1.);
+        #include <colorspace_fragment>
+      }`,
+  });
+}
+
+// Small additive halos stand in for bloom, which this scene does not run.
+function halos(spots, clock) {
+  const geometry = new THREE.InstancedBufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute([-1,-1,0, 1,-1,0, 1,1,0, -1,1,0], 3));
+  geometry.setIndex([0, 1, 2, 0, 2, 3]);
+  geometry.setAttribute('spot', new THREE.InstancedBufferAttribute(new Float32Array(spots.flatMap(s => s.slice(0, 4))), 4));
+  geometry.setAttribute('tint', new THREE.InstancedBufferAttribute(new Float32Array(spots.flatMap(s => s.slice(4, 8))), 4));
+  geometry.instanceCount = spots.length;
+  const mesh = new THREE.Mesh(geometry, new THREE.ShaderMaterial({
+    uniforms: { seconds: clock },
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    vertexShader: pulse + /* glsl */`
+      attribute vec4 spot;
+      attribute vec4 tint;
+      varying vec2 vAcross;
+      varying vec3 vLight;
+      void main() {
+        vec4 eye = modelViewMatrix * vec4(spot.xyz, 1.);
+        float away = -eye.z;
+        float size = max(spot.w, away * .0045);
+        vLight = tint.rgb * (.8 + 1.1 * swell(tint.w)) * smoothstep(size * .8, size * 5., away);
+        vAcross = position.xy;
+        // Bring the card in front of the lamp that carries it.
+        eye.xyz *= 1. - min(.6, size) / max(away, 1.);
+        eye.xy += position.xy * size;
+        gl_Position = away < .5 ? vec4(2., 2., 2., 1.) : projectionMatrix * eye;
+      }`,
+    fragmentShader: /* glsl */`
+      varying vec2 vAcross;
+      varying vec3 vLight;
+      void main() {
+        float r = dot(vAcross, vAcross);
+        if (r >= 1.) discard;
+        float fall = 1. - r;
+        gl_FragColor = vec4(vLight * fall * fall * (.22 + .78 * exp(-r * 9.)), 1.);
+        #include <colorspace_fragment>
+      }`,
+  }));
+  mesh.name = 'Berth halos';
+  mesh.frustumCulled = false;
+  mesh.renderOrder = 1002;
+  return mesh;
+}
+
+// Ice crystals are fixed in space and wrap around the pilot. Their trails
+// are measured from the camera's own travel, so a paused craft leaves none
+// and a stopped clock hides them altogether.
+function crystals(clock) {
+  const count = 340, motes = new Float32Array(count * 4);
+  let seed = 9281;
+  for (let i = 0; i < motes.length; i++) {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    motes[i] = seed / 4294967296;
+  }
+  const geometry = new THREE.InstancedBufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute([-1,0,0, 1,0,0, 1,1,0, -1,1,0], 3));
+  geometry.setIndex([0, 1, 2, 0, 2, 3]);
+  geometry.setAttribute('mote', new THREE.InstancedBufferAttribute(motes, 4));
+  geometry.instanceCount = count;
+  const uniforms = {
+    eye: { value: new THREE.Vector3() }, trail: { value: 0 }, strength: { value: 0 },
+    pixel: { value: new THREE.Vector2(1, 1) },
+  };
+  const mesh = new THREE.Mesh(geometry, new THREE.ShaderMaterial({
+    uniforms, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    vertexShader: /* glsl */`
+      uniform vec3 eye;
+      uniform vec2 pixel;
+      uniform float trail, strength;
+      attribute vec4 mote;
+      varying vec3 vLight;
+      varying vec2 vAcross;
+      void main() {
+        vec3 box = vec3(34., 20., 64.);
+        vec3 at = eye + (fract(mote.xyz - eye / box) - vec3(.5, .5, .97)) * box;
+        vec4 head = projectionMatrix * viewMatrix * vec4(at, 1.);
+        vec4 tail = projectionMatrix * viewMatrix * vec4(at - vec3(0., 0., trail), 1.);
+        vec2 path = (head.xy / head.w - tail.xy / tail.w) / pixel;
+        float reach = length(path);
+        path = reach > .01 ? path / reach : vec2(0., 1.);
+        vec4 p = mix(tail, head, position.y);
+        float size = .5 + .6 * mote.w;
+        p.xy += (vec2(path.y, -path.x) * position.x + path * (position.y * 2. - 1.)) * size * pixel * p.w;
+        float near = smoothstep(2.4, 6., head.w) * (1. - smoothstep(30., 58., head.w));
+        vLight = mix(vec3(.62, .8, 1.), vec3(1., .72, .42), step(.5, mote.x)) *
+          strength * near * (.1 + .5 * mote.w * mote.w) / (1. + reach * .03);
+        vAcross = vec2(position.x, position.y);
+        gl_Position = head.w < 2.4 ? vec4(2., 2., 2., 1.) : p;
+      }`,
+    fragmentShader: /* glsl */`
+      varying vec3 vLight;
+      varying vec2 vAcross;
+      void main() {
+        gl_FragColor = vec4(vLight * (1. - vAcross.x * vAcross.x) * (.25 + .75 * vAcross.y), 1.);
+        #include <colorspace_fragment>
+      }`,
+  }));
+  mesh.name = 'Ice crystals';
+  mesh.frustumCulled = false;
+  mesh.renderOrder = 1003;
+  let last = 0, z = 0;
+  mesh.onBeforeRender = (renderer, scene, camera) => {
+    const now = clock.value, step = now - last;
+    uniforms.eye.value.setFromMatrixPosition(camera.matrixWorld);
+    const canvas = renderer.domElement;
+    uniforms.pixel.value.set(2 / Math.max(1, canvas.width), 2 / Math.max(1, canvas.height));
+    if (step > 0 && step < .5) {
+      const speed = Math.max(0, z - uniforms.eye.value.z) / step;
+      uniforms.trail.value += (Math.min(.42, speed * .05) - uniforms.trail.value) * Math.min(1, step * 6);
+    } else if (step) uniforms.trail.value = 0;
+    // Clear of the crystals before the runway.
+    uniforms.strength.value = now > 0 ? THREE.MathUtils.smoothstep(uniforms.eye.value.z, LIP + 8, LIP + 34) : 0;
+    last = now;
+    z = uniforms.eye.value.z;
+    mesh.material.uniformsNeedUpdate = true;
+  };
+  return mesh;
+}
+
+// The clear opening is fixed by the flight model. Everything else nests
+// around it, so each profile is the same path moved outward by d metres.
+function opening(d) {
+  const half = [[8+d, -3.06], [8+d, -.28], [7.86+d*.96, .47], [7.28+d*.86, 1.05],
+    [2.4+d*.36, 3.84+d*.92], [2.1+d*.33, 3.97+d], [1.75+d*.3, 4+d]];
+  return [...half.map(([x, y]) => [-x, y]), ...half.reverse()];
+}
+const hood = (d = 0) => {
+  const half = [[13.5+d, -4.4], [13.2+d, -2.3], [10+d*.9, 5.1+d*.3], [8.35+d*.6, 6.75+d]];
+  return [...half.map(([x, y]) => [-x, y]), ...half.reverse()];
+};
+
+function octagram(radius, rim = .84) {
   const points = r => Array.from({ length: 16 }, (_, i) => {
-    const a = (i + 1) * Math.PI / 8;
-    const d = i % 2 ? r * .76537 : r;
+    const a = (i + 1) * Math.PI / 8, d = i % 2 ? r * .76537 : r;
     return new THREE.Vector2(Math.cos(a) * d, Math.sin(a) * d);
   });
-  shape.setFromPoints(points(radius));
-  shape.closePath();
-  const hole = new THREE.Path(points(radius * .84).reverse());
-  hole.closePath();
-  shape.holes.push(hole);
+  const shape = new THREE.Shape(points(radius));
+  if (rim) shape.holes.push(new THREE.Path(points(radius * rim).reverse()));
   return shape;
+}
+
+// Outboard decks sweep aft and taper. Bending finished parts keeps galleries,
+// ribs and docking clamps seated on the same curve.
+function sweep(v) {
+  const reach = Math.max(0, Math.abs(v.x) - 23), t = reach / 44;
+  v.z -= reach * (.17 + .2 * t);
+  v.y -= .7 * t * t;
 }
 
 export function createApproach(scene) {
   const station = new THREE.Group();
   station.name = 'Simurgh • inbound berth';
   scene.add(station);
-  const { add, box, relief, finish } = fabrication(station);
-  const shadow = alloy(0x050c16, .28, .64), hull = alloy(0x172334);
-  const panel = alloy(0x24334a, .49, .39), steel = deckFinish();
-  const lapis = alloy(0x0b2658, .42, .25), brass = alloy(0xe0a45c, .68, .25);
-  const bronze = alloy(0x92532d, .61), ivory = alloy(0xe6d7ba, .28);
-  const amber = light(0xffad50, 4.7), filament = light(0xff963e, 1.55);
-  const ice = light(0x6fe6ff, 1.65);
-  const polygon = points => new THREE.Shape(points.map(([x,y]) => new THREE.Vector2(x,y)));
-  const inside = d => [8+d, 8+d, 8+d, 7.28+d, 2.4+d*.32, 4+d];
-  const outside = d => [10.94+d, 10.16+d, 9.93+d, 9.45+d, 6.6+d, 5.11+d];
-  const molding = (mat, path, low, high, z, depth, bevel) =>
-    relief(mat, portal(path(low), path(high)), z, depth, bevel);
+  const clock = { value: 0 };
+  const solids = fabric({ color: 3, finish: 4, wash: 3 });
+  const lamps = fabric({ color: 3, beat: 4 });
+  const spots = [];
+  const colour = new THREE.Color(), vertex = new THREE.Vector3();
 
-  // The sculpture is set back on the upper pressure hull. Its full-size
-  // keel ends behind the hangar bulkhead, clear of the approach corridor.
+  function bend(geometry, path) {
+    const position = geometry.attributes.position;
+    for (let i = 0; i < position.count; i++) {
+      path(vertex.fromBufferAttribute(position, i));
+      position.setXYZ(i, vertex.x, vertex.y, vertex.z);
+    }
+    geometry.computeVertexNormals();
+    return geometry;
+  }
+  function add(name, geometry, { at = [0, 0, 0], turn = 0, wash = [0, 0, 0], path } = {}) {
+    const [hex, metal, rough, plates, cabins] = tones[name];
+    if (turn) geometry.rotateZ(turn);
+    geometry.translate(...at);
+    if (path) bend(geometry, path);
+    solids.push(geometry, {
+      color: colour.set(hex).toArray(), finish: [metal, rough, plates, cabins], wash,
+    });
+  }
+  const box = (name, w, h, d, x, y, z, options = {}) =>
+    add(name, new THREE.BoxGeometry(w, h, d, options.cuts ?? 1), { at: [x, y, z], ...options });
+  function slab(name, points, front, depth, bevel = .1, { point, ...options } = {}) {
+    const shape = new THREE.Shape(points.map(([x, y]) => new THREE.Vector2(x, y)));
+    const geometry = new THREE.ExtrudeGeometry(shape, {
+      depth: depth - bevel * 2, bevelEnabled: bevel > 0, bevelSize: bevel,
+      bevelThickness: bevel, bevelOffset: -bevel, bevelSegments: 1,
+    });
+    if (point) {
+      // Blades narrow from front to back as well as from side to side.
+      const p = geometry.attributes.position, middle = depth / 2 - bevel, [root, tip] = point;
+      for (let i = 0; i < p.count; i++) {
+        const t = Math.min(1, Math.max(0, (p.getY(i) - tip) / (root - tip)));
+        p.setZ(i, middle + (p.getZ(i) - middle) * (.04 + .96 * t));
+      }
+      geometry.computeVertexNormals();
+    }
+    add(name, geometry, { at: [0, 0, front - depth + bevel], ...options });
+  }
+  const frame = (name, inner, outer, front, depth, bevel, options) =>
+    slab(name, [...inner, ...outer.slice().reverse()], front, depth, bevel, options);
+  function loft(name, a, b, za, zb, options) {
+    const points = [];
+    for (let i = 0; i < a.length - 1; i++) {
+      const p = [...a[i], za], q = [...a[i+1], za], r = [...b[i], zb], s = [...b[i+1], zb];
+      // The panels twist a little, so port and starboard split alike.
+      if (i * 2 < a.length - 1) points.push(...p, ...r, ...q, ...q, ...r, ...s);
+      else points.push(...p, ...r, ...s, ...p, ...s, ...q);
+    }
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(points, 3));
+    geometry.computeVertexNormals();
+    add(name, geometry, options);
+  }
+  function lamp(light, geometry, { at = [0, 0, 0], turn = 0, phase = -1, pane = 0, aft = 0, path } = {}) {
+    if (turn) geometry.rotateZ(turn);
+    geometry.translate(...at);
+    if (path) bend(geometry, path);
+    lamps.push(geometry, { color: light, beat: [phase, aft, pane, 0] });
+  }
+  const strip = (light, w, h, d, x, y, z, options = {}) =>
+    lamp(light, new THREE.BoxGeometry(w, h, d, options.cuts ?? 1), { at: [x, y, z], ...options });
+  const glow = (x, y, z, size, light, level, phase = -1) =>
+    spots.push([x, y, z, size, ...light.map(c => c * level), phase]);
+
+  // The sculpture stands behind the hangar bulkhead at one uniform scale.
+  // Its prow clears the hood and its keel returns below the pressure hull.
   const crown = new THREE.Group();
   crown.name = 'Simurgh • exterior twin receivers';
-  crown.scale.set(15.8, 12.9, 15.8);
-  crown.position.set(0, -19.35, 3.28);
+  crown.scale.setScalar(24.5);
+  crown.position.set(0, -35.6, 17.2);
   station.add(crown);
   createInstrument(crown, { exterior: true });
+  const lit = new Set();
+  crown.traverse(({ material }) => { if (material?.isMeshStandardMaterial) lit.add(material); });
+  for (const material of lit) floodlight(material);
 
-  // A continuous pressure shell behind the bolted, stepped armour fascia.
-  relief(hull, portal(inside(.75), outside(.2)), -.85, 21.3, .07);
-  relief(steel, portal(inside(.21), outside(.04)), .05, .98, .055);
-  relief(hull, portal(inside(.37), outside(-.28)), .13, .12, .034);
-  molding(bronze, outside, -.17, -.052, .147, .095, .017);
-  molding(brass, inside, .2, .32, .157, .2, .019);
-  molding(shadow, inside, .01, .18, .11, 1.05, .01);
-  molding(filament, inside, .055, .094, .133, .055, .007);
+  // A faceted hood steps down to the clear opening through one deep splay.
+  frame('hull', opening(1.5), hood(), .1, 4.4, .16, { wash: [-3.6, .8, 0] });
+  frame('slate', opening(1.72), hood(-.62), .42, .5, .12, { wash: [-3.6, .6, 0] });
+  frame('brass', opening(1.42), opening(1.55), .5, .5, .03);
+  loft('hull', opening(1.42), opening(.3), .3, -1.6);
+  frame('brass', opening(.2), opening(.34), -1.5, .3, .025);
+  frame('hull', opening(.7), hood(-1.2), -1.8, 15, 0);
+  lamp(amber, ribbon(opening(.86), opening(.98), -.22, -.42));
+  lamp(amber, ribbon(opening(.06), opening(.2), -1.46));
 
-  // Five roof trusses recede at equal spacing. Each contains a separate
-  // narrow emitter set into the inner edge of its brass shoe.
+  // Five trusses recede at equal spacing, each with a recessed light.
   for (let i = 0; i < 5; i++) {
-    const z = -1.46 - 3.34*i;
-    molding(panel, inside, .03, .85, z, .48, .044);
-    molding(bronze, inside, .01, .27, z+.056, .5, .018);
-    molding(amber, inside, .068, .151, z+.082, .19, .01);
-    molding(brass, inside, .6, .66, z+.049, .08, .009);
+    const z = FIRST_ARCH - .16 - ARCHES * i;
+    frame('slate', opening(.05), opening(.9), z, .62, .06);
+    frame('brass', opening(.0), opening(.06), z + .06, .5, .015);
+    frame('bronze', opening(.42), opening(.5), z + .04, .1, .015);
+    lamp(amber, ribbon(opening(.08), opening(.28)), { at: [0, 0, z + .07] });
     for (const side of sides) {
-      box(hull, .98, .52, .89, side*8.31, -2.74, z-.28);
-      box(steel, .67, .18, .91, side*8.23, -2.42, z-.28);
-      box(amber, .28, .064, .08, side*8.23, -2.7, z+.19);
+      slab('steel', [[7.35, -3], [8.6, -3], [8.6, -1.7], [7.85, -1.9]].map(([x, y]) => [side * x, y]), z + .14, .8, .05);
+      strip(amber, .34, .07, .05, side * 7.8, -2.55, z + .17);
     }
   }
-
-  // Persian eight-point stars with narrow cut-through centers and a lapis backing.
-  for (const z of [.21, -4.62, -11.3]) {
-    box(lapis, 4.13, .85, .21, 0, 4.49, z);
-    for (const h of [4.076, 4.897]) box(brass, 4.2, .053, .09, 0, h, z+.12);
-    for (let j = -2; j <= 2; j++) {
-      const radius = j === 0 ? .67 : .46;
-      const reliefStar = new THREE.ExtrudeGeometry(octagram(radius), {
-        depth: .068, bevelThickness: .012, bevelSize: .012, bevelSegments: 1,
-      });
-      add(brass, reliefStar, j*.799, 4.49, z+.13);
-      box(j ? steel : filament, .185, .185, .056, j*.799, 4.49, z+.12, Math.PI/4);
-    }
-  }
-
-  // Carrier decks sweep aft from the threshold. Stepped leading edges,
-  // long galleries and scattered cabin windows keep the scale legible.
-  box(shadow, 31, 1.65, 26.8, 0, -3.98, -11.9);
-  box(panel, 24.7, .51, 27.8, 0, -3.34, -11.7);
-  box(brass, 24.76, .074, .12, 0, -3.32, 2.24);
-  box(panel, 22.8, 1.38, 15.25, 0, 5.64, -14.7);
   for (const side of sides) {
-    const part = (mat, points, front, depth, bevel) =>
-      relief(mat, polygon(points.map(([x,y]) => [side*x,y])), front, depth, bevel);
-    const block = (mat, w, h, d, x, y, z, angle = 0) =>
-      box(mat, w, h, d, x*side, y, z, angle*side);
-    part(hull, [[8.95,-3.75],[19,-3.75],[18.7,-.27],[16.84,2.61],[7.8,2.61]], -.97, 21, .095);
-    part(panel, [[6.9,2.4],[15,2.4],[13.38,5.88],[6.16,6.16]], -3.2, 17, .083);
-    part(shadow, [[15,-3.76],[33.1,-3.01],[36,-1.51],[33,.07],[21,1.52],[15.2,1.52]], -4, 17.8, .12);
-    part(panel, [[16.9,-.82],[37.65,-1.68],[37.65,-1.06],[17,.81]], -3.78, 17.11, .105);
-    part(hull, [[17.15,.48],[32,-.75],[30,.28],[17.15,1.59]], -5.35, 13.6, .06);
-    block(panel, 9.7, .53, 23.1, 14.05, -3.18, -10.67);
-    block(brass, 9.85, .072, .11, 14.05, -3.04, .95);
-    block(bronze, 20.2, .089, .17, 27.01, -1.25, -3.58, -.043);
-    block(steel, 7.9, .43, .49, 12.81, 2.33, -.79);
-    block(shadow, 6.70, .61, .23, 13.25, 1.31, -.86);
-    block(brass, 6.73, .042, .09, 13.25, 1.04, -.72);
-    for (let j = 0; j < 18; j++) {
-      const x = 10.35 + .34*j;
-      block(j % 4 === 0 ? filament : amber, .262, .173, .09, x, 1.31, -.73);
-      if (j%3 === 0) block(steel, .113, 3.82, .22, x, -1.07, -.83);
-      if (j%5 !== 0) block(j%3 ? filament : amber, .166, .2, .08, x+.17, -2.45, -.76);
-    }
-    for (let j = 0; j < 40; j++) {
-      const x = 18.4 + .46*j, y = .41 - .093*(x-18.4);
-      if (j%9 === 0) continue;
-      block(j%5 ? filament : amber, .35, .108, .09, x, y, -3.62, -.093);
-    }
-    for (let j = 0; j < 8; j++) {
-      block(steel, .37, 2.36 - .155*j, .54, 19.25+j*2.11, -2.02, -4, -.21);
-      block(hull, .24, 3.15, .36, 7.43+j*.84, 4.04, -3.04, .22);
-      for (let k = 0; k < 2; k++) {
-        block((j+k)%3 ? amber : filament, .246, .168, .13, 7.73+j*.84-k*.16, 3.15+k*.78, -2.96);
-      }
-    }
+    // A service gallery crosses the ribs at the height of a parked craft.
+    box('steel', .95, .1, 15.6, side * 7.55, -.42, -8.2);
+    box('brass', .05, .06, 15.6, side * 7.1, .42, -8.2);
+    strip(candle, .06, .07, 15.4, side * 7.12, -.5, -8.2, { pane: 1.1, aft: 1 });
+    for (let j = 0; j < 9; j++) box('bronze', .05, .84, .05, side * 7.1, 0, -.9 - j * 1.82);
+  }
 
-    // Armoured feet, captive bolts and threshold beacons.
-    part(steel, [[8.69,-3],[11.69,-3],[11.37,-2.3],[8.87,-2.3]], .61, 2, .044);
-    block(bronze, 2.45, .08, .31, 10.11, -2.33, .57);
-    for (const x of [9.62,10.15,10.68]) block(amber, .197, .126, .048, x, -2.66, .68);
+  // An eight-point rose window backs the bay and holds the runway's centre.
+  box('hull', 17.4, 8.6, .4, 0, .7, AFT - .25);
+  for (let i = -6; i <= 6; i++) if (Math.abs(i) > 2) box('slate', .34, 8, .3, i * 1.22, .6, AFT + .1);
+  const rose = (name, radius, rim, depth, y, z) => add(name, new THREE.ExtrudeGeometry(octagram(radius, rim), {
+    depth, bevelEnabled: true, bevelSize: .03, bevelThickness: .03, bevelSegments: 1,
+  }), { at: [0, y, z] });
+  lamp(amber, new THREE.ExtrudeGeometry(octagram(2.5, .93), { depth: .04, bevelEnabled: false }), { at: [0, .95, AFT + .02] });
+  rose('lapis', 2.3, 0, .05, .95, AFT + .02);
+  rose('brass', 2.26, .94, .16, .95, AFT + .06);
+  rose('brass', 1.62, .92, .12, .95, AFT + .1);
+  lamp(candle, new THREE.ExtrudeGeometry(octagram(1.42, .93), { depth: .05, bevelEnabled: false }), { at: [0, .95, AFT + .12] });
+  rose('brass', .8, .62, .1, .95, AFT + .12);
+  for (const side of sides) strip(candle, .07, 6.4, .06, side * 3.05, .5, AFT + .08);
+
+  // Persian eight-point stars on the lintel, over an inlaid lapis course.
+  slab('lapis', [[-3.5, 5.28], [3.5, 5.28], [3.1, 6.28], [-3.1, 6.28]], .5, .14, .03);
+  frame('brass', [[-3.5, 5.28], [-3.1, 6.28], [3.1, 6.28], [3.5, 5.28]],
+    [[-3.66, 5.2], [-3.2, 6.38], [3.2, 6.38], [3.66, 5.2]], .56, .16, .02);
+  for (let j = -3; j <= 3; j++) {
+    const radius = j ? .37 : .47;
+    add('brass', new THREE.ExtrudeGeometry(octagram(radius, .74), {
+      depth: .07, bevelEnabled: true, bevelThickness: .015, bevelSize: .015, bevelSegments: 1,
+    }), { at: [j * .86, 5.78, .5] });
+    strip(j ? candle : amber, .2, .2, .05, j * .86, 5.78, .52, { turn: Math.PI / 4 });
+  }
+
+  // Three terraces climb from the threshold to the wing roots. Lit cabins,
+  // slanted buttresses and long galleries set the size of a person.
+  const mirrored = (side, points) => points.map(([x, y]) => [side * x, y]);
+  for (const side of sides) {
+    const terrace = (name, points, front, depth, bevel, options) =>
+      slab(name, mirrored(side, points), front, depth, bevel, options);
+    const block = (name, w, h, d, x, y, z, options = {}) =>
+      box(name, w, h, d, side * x, y, z, { ...options, turn: side * (options.turn ?? 0) });
+
+    terrace('cabins', [[11, -4.4], [25.6, -4.4], [25.2, -1.7], [22.9, 3.5], [9, 3.5]], -1.5, 22, .22, { wash: [-3.3, .85, 0] });
+    terrace('slate', [[9.4, 3.1], [23.4, 3.1], [22.9, 4], [9.2, 4]], -1.1, 22, .12);
+    terrace('city', [[4.4, 3.4], [20.8, 3.4], [17.6, 8.1], [4.4, 8.1]], -5, 21, .2, { wash: [4, .7, 0] });
+    terrace('slate', [[4, 7.8], [18.1, 7.8], [17.4, 8.6], [4, 8.6]], -4.7, 21, .12);
+    terrace('cabins', [[6.4, 8.2], [15.6, 8.2], [13, 12.2], [7.4, 12.2]], -10.5, 17, .2, { wash: [8.6, .8, 0] });
+    terrace('slate', [[7, 12], [13.4, 12], [12.8, 12.7], [7.3, 12.7]], -10.2, 17, .1);
+    for (const [w, x, y, z] of [[13.4, 16.1, 4.06, -.98], [13.2, 10.8, 8.66, -4.58], [5.8, 10.1, 12.76, -10.1]]) {
+      block('brass', w, .1, .12, x, y, z);
+    }
+    for (let j = 0; j < 6; j++) {
+      block('slate', .5, 7, .7, 12.4 + j * 2.2, -.5, -1.4, { turn: .06 + .012 * j, wash: [-3.3, .7, 0] });
+    }
     for (let j = 0; j < 5; j++) {
-      const x = 9.99-.226*j, y = -1.95+.617*j;
-      add(brass, new THREE.CylinderGeometry(.078,.084,.09,8).rotateX(Math.PI/2), side*x, y, .191);
-      block(shadow, .088, .019, .027, x, y, .245, .57);
+      block('slate', .42, 4.6, .6, 6.4 + j * 2.75, 5.8, -4.9, { turn: .05 + .05 * j, wash: [4, .6, 0] });
+    }
+    strip(amber, 11.4, .34, .1, side * 16.6, 2.2, -1.42, { pane: .62 });
+    strip(amber, 10.2, .3, .1, side * 11.4, 7.05, -4.92, { pane: .58 });
+    block('bronze', 11.6, .07, .16, 16.6, 1.92, -1.36);
+
+    // Outboard docks, layered like primary feathers.
+    const swept = { path: sweep };
+    terrace('hull', [[22, -4.7], [44, -4.2], [60, -3.1], [68, -2.2], [68, -1.85], [58, -1.35], [22, -.9]], -4, 16, .2, { ...swept, wash: [-4.5, .5, 0] });
+    terrace('slate', [[21, -1.2], [57, -1.62], [54, -.9], [21, -.35]], -3.6, 15, .1, swept);
+    terrace('cabins', [[21, -.6], [48, -1], [46, .75], [21, 1.6]], -5.2, 12, .16, { ...swept, wash: [-.6, .5, 0] });
+    terrace('slate', [[21, 1.5], [46.5, .62], [45, 1.15], [21, 2.2]], -4.9, 12, .08, swept);
+    terrace('hull', [[24, 1.9], [37, 1.3], [35, 3.1], [25, 3.9]], -7, 8, .14, { ...swept, wash: [1.8, .5, 0] });
+    block('hull', 2.6, 1.6, 4, 40.6, 1.7, -10, swept);
+    block('slate', 1.5, 2.6, 2.4, 29.4, 4.4, -11, swept);
+    block('brass', 35, .09, .14, 38.8, -1.35, -3.52, { ...swept, cuts: 10, turn: -.0125 });
+    strip(amber, 31, .3, .1, side * 38.5, -2.35, -3.95, { path: sweep, pane: .7, cuts: 10, turn: side * .018 });
+    strip(amber, 22, .26, .1, side * 34, .42, -5.14, { path: sweep, pane: .66, cuts: 8, turn: side * -.03 });
+    for (let j = 0; j < 7; j++) {
+      const x = 25 + j * 5.2;
+      block('slate', .7, 3 - j * .16, .5, x, -2.75 + j * .05, -3.8, { ...swept, wash: [-4.5, .7, 0] });
+    }
+    for (const x of [31, 41, 51]) {
+      terrace('keel', [[x-1.8, -4.1], [x+1.8, -4], [x+1.2, -6], [x-1.2, -6]], -5.4, 5, .12, swept);
+      strip(candle, 1.6, .12, 3, side * x, -6.08, -8, { path: sweep });
+    }
+
+    // Aprons beside the runway carry the couriers already home.
+    terrace('slate', [[8.75, -4.1], [21.5, -4.1], [21.5, -3.3], [8.75, -3.3]], 9.4, 12, .12);
+    terrace('keel', [[8.75, -5], [19, -5], [20.8, -4.1], [8.75, -4.1]], 8.6, 11, .1);
+    block('brass', 12.7, .07, .1, 15.1, -3.32, 9.43);
+    strip(amber, 11.4, .13, .1, side * 15.1, -3.72, 9.43, { pane: .95 });
+    strip(candle, .1, .08, 9.6, side * 21.3, -3.24, 4.4, { pane: 1.2, aft: 1 });
+    courier(side * 14.8, -2.55, 4.6, .62, side * -.35);
+    for (const [x, y, z, size] of [[12.4, -3, -.8, 1.2], [21.4, -3, -.8, 1.2], [5.2, 8.9, -5, .8], [17.2, 8.9, -5, .8]]) {
+      strip(amber, .5, .16, .3, side * x, y, z);
+      glow(side * x, y, z + .3, size, flame, .3);
+    }
+    for (const [x, y, h] of [[21.4, 5, 3.4], [8.2, 13.6, 4], [36, 3, 2.6]]) {
+      block('steel', .26, h, .26, x, y + h * .4, -13);
+      strip([1.5, 1.35, 1.1], .3, .3, .3, side * x, y + h * .9 + .1, -13);
+      glow(side * x, y + h * .9 + .1, -12.6, .8, [1, .9, .72], .5);
     }
   }
+  box('hull', 9.6, 5, 14, 0, 5.2, -14);
+  slab('slate', [[-4.6, 6.6], [4.6, 6.6], [3.4, 8.5], [-3.4, 8.5]], -4.4, 12, .14, { wash: [6.8, .6, 0] });
 
-  // Ribbed aft wall and a survey craft in its cradle, framed through the
-  // runway arches. The twin swept vanes share the courier's keel profile.
-  box(shadow, 19.6, 8, .41, 0, .5, -16.205);
-  for (let i = -15; i <= 15; i++) {
-    const x = .53*i;
-    box(hull, .45, 7.1, .091, x, .52, -15.91);
-    if (i%4 === 0) box(bronze, .043, 7.1, .057, x, .52, -15.83);
-  }
-  for (const [material, radius, height, y] of [
-    [shadow, 3.21, .14, -2.93], [brass, 3.12, .058, -2.838],
-    [panel, 3.03, .21, -2.72], [filament, 2.95, .038, -2.61],
-    [lapis, 2.89, .1, -2.55], [ice, 2.06, .03, -2.492],
-    [hull, 1.97, .07, -2.45],
-  ]) add(material, new THREE.CylinderGeometry(radius, radius, height, 64), 0, y, -12.4);
+  // The lower hull steps in toward a keel, completing the bird below deck.
+  box('keel', 44, 1.2, 21, 0, -4.4, -11.5, { wash: [-5, .3, 0] });
+  slab('keel', [[-21, -4.9], [21, -4.9], [15.5, -7.9], [-15.5, -7.9]], -2.4, 18, .2, { wash: [-7.8, .35, 0] });
+  slab('city', [[-13, -7.7], [13, -7.7], [8, -11.2], [-8, -11.2]], -5, 13, .2, { wash: [-11, .4, 0] });
+  strip(amber, 30, .22, .1, 0, -7.55, -2.36, { pane: .8 });
+  strip(candle, 13.6, .2, .1, 0, -10.8, -4.96, { pane: .8 });
+  const keel = (name, w, top, tip, front, depth) =>
+    slab(name, [[-w, top], [0, top + 1.6], [w, top], [w * .34, top - 6], [0, tip], [-w * .34, top - 6]], front, depth, .12, { point: [-13.6, -25] });
+  keel('ivory', 3.5, -10.9, -23.6, -7.4, 3.4);
+  keel('brass', 1.9, -10.6, -25, -7, 4.2);
+  keel('lapis', .62, -11.4, -18, -6.8, 4.6);
   for (const side of sides) {
-    box(steel, .255, .81, .6, side*.92, -2.11, -12.39, side*.21);
-    for (let i = 0; i < 2; i++) {
-      const y = -1.025 - i*.32;
-      const x = side * (2.83 - i*.17);
-      const fin = new THREE.Shape();
-      fin.moveTo(0, -1.98);
-      fin.bezierCurveTo(.24*side, y+.26, 1.87*side, y-.98, x, y);
-      fin.bezierCurveTo(2.07*side, y-.99, .45*side, -1.47, 0, -1.98);
-      fin.closePath();
-      relief(brass, fin, -11.96-i*.26, .94, .051);
-      relief(ivory, fin, -11.9-i*.26, .075, .015);
+    for (let j = 0; j < 3; j++) {
+      slab(j % 2 ? 'steel' : 'ivory', mirrored(side, [[2.6 + j * 2.1, -10.6 + j * .9], [4.4 + j * 2.2, -10 + j],
+        [6.9 + j * 2.5, -15.8 + j * 1.9], [3.8 + j * 2, -13.6 + j * 1.1]]), -8.2 - j * .8, .5, .1);
     }
-    box(ice, .69, .046, .12, side*.97, -1.805, -11.96);
   }
-  add(lapis, new THREE.SphereGeometry(1,24,12).scale(.53,.36,.83), 0,-1.38,-12.24);
-  relief(brass, polygon([[0,-2.1],[-.45,-1.28],[0,-1.47],[.45,-1.28]]), -11.39, .84, .036);
-  relief(lapis, polygon([[0,-2],[-.32,-1.39],[0,-1.51],[.32,-1.39]]), -11.325, .09, .024);
 
-  // The inlaid panels span the full runway from the lip at +38 to the
-  // rear wall at -16. An undertray keeps the narrow joints dark at grazing angles.
-  box(shadow, 16, .56, 54, 0, -3.36, 11);
-  for (let row = 0; row < 27; row++) {
-    const z = -15 + row*2;
-    for (let i = 0; i < 8; i++) box(steel, 1.983, .085, 1.981, i*2-7, -3.0425, z);
+  // Dais and courier at the end of the route.
+  for (const [name, radius, height, y] of [
+    ['shadow', 3.2, .14, -2.93], ['brass', 3.12, .06, -2.84], ['slate', 3.03, .2, -2.72],
+    ['lapis', 2.86, .1, -2.57], ['steel', 1.9, .08, -2.5],
+  ]) add(name, new THREE.CylinderGeometry(radius, radius, height, 48), { at: [0, y, -12.4] });
+  lamp(candle, new THREE.CylinderGeometry(3.06, 3.06, .05, 48, 1, true), { at: [0, -2.61, -12.4] });
+  lamp(ice, new THREE.RingGeometry(1.95, 2.2, 48).rotateX(-Math.PI / 2), { at: [0, -2.51, -12.4] });
+  courier(0, -1.35, -12.3, 1, 0);
+
+  // Runway. Slabs, joints and pools of light are drawn by its surface.
+  box('deck', 15.7, .5, 54, 0, DECK - .25, 11, { wash: [0, 0, 1] });
+  box('keel', 13.6, .5, 40, 0, -3.72, 17.6);
+  slab('slate', [[-8.05, -3.62], [8.05, -3.62], [8.05, -2.94], [-8.05, -2.94]], LIP + .45, .9, .14);
+  strip(amber, 14.4, .15, .06, 0, -3.27, LIP + .46, { pane: .6 });
+  for (const side of sides) {
+    box('slate', .5, .3, 54, side * 7.72, -2.93, 11);
+    box('brass', .07, .05, 54, side * 7.44, -2.965, 11);
+    strip(candle, .1, .05, 53, side * 7.72, -2.765, 11, { pane: 2, aft: 1 });
+    box('brass', .05, .02, 37, side * 4.09, DECK + .004, 19);
+    box('brass', .05, .02, 37, side * 4.78, DECK + .004, 19);
+    box('brass', .09, .02, 9.4, side * .5, DECK + .004, -5);
+    box('hull', .8, .9, 38, side * 5.4, -3.95, 18.6);
+    for (let j = 0; j < 4; j++) box('ivory', .5, .02, 2.6, side * (.95 + j * .86), DECK + .004, 35.6);
+  }
+  for (let j = 0; j < 7; j++) box('slate', 14.6, .5, .5, 0, -4.05, 4 + j * 5.4);
+  for (let j = 0; j < 8; j++) box('brass', .12, .02, 1.5, 0, DECK + .004, 4 + j * 3.7);
+  for (let i = 0; i < ROWS; i++) {
+    const z = (i + .5) * PITCH;
     for (const side of sides) {
-      const x = side*7.69;
-      box(hull, .61, .181, 1.983, x, -2.936, z);
-      box(brass, .09, .033, 1.974, side*7.45, -2.842, z);
-      box(filament, .113, .071, .344, x, -2.829, z);
-      if (z < 0) {
-        box(panel, .85, .47, 1.99, x, -2.71, z);
-        box(amber, .132, .084, .436, side*7.259, -2.68, z);
+      box('bronze', .56, .05, .92, side * 4.435, -2.975, z);
+      strip(amber, .42, .07, .78, side * 4.435, -2.935, z, { phase: i / ROWS });
+      glow(side * 4.435, -2.86, z, .8, flame, .2, i / ROWS);
+    }
+  }
+  // Free-flying markers carry the same two lines out along the approach.
+  for (let i = 0; i < MARKERS.pairs; i++) {
+    const z = MARKERS.first + i * MARKERS.pitch, phase = z / LIP;
+    for (const side of sides) {
+      const x = side * MARKERS.x;
+      add('ivory', new THREE.OctahedronGeometry(1).scale(.2, .62, .34), { at: [x, -3.5, z] });
+      add('brass', new THREE.OctahedronGeometry(1).scale(.5, .07, .2), { at: [x, -3.34, z] });
+      strip(amber, .26, .08, .5, x, -2.96, z, { phase });
+      glow(x, -2.92, z, .75, flame, .3, phase);
+    }
+  }
+  glow(0, .2, -5, 9, flame, .09);
+
+  function courier(x, y, z, scale, yaw) {
+    const place = geometry => geometry.scale(scale, scale, scale).rotateY(yaw);
+    const at = [x, y, z];
+    add('ivory', place(new THREE.SphereGeometry(1, 14, 9).scale(.62, .34, 1.25)), { at });
+    add('lapis', place(new THREE.SphereGeometry(1, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2).scale(.46, .42, .72).translate(0, .14, .2)), { at });
+    add('brass', place(new THREE.OctahedronGeometry(1).scale(.2, .14, 1.9).translate(0, -.24, .2)), { at });
+    for (const side of sides) {
+      for (let k = 0; k < 2; k++) {
+        const skin = [], edge = [], cuts = 9;
+        const section = t => {
+          const u = side * (.35 + (2.5 - k * .5) * t);
+          const h = -.12 - k * .2 + .95 * t * t - .5 * Math.sin(t * Math.PI) * (.6 + k * .3);
+          const sweepBack = -.35 - k * .4 - 1.1 * t * t, chord = (1.15 - k * .2) * (1 - t) ** .7 + .02;
+          return [[u, h, sweepBack + chord], [u, h + .07 * (1 - t), sweepBack], [u, h, sweepBack - chord * .8]];
+        };
+        for (let i = 0; i < cuts; i++) {
+          const a = section(i / cuts), b = section((i + 1) / cuts);
+          for (const [p, q, r, s] of [[a[0], b[0], a[1], b[1]], [a[1], b[1], a[2], b[2]], [a[2], b[2], a[0], b[0]]]) {
+            const quad = side > 0 ? [p, q, r, r, q, s] : [p, r, q, q, r, s];
+            skin.push(...quad.flat());
+          }
+          edge.push(new THREE.Vector3(...a[0]));
+        }
+        edge.push(new THREE.Vector3(...section(1)[0]));
+        const wing = new THREE.BufferGeometry();
+        wing.setAttribute('position', new THREE.Float32BufferAttribute(skin, 3));
+        wing.computeVertexNormals();
+        add('ivory', place(wing), { at });
+        add('brass', place(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(edge), 9, .035, 4)), { at });
       }
+      lamp(ice, place(new THREE.BoxGeometry(.5, .06, .08).translate(side * .75, -.2, -1.1)), { at });
     }
   }
-  for (const side of sides) {
-    for (const x of [4.08,4.79,6.86]) box(bronze, .046, .02, 38, side*x, -2.992, 19);
-    box(shadow, .62, .022, 38, side*4.435, -2.991, 19);
-    box(brass, .129, .045, 9.45, side*.56, -2.993, -4.725);
-    box(filament, .052, .021, 9.45, side*.56, -2.963, -4.725);
-    for (let i = 0; i < 6; i++) {
-      box(panel, .57, .26, 6.31, side*6.64, -3.58, 3.16+6.33*i);
-      box(steel, 15.9, .17, .21, 0, -3.46, 2.95 + 6.32*i + side*.54);
-    }
-  }
-  const rows = 24;
-  const guides = new THREE.InstancedMesh(new THREE.BoxGeometry(.424, .074, .781), amber, rows*2);
-  guides.name = 'Paired approach lights';
-  const matrix = new THREE.Matrix4();
-  for (let i = 0; i < rows; i++) {
-    const z = (i+.5) * 38 / rows;
-    for (const side of sides) {
-      const x = side*4.435;
-      box(bronze, .546, .052, .912, x, -2.963, z);
-      guides.setMatrixAt(i*2 + (side > 0 ? 1 : 0), matrix.makeTranslation(x, -2.929, z));
-    }
-  }
-  finish();
-  station.add(guides);
-  const colour = new THREE.Color();
+
+  const berth = new THREE.Mesh(solids.build(), berthSurface());
+  berth.name = 'Berth';
+  const lights = new THREE.Mesh(lamps.build(), lampMaterial(clock));
+  lights.name = 'Paired approach lights';
+  station.add(berth, lights, halos(spots, clock), crystals(clock));
+
   function update(time) {
-    // Constant base intensity preserves a continuous line through each pulse.
-    for (let i = 0; i < rows; i++) {
-      const phase = (i/rows + time*.56) % 1;
-      const gain = .76 + 1.65 * Math.exp(-260 * (phase-.5)**2);
-      colour.setScalar(gain);
-      guides.setColorAt(i*2, colour);
-      guides.setColorAt(i*2+1, colour);
-    }
-    guides.instanceColor.needsUpdate = true;
+    if (Number.isFinite(time)) clock.value = time;
   }
-  update(0);
-  guides.instanceColor.setUsage(THREE.DynamicDrawUsage);
   return { update };
+}
+
+// A band between two matching profiles, facing the pilot. Different depths
+// lay it along the splay.
+function ribbon(inner, outer, near = 0, far = near) {
+  const points = [];
+  for (let i = 0; i < inner.length - 1; i++) {
+    const [a, b, c, d] = [[...inner[i], far], [...inner[i+1], far], [...outer[i], near], [...outer[i+1], near]];
+    points.push(...a, ...b, ...c, ...c, ...b, ...d);
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(points, 3));
+  geometry.computeVertexNormals();
+  return geometry;
 }
