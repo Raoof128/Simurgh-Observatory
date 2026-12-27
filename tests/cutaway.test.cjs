@@ -47,3 +47,31 @@ test('both wing tips stay inside the figure at every shape', async () => {
     assert.ok(fov >= lens.fov && across >= lens.span - 1e-9, `${shape} ${across}`);
   }
 });
+
+test('a small screen drops the picture and keeps the spoken line', async () => {
+  const { createCutaway } = await load();
+  const element = name => ({
+    name, children: [], parent: null, textContent: '',
+    setAttribute(key, value) { this[key] = value; },
+    getContext: () => null,
+    append(...items) {
+      for (const item of items) {
+        item.parent?.children.splice(item.parent.children.indexOf(item), 1);
+        item.parent = this;
+        this.children.push(item);
+      }
+    },
+  });
+  globalThis.document = { createElement: element };
+  try {
+    const cutaway = createCutaway();
+    cutaway.describe(middle(1), [false, false]);
+    const words = cutaway.view(true);
+    assert.equal(words.role, 'status');
+    assert.match(words.children.map(line => line.textContent).join(' '), /Left #5 .* Right #5 /);
+    element('panel').append(words);
+    assert.ok(!cutaway.figure.children.includes(words));
+    assert.equal(cutaway.view(false), cutaway.figure);
+    assert.ok(cutaway.figure.children.includes(words));
+  } finally { delete globalThis.document; }
+});

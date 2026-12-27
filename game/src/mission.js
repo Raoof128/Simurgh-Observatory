@@ -270,7 +270,7 @@ export function renderMission(container, state, dispatch, archiveOK, figure, { c
         finished ? "Choose Check receivers here, then visit the archive." :
           "Pending means the final inbox record is still hidden.") +
         (prediction && !compact ? " Your prediction was " + prediction + "." : "")),
-      ...sources(state));
+      ...(compact && figure ? [figure] : []), ...sources(state));
   } else if (scene === "proof") {
     const option = (action, ...parts) => button(action, parts, "option", action === reason || action === pick);
     const receipts = (action, left, right) => option(action, node("span", "", "Left ", ...marked(left)), " ",

@@ -459,7 +459,7 @@ function resetShift() {
 }
 function displayMission() {
   cutaway.describe(model.lanes(state), spentSlots(state));
-  renderMission(content, state, dispatch, archiveOK, cutaway.figure, { compact: small.matches, reduced });
+  renderMission(content, state, dispatch, archiveOK, cutaway.view(small.matches), { compact: small.matches, reduced });
   // Both consequences play out in the window, so their results move to the lower edge.
   panel.classList.toggle('vista', state.scene === 'solved' || (state.scene === 'outcome' && state.policy === 'IGNORE'));
   dirty = true;
@@ -507,7 +507,11 @@ function dispatch(action) {
   }
   displayMission();
   const samePanel = state.scene === prior.scene;
-  if (!samePanel) panel.scrollTop = 0;
+  if (!samePanel) {
+    panel.scrollTop = 0;
+    // A keyboard pilot on a short screen still sees where the focus went.
+    content.querySelector(':focus-visible')?.scrollIntoView({ block: 'nearest' });
+  }
   if (state.scene === 'proof' && state.feedback) {
     content.querySelector('[role=alert]')?.scrollIntoView({ block: 'nearest' });
     say(state.pick === 'BRIGHT' ? 'compare' : 'hint');

@@ -49,7 +49,7 @@
 .mission-cutaway canvas {display:block; width:100%; height:100%; min-height:14rem}
 /* The lanes already say this in print. The line stays for a screen reader, which
    has no other announcement when a step moves the instrument. */
-.mission-cutaway figcaption {position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap}
+.mission-words {position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap}
 
 /* The whole trace fits one screen, so nothing is cut by the edge of the plate. */
 #content:has(> [data-scene="trace"]) {padding-block:.8rem .3rem}
