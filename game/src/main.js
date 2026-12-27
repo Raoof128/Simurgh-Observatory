@@ -24,6 +24,7 @@ import { intro, logs, epilogue } from './logs.js';
 import { captions } from './captions.js';
 import { createCutaway } from './cutaway.js';
 import { glyph } from './glyphs.js';
+import { createHud } from './hud.js';
 
 const $ = id => document.getElementById(id);
 const model = globalThis.SimGame;
@@ -43,6 +44,7 @@ const motion = matchMedia('(prefers-reduced-motion: reduce)');
 let reduced = motion.matches, sound = true;
 motion.addEventListener('change', event => { reduced = event.matches; dirty = true; });
 const cutaway = createCutaway();
+const hud = createHud({ panel, reduced: () => reduced });
 // Phones in either orientation read the trace from the compact pair of gates.
 const small = matchMedia('(max-width: 760px), (max-height: 540px)');
 small.addEventListener('change', () => {
@@ -144,7 +146,7 @@ function updateMission() {
   guideKey = transfer ? (found.has('plane') ? null : 'plane') : key;
   audio.context(incident(), panel.open);
   $('hud').classList.toggle('danger', !!breach);
-  $('stage').textContent = stage;
+  hud.station(state, breach, found, target, stage);
   $('goal').textContent = goal;
   $('detail').textContent = detail;
   $('journal').classList.toggle('has-logs', found.size > 0);
@@ -156,19 +158,20 @@ function updateMission() {
   updatePrompt();
   $('use').querySelector('span').textContent = interaction(near, target, breach);
 }
+// A pilot who has not moved is still near the same console.
+const stood = new Float64Array(3).fill(NaN);
+let stoodBehind;
 function updatePrompt() {
-  if (lunarWorld) {
-    const next = nearOnMoon(player, yaw);
-    if (next !== near) {
-      near = next;
-      $('use').hidden = !near;
-      $('hud').classList.toggle('in-reach', !!near);
-      $('use').querySelector('span').textContent = near ? lunarStops[near].name : '';
-    }
-    return;
-  }
+  if (near !== undefined && stood[0] === player.x && stood[1] === player.z && stood[2] === yaw &&
+      stoodBehind === breach) return;
+  stood[0] = player.x;
+  stood[1] = player.z;
+  stood[2] = yaw;
+  stoodBehind = breach;
   let current = null, score = -Infinity;
-  for (const [id, spot] of entries) {
+  if (lunarWorld) current = nearOnMoon(player, yaw);
+  else for (let i = 0; i < entries.length; i++) {
+    const id = entries[i][0], spot = entries[i][1];
     // Only seal the return crossing after the player has stepped fully inside.
     if (!available(id, breach) || (spot.lab && player.z > -4.02)) continue;
     const distance = Math.hypot(spot.x - player.x, spot.z - player.z);
@@ -179,39 +182,22 @@ function updatePrompt() {
     const weight = alignment - distance * .5;
     if (weight > score) { current = id; score = weight; }
   }
-  if (near !== current) {
-    near = current;
-    if (near && near === target && mode === 'play') {
-      audio.arrive(guideKey);
-    }
-    $('use').hidden = !near;
-    $('hud').classList.toggle('in-reach', Boolean(near));
-    $('use').querySelector('span').textContent = interaction(near, target, breach);
-  }
+  if (near === current) return;
+  near = current;
+  if (!lunarWorld && near && near === target && mode === 'play') audio.arrive(guideKey);
+  $('use').hidden = !near;
+  $('hud').classList.toggle('in-reach', !!near);
+  $('use').querySelector('span').textContent = !near ? '' :
+    lunarWorld ? lunarStops[near].name : interaction(near, target, breach);
 }
 function updateMarker() {
-  const el = $('marker');
-  el.hidden = !target || target === near;
-  if (el.hidden) return;
-  const spot = lunarWorld ? lunarStops[target] : stations[target];
-  const dx = spot.fx - player.x, dz = spot.fz - player.z;
-  const distance = Math.hypot(dx, dz);
-  const side = dx * Math.cos(yaw) - dz * Math.sin(yaw);
-  const behind = dx * Math.sin(yaw) + dz * Math.cos(yaw) >= 0;
-  if (lunarWorld) lunarWorld.project(spot.fx, 1.5, spot.fz, markerPoint);
-  else markerPoint.set(spot.fx, target === 'main' ? 1.28 : 1.83, spot.fz).project(world.camera);
-  const x = behind ? (side >= 0 ? 2 : -2) : markerPoint.x;
-  const y = behind ? 0 : markerPoint.y;
-  const arrow = x < -.79 ? 'left' : x > .79 ? 'right' : y > .6 ? 'up' : y < -.52 ? 'down' : '';
-  const legend = distance.toFixed(1) + ' m';
-  const reading = el.lastElementChild;
-  if (reading.textContent !== legend) reading.textContent = legend;
-  if (el.dataset.bearing !== arrow) el.dataset.bearing = arrow;
-  // Keep the reticle legible when it crosses the objective directly.
-  el.classList.toggle('centered', !arrow && Math.abs(x) < .09 && Math.abs(y) < .26);
-  const margin = Math.min(62, innerWidth * .18);
-  el.style.left = Math.max(margin, Math.min(innerWidth - margin, (x + 1) * .5 * innerWidth)) + 'px';
-  el.style.top = Math.max(.25, Math.min(.73, .5 - .5 * y)) * innerHeight + 'px';
+  if (!hud.sight(player.x, player.z, yaw, pitch) || !target) return;
+  const { fx, fz } = (lunarWorld ? lunarStops : stations)[target];
+  if (lunarWorld) lunarWorld.project(fx, 1.5, fz, markerPoint);
+  else markerPoint.set(fx, target === 'main' ? 1.28 : 1.83, fz).project(world.camera);
+  // The projection mirrors a point behind the pilot, so ask the deck instead.
+  const behind = (fx - player.x) * Math.sin(yaw) + (fz - player.z) * Math.cos(yaw) >= 0;
+  hud.point(markerPoint.x, markerPoint.y, behind || target === near);
 }
 function openPanel(name, wide = false, face = '') {
   controls.reset();
@@ -571,7 +557,7 @@ function updateLunar() {
   target = phase === 'secure' ? null : phase;
   guideKey = null;
   const [stage, goal, detail] = orders[phase];
-  $('stage').textContent = stage;
+  hud.moon(target, stage);
   $('goal').textContent = goal;
   $('detail').textContent = detail;
   $('hud').classList.toggle('danger', incident());
