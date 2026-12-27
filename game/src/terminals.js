@@ -249,7 +249,7 @@ function patch(shader) {
         vec3 px = dFdx(-vViewPosition), py = dFdy(-vViewPosition);
         vec3 rx = cross(py, normal), ry = cross(normal, px);
         float det = dot(px, rx) * faceDirection;
-        normal = normalize(abs(det) * normal - sign(det) * relieve * (slope.x * rx + slope.y * ry));
+        normal = normalize(max(abs(det), 1e-12) * normal - sign(det) * relieve * (slope.x * rx + slope.y * ry));
       }`)
     .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += shine;')
     // The bay's soft environment is dim for polished metal. A narrow horizon
