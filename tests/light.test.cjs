@@ -47,3 +47,18 @@ test('shafts fade to nothing before the Sun leaves the usable view', async () =>
     last = fade;
   }
 });
+
+test('Vega stands whole inside a narrow view and beside its centre', async () => {
+  const { framing } = await import('../game/src/world.js');
+  const wide = framing(1.78, 61);
+  assert.deepEqual([wide.offset, wide.lead, wide.lean], [1.04, 1.52, 0]);
+  for (let aspect = .42; aspect < 1; aspect += .02) {
+    const fov = Math.min(90, 61 + (1.6 - aspect) * 25);
+    const edge = Math.tan(fov * Math.PI / 360) * aspect;
+    const { offset, lead, lean } = framing(aspect, fov);
+    assert.ok((offset + .33) / lead < edge, `right edge at ${aspect}`);
+    assert.ok((offset - .33) / lead > .35 * edge, `centre at ${aspect}`);
+    // The follower keeps a fixed shoulder offset, turned by `lean`.
+    assert.ok(Math.abs(Math.tan(Math.atan2(1.04, lead) - lean) - offset / lead) < 1e-9);
+  }
+});
