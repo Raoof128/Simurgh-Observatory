@@ -23,12 +23,13 @@ import { createIncursion } from './incursion.js';
 import { intro, logs, epilogue } from './logs.js';
 import { captions } from './captions.js';
 import { createCutaway } from './cutaway.js';
+import { glyph } from './glyphs.js';
 
 const $ = id => document.getElementById(id);
 const model = globalThis.SimGame;
 const movie = $('movie'), canvas = $('world'), panel = $('panel'), content = $('content');
 const player = { x: 0, z: 3.35 }, found = new Set(), markerPoint = new Vector3();
-const entries = Object.entries(stations);
+const entries = Object.entries(stations), emblem = $('place').firstElementChild;
 let world, state = model.initial(), mode = 'title', breach = '', crossed = false;
 let yaw = 0, pitch = 0, target, near, guideKey, archiveOK = false;
 const transmissions = [];
@@ -212,9 +213,18 @@ function updateMarker() {
   el.style.left = Math.max(margin, Math.min(innerWidth - margin, (x + 1) * .5 * innerWidth)) + 'px';
   el.style.top = Math.max(.25, Math.min(.73, .5 - .5 * y)) * innerHeight + 'px';
 }
-function openPanel(name, wide = false) {
+function openPanel(name, wide = false, face = '') {
   controls.reset();
   $('heading').textContent = name;
+  // Every console names a place, so its mark needs no extra argument.
+  const [place] = [...entries, ...Object.entries(lunarStops)].find(([, spot]) => spot.name === name) ?? [];
+  $('place').replaceChildren(glyph(place) ?? emblem);
+  if (face) panel.dataset.view = face;
+  else delete panel.dataset.view;
+  for (const tab of $('views').children) {
+    if (tab.dataset.face === face) tab.setAttribute('aria-current', 'page');
+    else tab.removeAttribute('aria-current');
+  }
   content.replaceChildren();
   content.classList.remove('journal');
   panel.classList.remove('vista');
@@ -238,6 +248,23 @@ function closePanel() {
   dirty = true;
 }
 $('close').onclick = closePanel;
+// Map, log and settings turn over in place, by tab or by their usual keys.
+function turn(face, tab) {
+  closePanel();
+  ({ map, log: journal, settings: pause })[face]();
+  if (tab) $('views').querySelector('[aria-current]')?.focus({ preventScroll: true });
+}
+$('views').addEventListener('click', event => {
+  const { face } = event.target.closest('button')?.dataset ?? {};
+  if (face && face !== panel.dataset.view) turn(face, true);
+});
+panel.addEventListener('keydown', event => {
+  const face = { KeyM: 'map', KeyL: 'log' }[event.code];
+  if (!face || !panel.dataset.view || event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
+  event.preventDefault();
+  if (face === panel.dataset.view) closePanel();
+  else turn(face);
+});
 // Arrow keys scrub the trace in either direction, like turning the instrument by hand.
 panel.addEventListener('keydown', event => {
   const action = { ArrowRight: 'STEP', ArrowLeft: 'BACK' }[event.key];
@@ -251,11 +278,11 @@ panel.addEventListener('cancel', event => { event.preventDefault(); closePanel()
 function map() {
   if (!active()) return;
   if (lunarWorld) {
-    openPanel('Lunar data centre', true);
+    openPanel('Lunar data centre', true, 'map');
     renderLunarChart(content, { player, yaw, target, near, jump });
     return;
   }
-  openPanel('Deck map  /  ' + found.size + ' of 4 logs', true);
+  openPanel('Deck map. ' + found.size + ' of 4 logs found', true, 'map');
   renderChart(content, { player, yaw, target, near, found, breach, jump });
 }
 function jump(id) {
@@ -328,7 +355,7 @@ function decisions() {
 }
 function journal() {
   if (!active()) return;
-  openPanel('Engineer’s log');
+  openPanel('Engineer’s log', true, 'log');
   content.classList.add('journal');
   label('small', 'CURRENT ORDER');
   label('h3', $('goal').textContent);
@@ -368,7 +395,7 @@ function pause() {
   if (!active()) return;
   mode = 'paused';
   audio.stop();
-  openPanel('Shift paused');
+  openPanel('Shift paused', true, 'settings');
   label('h3', 'Engineer’s field guide');
   label('p', 'Move with WASD and hold Shift to run. Drag or use the arrow keys to look. Press F for mouse look and Esc to release it. On touchscreens, hold the directional buttons and swipe the view.');
   label('p', 'Press E to inspect a nearby station. M opens the map. V turns you toward your objective. L opens the log. Your progress lasts until you restart or reload.');

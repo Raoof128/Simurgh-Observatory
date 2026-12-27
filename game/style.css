@@ -8,11 +8,20 @@
 .symbols {position:absolute; width:0; height:0; overflow:hidden; pointer-events:none}
 :root {
   color-scheme:dark;
-  --ice:#9cf0ed; --white:#f3f4ee; --gold:#ffce7c; --night:#06121e;
+  /* Report A is brass and square, B is ice and round, C is copper and a
+     hatched diamond. The letter is always there. Colour only repeats it. */
+  --night:#06121e; --lapis:#12304a; --gold:#ffce7c; --ice:#9cf0ed; --copper:#ff9e73; --paper:#fff3d8;
+  --white:#f3f4ee; --steel:#b4cad4; --rule:#c5945b66;
+  /* Four sizes of type. Each follows the screen through the root size. */
+  --signal:clamp(1.7rem,1.1rem + 2vw,2.9rem); --title:1.6rem; --body:1.05rem; --note:.9rem;
+  --cut:1.5rem; --cut-small:.6rem;
   --mono:ui-monospace,Menlo,Consolas,monospace;
   --safe:max(12px,env(safe-area-inset-top));
   --inset:max(2.5vw,24px,env(safe-area-inset-left),env(safe-area-inset-right));
-  font:16px/1.45 Outfit,system-ui,sans-serif;
+  font:400 1em/1.45 Outfit,system-ui,sans-serif;
+  /* 16 px on a phone or a small window, 20 px at 1080p, 27 px at 1440p. The
+     player's own browser size and interface scale both multiply it. */
+  font-size:calc(clamp(100%,min(1.04vw,1.85vh),250%)*var(--scale,1));
   color:var(--white); background:var(--night)
 }
 * {box-sizing:border-box}
@@ -24,10 +33,10 @@ main,#hud,#cinema,#world {position:fixed; inset:0; width:100%; height:100%}
 button,a {font:inherit; color:inherit; touch-action:manipulation}
 a {text-underline-offset:4px}
 button {
-  border:1px solid #9d865e; border-radius:5px; cursor:pointer;
+  border:1px solid #9d865e; border-radius:var(--cut-small) 2px; corner-shape:bevel; cursor:pointer;
   background:linear-gradient(#1b3142,#0a1b28);
   box-shadow:inset 0 1px #ffffff13,0 2px 5px #0003;
-  padding:.73em 1.1em; font-size:.94rem; font-weight:540; min-height:42px
+  padding:.7em 1.25em; font-size:1rem; font-weight:540; min-height:44px
 }
 button:disabled {cursor:default; opacity:.52}
 button.prime {
@@ -38,7 +47,9 @@ button:enabled:hover {border-color:var(--ice); background:#113344; color:var(--w
 :focus-visible {outline:3px solid var(--ice); outline-offset:3px}
 .row {display:flex; justify-content:center; align-items:center; gap:10px; flex-wrap:wrap}
 .insignia,#tools,#tools button,#keys,#use,dialog header,#close {display:flex; align-items:center}
-.insignia svg,dialog header svg {width:2em; height:2em; color:var(--gold); margin-right:.95em}
+.insignia svg {width:2em; height:2em; color:var(--gold); margin-right:.95em}
+.glyph {display:block; width:1.5em; height:1.5em; flex:none; fill:none; stroke:currentColor; stroke-width:1.5; stroke-linejoin:round; stroke-linecap:round}
+.glyph .inlay {fill:currentColor; stroke:none}
 #tools button,#close {
   background:none; padding:0; min-height:44px; gap:.56em; color:#fff9ec; border:0;
   font:450 clamp(.95rem,1.18vw,1.22rem)/1.1 Outfit,system-ui,sans-serif;
@@ -53,47 +64,65 @@ kbd {
 #tools button:hover,#close:hover {color:var(--gold)}
 #tools button:hover kbd,#close:hover kbd {border-color:var(--gold); color:var(--gold)}
 #comms {background:#020c16d9; padding:.7rem clamp(1rem,2.2vw,1.65rem); border-bottom:1px solid #8fa0ae38; font-size:1rem}
+
+/* A console opens one cut plate. The room stays visible around it. */
 dialog {
-  width:min(94%,59rem); max-height:93dvh; padding:0; overflow:auto;
-  border:1px solid #b99057; border-radius:10px;
-  color:var(--white); box-shadow:0 24px 60px #000a,inset 0 0 0 3px #020b13,inset 0 0 0 4px #cfa66538;
-  background:radial-gradient(ellipse at 15% 10%,#122e4080,transparent 68%),#061422f7;
+  width:min(94%,62rem); max-width:none; max-height:93dvh; padding:0; overflow:auto;
+  border:1px solid #b99057; border-radius:var(--cut) 3px; corner-shape:bevel;
+  color:var(--white); box-shadow:0 1.6rem 4rem #000b;
+  background:linear-gradient(150deg,#17395566,transparent 34%),#061422f5;
   scrollbar-color:#8b7554 #061521; scrollbar-width:thin
 }
-dialog::backdrop {background:#010711a6; backdrop-filter:blur(4px)}
+dialog::backdrop {background:radial-gradient(ellipse at center,#010711c9 30%,#0107118c)}
 dialog.pressed, dialog.pressed::backdrop {animation:veil .16s .26s both}
 @keyframes veil {from {opacity:0}}
-dialog.compact {width:min(94%,42rem)}
-dialog:has([data-scene="trace"]) {width:min(96%,80rem)}
+dialog.compact {width:min(94%,44rem)}
+dialog:has([data-scene="trace"]) {width:min(96%,82rem)}
 /* The successful handover plays out above this panel. */
 dialog.vista {margin-block:auto max(1rem,env(safe-area-inset-bottom)); max-height:46dvh; width:min(94%,62rem); background:#061422f0}
-dialog.vista::backdrop {background:linear-gradient(transparent 45%,#01071199); backdrop-filter:none}
+dialog.vista::backdrop {background:linear-gradient(transparent 45%,#01071199)}
 dialog header {
-  position:sticky; top:0; z-index:3; justify-content:space-between; gap:1rem;
-  padding:.5em 1.35rem; margin:4px 4px 0; background:linear-gradient(110deg,#122436,#07131e 76%);
-  border-bottom:1px solid #cc9c5b85; text-transform:uppercase
+  position:sticky; top:0; z-index:3; gap:.9rem; min-height:3.9rem;
+  padding:.55rem clamp(1rem,2vw,1.65rem); background:#0a1c2cf7; border-bottom:1px solid var(--rule)
 }
-dialog header svg {margin:0; width:1.76rem; height:1.76rem; flex:none}
-#heading {margin:0; font-size:clamp(.87rem,1.33vw,1.1rem); font-weight:520; color:var(--gold); letter-spacing:.125em; outline:none}
-.engraving {height:1px; flex:1; background:linear-gradient(90deg,#d4b38080,transparent); position:relative}
-.engraving::before {content:""; position:absolute; top:0; width:5px; height:5px; border:1px solid #cc9c5b; transform:translate(-50%,-50%) rotate(45deg); background:#0c2032}
-#close {font-size:.96rem}
+#place {display:grid; place-items:center; flex:none; width:2.6rem; height:2.6rem; color:var(--gold); border:1px solid var(--rule); border-radius:.55rem; corner-shape:bevel; background:#030d17}
+#place svg {width:1.6rem; height:1.6rem}
+#heading {margin:0; flex:1; font-size:var(--title); line-height:1.1; font-weight:520; color:var(--paper); outline:none; text-wrap:balance}
+#close {font-size:1rem; padding-inline:.4rem; margin-left:auto}
+
+/* Map, log and settings are one instrument with three faces, on the whole screen. */
+#views {display:none}
+dialog[data-view] {
+  width:100vw; height:100dvh; max-height:none; border:0; border-radius:0; box-shadow:none;
+  background:radial-gradient(ellipse 90% 70% at 50% 0,#17405a5c,transparent),linear-gradient(#05111cf2,#030b13fa)
+}
+dialog[data-view]::backdrop {background:none}
+dialog[data-view] header {padding-inline:var(--inset); padding-top:max(.55rem,env(safe-area-inset-top)); background:#040f19f2}
+dialog[data-view] :is(#place,#heading) {position:absolute; clip-path:inset(50%); width:1px; height:1px; overflow:hidden; white-space:nowrap}
+dialog[data-view] #views {display:flex; align-items:stretch; gap:clamp(.4rem,1.6vw,1.8rem); margin-block:-.55rem; align-self:stretch}
+#views button {
+  position:relative; display:flex; align-items:center; gap:.6em; padding:0 .55em; min-height:3.9rem; color:var(--steel);
+  background:none; border:0; border-radius:0; box-shadow:none; font-size:1.3rem; font-weight:500
+}
+#views button:hover {color:var(--paper)}
+#views [aria-current] {color:var(--gold)}
+#views [aria-current]::after {content:""; position:absolute; inset:auto 0 0; height:.32rem; background:currentColor; clip-path:polygon(0 100%,.32rem 0,calc(100% - .32rem) 0,100% 100%)}
+#views kbd {font-size:.72em; opacity:.8}
+dialog[data-view] #comms {padding-inline:var(--inset)}
+dialog[data-view] #content {padding:clamp(1rem,2.6vh,2rem) var(--inset) max(1.5rem,env(safe-area-inset-bottom)); max-width:96rem; margin-inline:auto}
 
 @media(pointer:coarse),(max-width:760px) {
-  :root {--inset:max(4vw,13px,env(safe-area-inset-left),env(safe-area-inset-right)); --safe:max(5px,env(safe-area-inset-top))}
-  #close kbd {display:none}
-  #comms {font-size:.94rem}
-  dialog header {padding:.25em .75rem; gap:.55rem}
-  #heading {font-size:.81rem; letter-spacing:.075em}
-  #close {min-width:40px}
-}
-
-@media(max-width:550px) {
-  #heading {max-width:65%}
-  .engraving {display:none}
+  :root {--inset:max(4vw,13px,env(safe-area-inset-left),env(safe-area-inset-right)); --safe:max(5px,env(safe-area-inset-top)); --title:1.2rem}
+  :is(#close,#views) kbd {display:none}
+  #comms {font-size:.95rem}
+  dialog header {min-height:3.2rem; padding:.3rem .9rem; gap:.6rem}
+  #place {width:2.2rem; height:2.2rem}
+  #close {min-width:44px}
+  dialog[data-view] #views {gap:.1rem; margin-block:-.3rem}
+  #views button {font-size:1.06rem; min-height:3.2rem}
 }
 
 @media(max-height:550px) {
-  :root {--safe:max(2px,env(safe-area-inset-top))}
-  dialog header {padding:.15em .8em}
+  :root {--safe:max(2px,env(safe-area-inset-top)); --title:1.15rem}
+  dialog header,#views button {min-height:2.8rem}
 }

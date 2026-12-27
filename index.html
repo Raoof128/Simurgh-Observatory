@@ -97,9 +97,13 @@
   </section>
   <dialog id="panel" aria-labelledby="heading">
     <header>
-      <svg aria-hidden="true"><use href="#rose"/></svg>
+      <span id="place" aria-hidden="true"><svg><use href="#rose"/></svg></span>
       <h2 id="heading" tabindex="-1"></h2>
-      <div class="engraving" aria-hidden="true"></div>
+      <nav id="views" aria-label="Pilot’s instruments">
+        <button type="button" data-face="map" aria-keyshortcuts="m">Map <kbd>M</kbd></button>
+        <button type="button" data-face="log" aria-keyshortcuts="l">Log <kbd>L</kbd></button>
+        <button type="button" data-face="settings">Settings</button>
+      </nav>
       <button id="close" aria-label="Close panel">Close <kbd>Esc</kbd></button>
     </header>
     <div id="comms" class="radio" role="status" hidden></div>
