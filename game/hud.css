@@ -96,7 +96,7 @@
    bars, and a spent one leaves only the outline of the report that used it. */
 .sign .report {font-size:1.65rem}
 #hud {--bars:linear-gradient(90deg,transparent 12%,var(--paper) 12% 18%,transparent 18% 27%,var(--paper) 27% 33%,transparent 33% 67%,var(--paper) 67% 73%,transparent 73% 82%,var(--paper) 82% 88%,transparent 88%)}
-[data-status="frozen"] :is(.sign,.seat)::after {content:""; position:absolute; inset:.2rem; z-index:1; background:var(--bars)}
+[data-status="frozen"] :is(.sign,.socket)::after {content:""; position:absolute; inset:.2rem; z-index:1; background:var(--bars)}
 [data-status="spent"] .report {color:var(--gold)}
 [data-status="spent"] .report::before {background:none; box-shadow:inset 0 0 0 .1em currentColor}
 [data-status="spent"] .report[data-report="B"] {color:var(--ice)}
@@ -132,14 +132,14 @@
 /* The pilot's own slot, never a saved one. Brass jaws hold the report, and they
    open once the slot is spent. */
 #slot {grid-area:slot; justify-self:end; display:flex; align-items:center; gap:1rem; padding:.7rem 1.5rem .7rem .8rem; border-radius:.3rem 1.2rem}
-.seat {position:relative; display:grid; place-items:center; width:4.4rem; height:4.4rem; flex:none; font-size:1.65rem; background:radial-gradient(#0a2233,#02070c); border:1px solid var(--hair); border-radius:.9rem; corner-shape:bevel; box-shadow:inset 0 .25rem .7rem #000}
-.seat .report {font-size:1em}
-.seat::before {
+.socket {position:relative; display:grid; place-items:center; width:4.4rem; height:4.4rem; flex:none; font-size:1.65rem; background:radial-gradient(#0a2233,#02070c); border:1px solid var(--hair); border-radius:.9rem; corner-shape:bevel; box-shadow:inset 0 .25rem .7rem #000}
+.socket .report {font-size:1em}
+.socket::before {
   --in:23%;
   content:""; position:absolute; inset:0; background:linear-gradient(#ffdc98,#9a6630);
   clip-path:polygon(0 27%,calc(var(--in) - 8%) 27%,var(--in) 37%,var(--in) 63%,calc(var(--in) - 8%) 73%,0 73%,0 50%,100% 50%,100% 73%,calc(108% - var(--in)) 73%,calc(100% - var(--in)) 63%,calc(100% - var(--in)) 37%,calc(108% - var(--in)) 27%,100% 27%,100% 50%,0 50%)
 }
-[data-status="spent"] .seat::before {--in:10%; filter:brightness(.7)}
+[data-status="spent"] .socket::before {--in:10%; filter:brightness(.7)}
 .reading {display:grid; line-height:1.1}
 .reading small {font-size:1.05rem; color:var(--steel)}
 .reading strong {font-size:1.85rem; font-weight:620; min-width:3.6em}
@@ -186,7 +186,7 @@ body:has(dialog.vista[open]) :is(#bearing,.field,#marker,#reticle) {visibility:h
 /* Both small arrangements use the smaller set of parts. */
 :is([data-fit~="low"],[data-fit~="tall"]) {
   #slot {gap:.6rem; padding:.35rem .9rem .35rem .4rem}
-  .seat {width:3rem; height:3rem; font-size:1.13rem; border-radius:.65rem}
+  .socket {width:3rem; height:3rem; font-size:1.13rem; border-radius:.65rem}
   .reading small {font-size:.9rem}
   .reading strong {font-size:1.2rem; min-width:3.4em}
   #mission {max-width:none; gap:.7rem; padding:.55rem .9rem .6rem .55rem}
@@ -249,7 +249,7 @@ body:has(dialog.vista[open]) :is(#bearing,.field,#marker,#reticle) {visibility:h
   .reading small span {display:none}
   .reading strong {min-width:0}
   .field {row-gap:.35rem}
-  .seat {width:2.3rem; height:2.3rem; font-size:.95rem}
+  .socket {width:2.3rem; height:2.3rem; font-size:.95rem}
   #slot {padding-block:.2rem}
   #radio {flex-direction:column; gap:0}
   #use {font-size:1.05rem; padding-inline:.4rem}
@@ -261,7 +261,7 @@ body:has(dialog.vista[open]) :is(#bearing,.field,#marker,#reticle) {visibility:h
 [data-fit~="tiny"] {
   .insignia,#detail,.reading small span,#slab::before,#slab::after {display:none}
   .mast {justify-content:flex-end}
-  .seat {width:2.3rem; height:2.3rem; font-size:.95rem}
+  .socket {width:2.3rem; height:2.3rem; font-size:.95rem}
   .reading strong {min-width:0}
   #slab {margin:0}
   #slab strong {font-size:1.45rem}

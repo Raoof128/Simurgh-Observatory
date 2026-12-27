@@ -48,7 +48,7 @@
 .wire {fill:none; stroke:#e3b566; stroke-width:.7}
 .bore {fill:#01060b; stroke:#6d7f88; stroke-width:1.1}
 .shade {fill:none; stroke:#000; stroke-width:6; stroke-linecap:round}
-.seat {fill:#081826; stroke:#33505f; stroke-width:1; stroke-dasharray:2.4 3.1}
+.hollow {fill:#081826; stroke:#33505f; stroke-width:1; stroke-dasharray:2.4 3.1}
 .well .glyph {color:#a4bcc7}
 /* Every label takes the height of the tallest, so an open page clears them all. */
 .entry-name {display:block; min-height:4.45rem; padding:.45rem .7rem 0 .1rem; font-size:var(--note); line-height:1.32; color:var(--steel); text-wrap:balance}

@@ -77,7 +77,7 @@ export function tile(id, found) {
   } else {
     draw(svg, 'circle', { class: 'bore', r: 37 });
     draw(svg, 'path', { class: 'shade', d: 'M-31.5 10.5A33.2 33.2 0 0 1 28.8-16.6' });
-    draw(svg, 'circle', { class: 'seat', r: 28 });
+    draw(svg, 'circle', { class: 'hollow', r: 28 });
   }
   face.append(glyph(id));
   return face;
