@@ -7,9 +7,10 @@ import { HOMECOMING } from './mood.js';
 // scene can be scrubbed, paused or rewound without any stored state.
 //
 //   0   sparks leave the Sun and rise together into one great flying shape
-//   3   it banks across the limb, passes the glass and unwinds into a ribbon
-//   6   the ribbon wheels once around the wings
-//   9   it opens left and right, landing from the lowest feathers outward and up
+//   3   it banks through the gap between the receivers and becomes a ribbon
+//   6   the ribbon wheels once around the instrument
+//   9   it unfurls from the prow into a second, larger pair of wings
+//  10   that outline empties from root to tip as the birds land, lowest first
 //  14   one slow breath of light through all thirty
 //
 // They are a celebration and carry no evidence. Nothing here reads a record.
@@ -59,17 +60,45 @@ function trace({ knots, slopes }, seconds, point, tangent) {
 }
 
 // The route is composed for the Main console. The shape rises in the clear sky
-// between the Sun and the left wing, banks over the limb, turns outside the
-// right wing tip, passes below both irises and climbs behind the wings to come
-// through the open V.
+// between the Sun and the left wing, crosses the dark gap between the two
+// receivers, turns outside the right wing tip, passes below both irises and
+// turns in behind the prow.
 const SUN = [-14, 3.5, -23.8];
-const GATE = 8.9;
+const TURN = 8.4, SPREAD = 9.75;
 const route = spline([
-  [0, -14, 3.1, -23.6], [1.3, -13.5, 4.5, -20.9], [2.4, -12.1, 5.75, -17.8], [3.1, -10.6, 5.3, -15.7],
-  [3.8, -6.7, 3.1, -12.9], [4.45, -1.5, 2.35, -10.1], [5.15, 3.1, 2.75, -6.6], [5.78, 3.45, 2.75, -2.9],
-  [6.35, 1.6, 2, -.72], [6.9, -.7, 1.8, -.62], [7.55, -2.85, 2.5, -1.75], [8.2, -2, 3.2, -3.75],
-  [GATE, 0, 3.02, -2.05], [9.45, 0, 2.3, -.95],
-], [0, .8, 1.6], [0, -1, 1.6]);
+  [0, -14, 3.1, -23.6], [1.3, -13.5, 4.5, -20.9], [2.4, -12.1, 5.75, -17.8], [3.1, -10, 6, -15.7],
+  [3.8, -5.4, 5.95, -13.1], [4.45, -.4, 5.35, -10.6], [5.15, 3, 3.75, -6.9], [5.78, 3.5, 2.8, -3],
+  [6.35, 1.6, 2, -.72], [6.9, -.7, 1.8, -.62], [7.5, -2.85, 2.4, -1.75], [7.97, -1.95, 2.45, -3.8],
+  [TURN, -.1, 1.85, -3.75], [8.8, .1, 1.7, -2.9],
+], [0, .8, 1.6], [0, 0, 1.6]);
+
+// How wide the great wings may open. reach is half the width of the view one
+// metre ahead of the eye. A phone held upright sees only the inner feathers,
+// so there the wings are drawn in and stay below the receivers.
+const fit = reach => {
+  const girth = clamp(3.55 * reach - .4, .8, 2.65);
+  return { girth, open: smooth(1.2, 2.65, girth) };
+};
+
+// The outline of the great wings, from the prow (0) to a wing tip (1). Seen
+// from Main it runs under the lowest feather and out past every glass tip.
+function contour({ girth, open }, sign, w, aside, out) {
+  const rise = Math.max(0, w), climb = .6 + .52 * open;
+  const dx = girth * (1.12 - .24 * w), dy = .16 + 2.6 * climb * rise ** 1.6;
+  const n = aside / Math.hypot(dx, dy);
+  return out.set(sign * (.3 + girth * w * (1.12 - .12 * w) + n * dy),
+    1.64 + .16 * w + climb * rise ** 2.6 - n * dx, -3 + .5 * w);
+}
+
+// Turns an outline point into a point on its quill, the curved line that runs
+// back from the outline (0) to the shoulder beside the prow (1).
+function quill(sign, share, point) {
+  const { x, y, z } = point, far = (1 - share) ** 2, bend = 2 * share * (1 - share), near = share * share;
+  return point.set(
+    far * x + bend * (.7 * x + sign * .09) + near * sign * .3,
+    far * y + bend * (.35 * y + 1.24) + near * 1.9,
+    far * z + bend * (.7 * z - .87) - near * 2.9);
+}
 
 // Slots of the great bird, across and ahead, in metres.
 // Eight carry the body and forked tail, eleven carry each wing.
@@ -88,8 +117,8 @@ function shape() {
   return slots;
 }
 
-export function createFlight(perches) {
-  const count = perches.length;
+export function createFlight(perches, reach = Infinity) {
+  const count = perches.length, size = fit(reach);
   const fraction = i => count > 1 ? i / (count - 1) : 0;
   // Landing order: lowest feather first, then outward along each feather, left
   // and right almost together. A longer rest separates one feather from the next.
@@ -106,7 +135,7 @@ export function createFlight(perches) {
     }
     beats.push(beat);
   });
-  const touch = beats.map(value => 9.95 + 3.85 * value / Math.max(1, beat));
+  const touch = beats.map(value => 11 + 2.9 * value / Math.max(1, beat));
 
   const slots = shape();
   // Keep mirrored birds on their own side of the great bird where possible.
@@ -125,7 +154,8 @@ export function createFlight(perches) {
   const across = new THREE.Vector3(), ahead = new THREE.Vector3(), above = new THREE.Vector3();
   // Followers trail the leader by a delay that grows without ever exceeding
   // real time, so the compact shape draws out into a ribbon and none reverse.
-  const delay = (i, seconds) => fraction(i) * 2.6 * smooth(4, 11, seconds);
+  // The last to land lead, because they have the farthest to go to the tips.
+  const delay = (i, seconds) => (1 - fraction(i)) * .85 * smooth(3.9, 7, seconds);
 
   function cruise(i, seconds, out) {
     const u = seconds - delay(i, seconds);
@@ -147,10 +177,12 @@ export function createFlight(perches) {
     const lift = reach * (.2 + .5 * Math.sin(TAU * .74 * seconds - 1.15 * reach + 1));
     const flat = .92 * wide * Math.cos(lift), high = .92 * Math.abs(wide) * Math.sin(lift);
     // The ribbon breathes: open in the turns, narrow in front of the console
-    // and narrowest where it threads between the two receivers.
-    const width = .62 - .32 * smooth(5.2, 6.3, u) + .22 * smooth(7, 7.7, u) - .39 * smooth(8, GATE, u);
-    const angle = golden(i) + 1.15 * u, spread = .35 + .65 * ((i * .7548777) % 1);
-    const x2 = width * spread * Math.cos(angle), y2 = .72 * width * spread * Math.sin(angle);
+    // and narrowest where it gathers behind the prow.
+    const width = .62 - .3 * smooth(5.2, 6.3, u) + .2 * smooth(7, 7.6, u) - .36 * smooth(7.7, TURN, u);
+    const angle = golden(i) + 1.5 * u, spread = .35 + .65 * ((i * .7548777) % 1);
+    // Each bird also rises and dips by itself, as a hoopoe does.
+    const dip = .1 * Math.sin(TAU * (1.05 * u + (i * .381966) % 1)) * (1 - smooth(7.7, TURN, u));
+    const x2 = width * spread * Math.cos(angle), y2 = .72 * width * spread * Math.sin(angle) + dip;
     const loose = smooth(3.9, 5.5, seconds);
     const bound = 1 - loose;
     out.copy(centre)
@@ -170,50 +202,84 @@ export function createFlight(perches) {
     return out;
   }
 
-  // One private descent per bird: through the V, forward of the prow, out below
-  // the feathers, then a short climb that spends the last speed on the perch.
-  const before = new THREE.Vector3(), after = new THREE.Vector3();
-  const leave = [], legs = [];
+  // Each bird then has a private path in three parts: outward along the great
+  // wing to its place, a slow drift there, and a turn back on to its perch.
+  const before = new THREE.Vector3(), after = new THREE.Vector3(), mark = new THREE.Vector3();
+  const row = { [-1]: 0, 1: 0 }, seat = [], leave = [], arrive = [], part = [], unfurl = [], legs = [];
+  const drift = .022;
+  const berth = order.map(perch => row[perches[perch].sign]++);
   order.forEach((perch, i) => {
-    let low = GATE - 1, high = GATE + 4;
+    let low = TURN - 1, high = TURN + 4;
     for (let n = 0; n < 40; n++) {
       const middle = (low + high) / 2;
-      if (middle - delay(i, middle) < GATE) low = middle; else high = middle;
+      if (middle - delay(i, middle) < TURN) low = middle; else high = middle;
     }
     const from = low, land = touch[i], { x, y, z, sign } = perches[perch];
-    const step = .004;
+    const w = (berth[i] + .7) / row[sign], side = berth[i] % 2 ? -.075 : .075;
+    // A narrow view shortens the edge, so there the birds fly three deep.
+    const aside = size.open * side * w + (1 - size.open) * .125 * (berth[i] % 3 - 1);
+    const there = Math.max(from + .5, SPREAD - .35 * w), away = land - .85 - .4 * w;
+    seat.push({ sign, w, aside, there });
+    leave.push(from);
+    arrive.push(there);
+    part.push(away);
+
+    const step = .004, stop = share => contour(size, sign, w * share, aside * share, mark).toArray();
     cruise(i, from - step, before);
     cruise(i, from + step, after);
-    const speed = after.clone().sub(before).divideScalar(2 * step);
+    const speed = after.clone().sub(before).divideScalar(2 * step).toArray();
     cruise(i, from, before);
-    const span = land - from, reach = Math.abs(x);
-    leave.push(from);
+    contour(size, sign, w + drift, aside, after);
+    const slow = after.sub(contour(size, sign, w, aside, mark)).toArray();
+    unfurl.push(spline([
+      [from, ...before.toArray()], [from + .42 * (there - from), ...stop(.4)],
+      [from + .7 * (there - from), ...stop(.78)], [there, ...stop(1)],
+    ], speed, slow));
+    contour(size, sign, w + drift * (away - there), aside, mark);
     legs.push(spline([
-      [from, before.x, before.y, before.z],
-      [from + span * .36, sign * (.3 + .16 * reach), 2.02 + .08 * (y - 2), -.92],
-      [from + span * .7, sign * (reach + .16), y - .3, z + .62],
-      [land, x, y, z],
-    ], speed.toArray(), [-sign * .12, .3, -.35]));
+      [away, ...mark.toArray()], [away + .58 * (land - away), x - sign * .3, y - .12, z - .5], [land, x, y, z],
+    ], slow, [sign * .42, .3, .3]));
   });
+
+  // How firmly a bird holds its place in the great wings, from 0 to 1.
+  const hold = (i, seconds) => smooth(arrive[i] - .5, arrive[i], seconds) * (1 - smooth(part[i], part[i] + .45, seconds));
+
+  // The great wings beat slowly, and each beat runs out to the tips.
+  function sway(i, seconds, out) {
+    const { w } = seat[i];
+    out.y += .15 * w * w * Math.sin(TAU * .6 * (seconds - SPREAD) - 1.2 * w) * hold(i, seconds);
+    return out;
+  }
+
+  // A bird's place in the great wings, or a point along the quill behind it.
+  function plume(i, seconds, share, out) {
+    const { sign, w, aside, there } = seat[i];
+    contour(size, sign, w + drift * Math.max(0, seconds - there), aside, out);
+    return quill(sign, share, sway(i, seconds, out));
+  }
 
   // The bird's resting point, which is also the point that meets the feather.
   function place(i, seconds, out) {
     if (seconds >= touch[i]) return out.copy(perches[order[i]]);
     if (seconds <= leave[i]) return cruise(i, seconds, out);
-    trace(legs[i], seconds, out);
-    return out;
+    if (seconds >= arrive[i] && seconds <= part[i]) return plume(i, seconds, 0, out);
+    trace(seconds < arrive[i] ? unfurl[i] : legs[i], seconds, out);
+    return sway(i, seconds, out);
   }
-  return { count, order, touch, emerge, leave, place };
+  return { count, order, touch, emerge, leave, arrive, part, place, hold, plume, open: size.open };
 }
+
+const LEAN = .18, CROWN = [.352, -.112];
 
 // One folded-gold bird, a unit across the wings, nose along -Z, standing on
 // its origin. Every vertex carries its place with the wings open and closed,
 // so flight, flare and rest share a single buffer and a single draw.
 function birdGeometry() {
   const open = [], shut = [], mark = [], index = [];
-  const vertex = (a, b, wing, bar, tone) => {
+  // Leaning the upright pose forward about the feet sets the back near 50 degrees.
+  const vertex = (a, [x, y, z], wing, bar, tone) => {
     open.push(...a);
-    shut.push(...b);
+    shut.push(x, y, z - LEAN * y);
     mark.push(wing, bar, tone);
     return open.length / 3 - 1;
   };
@@ -239,7 +305,7 @@ function birdGeometry() {
   };
   const rows = body.map((row, i) => {
     const level = ring(i, 0), upright = ring(i, 4);
-    return level.map((spot, k) => vertex(spot, upright[k], 0, 0, row[8]));
+    return level.map((spot, k) => vertex(spot, upright[k], 0, i < 5 ? 1 : i === 5 ? .3 : 0, row[8]));
   });
   for (let i = 0; i + 1 < rows.length; i++) {
     for (let k = 0; k < sides; k++) {
@@ -248,15 +314,17 @@ function birdGeometry() {
     }
   }
 
-  // The hoopoe leads the birds in Attar's poem. Its crest lies along the neck
-  // in flight and opens like a fan on the perch.
-  const root = vertex([0, .165, -.262], [0, .352, -.112], 0, 0, .7);
+  // The hoopoe leads the birds in Attar's poem. Its crest lies back in flight
+  // and at rest, and is raised once, like a fan, just after it lands. A crest
+  // vertex stores its negated radius in mark.x and its angle in mark.y.
+  const root = vertex([0, .165, -.262], [0, CROWN[0], CROWN[1]], 0, 1, .7);
   let previous = null;
   for (let j = 0; j <= 10; j++) {
-    const a = -.78 + 1.95 * j / 10, long = j % 2 ? .128 : .106;
+    const long = j % 2 ? .128 : .106;
     const point = share => vertex(
       [0, .165 + share * (.034 - .0022 * j), -.262 + share * (.055 + .009 * j)],
-      [0, .352 + share * long * Math.cos(a), -.112 + share * long * Math.sin(a)], 0, 0, share < .8 ? .95 : 0);
+      [0, CROWN[0] + share * (.05 - .0052 * j), CROWN[1] + share * (.045 + .0085 * j)],
+      -share * long, 1 + j / 10, share < .8 ? .95 : 0);
     const now = [point(.7), point(.86), point(1)];
     if (previous) {
       face(root, previous[0], now[0]);
@@ -270,7 +338,7 @@ function birdGeometry() {
   for (const side of [-1, 1]) {
     // Bead eye and a slender leg, both small enough to vanish in flight.
     const eye = [[0, .011], [-.01, 0], [.01, 0], [0, -.011]].map(([z, y]) =>
-      vertex([side * .037, .144 + y, -.262 + z], [side * .0385, .334 + y, -.13 + z], 0, 0, -1));
+      vertex([side * .037, .144 + y, -.262 + z], [side * .0385, .334 + y, -.13 + z], 0, 1, -1));
     face(eye[0], eye[1], eye[2], eye[1], eye[3], eye[2]);
     const hip = [side * .02, .08, 0];
     face(vertex(hip, [side * .02, .06, -.012], 0, 0, .2), vertex(hip, [side * .02, .06, .012], 0, 0, .2),
@@ -317,7 +385,9 @@ function birdGeometry() {
 }
 
 // mark.x is 0 on the body and 1 to 2 from the leading to the trailing edge of
-// a wing. mark.y runs from shoulder to wing tip. mark.z is the tone of gold.
+// a wing. mark.y runs from shoulder to wing tip, or marks the head on a body.
+// mark.z is the tone of gold. pose holds the arm, the hand, then the fold with
+// the raised crest added above 1 and the sign choosing which way it looks.
 const birdMaterial = () => new THREE.ShaderMaterial({
   // Queued after the glass feathers: a bird of light is never dimmed by them.
   transparent: true, depthWrite: true, side: THREE.DoubleSide, forceSinglePass: true,
@@ -334,7 +404,20 @@ const birdMaterial = () => new THREE.ShaderMaterial({
       float reach = abs(p.x), arm = min(reach, .2), hand = reach - arm;
       vec3 beating = vec3(sign(p.x) * (arm * cos(pose.x) + hand * cos(pose.y)),
         p.y + arm * sin(pose.x) + hand * sin(pose.y), p.z + hand * .55 * max(0., pose.x - pose.y));
-      p = mix(mix(p, beating, min(1., mark.x)), closed, pose.z);
+      vec3 still = closed;
+      float fold = min(1., abs(pose.z)), crest = max(0., abs(pose.z) - 1.);
+      if (mark.x < 0.) {
+        float a = -.78 + 1.95 * (mark.y - 1.);
+        vec2 fan = vec2(${CROWN[0]}, ${CROWN[1]}) - mark.x * vec2(cos(a), sin(a));
+        still.yz = mix(still.yz, vec2(fan.x, fan.y - ${LEAN} * fan.x), crest);
+      }
+      if (mark.x < .5) {
+        // At rest the head turns towards the room.
+        float a = sign(pose.z) * .62 * min(1., mark.y), c = cos(a), s = sin(a);
+        vec2 neck = vec2(0., -.135), q = still.xz - neck;
+        still.xz = neck + vec2(c * q.x + s * q.y, c * q.y - s * q.x);
+      }
+      p = mix(mix(p, beating, clamp(mark.x, 0., 1.)), still, fold);
       leaf = mark;
       glow = pose.w;
       vec4 view = modelViewMatrix * instanceMatrix * vec4(p, 1.);
@@ -350,13 +433,17 @@ const birdMaterial = () => new THREE.ShaderMaterial({
       vec3 N = normalize(cross(dFdx(eye), dFdy(eye)));
       vec3 V = normalize(-eye);
       if (dot(N, V) < 0.) N = -N;
-      vec3 sun = normalize(mat3(viewMatrix) * vec3(-.62,.3,-.72));
+      vec3 sun = normalize(mat3(viewMatrix) * vec3(-.55,.18,-.8));
       vec3 bay = normalize(mat3(viewMatrix) * vec3(-.35,.8,.5));
-      float light = .16 + .62 * max(0., dot(N, bay)) + .85 * max(0., dot(N, sun));
-      light += .3 * pow(1. - max(0., dot(N, V)), 3.);
-      float shine = pow(max(0., dot(N, normalize(bay + V))), 18.);
+      vec3 R = reflect(-V, N);
+      // Burnished metal: dark where it mirrors the deck, bright towards the
+      // lamps overhead, with a hot line wherever a facet turns to the dawn.
+      float sky = smoothstep(-.35, .8, dot(R, mat3(viewMatrix) * vec3(0.,1.,0.)));
+      float light = .1 + .25 * max(0., dot(N, bay)) + .7 * sky * sky + 1.4 * pow(max(0., dot(R, sun)), 5.);
+      float rim = pow(1. - max(0., dot(N, V)), 2.2);
+      float shine = pow(max(0., dot(R, bay)), 14.);
       float tone = max(0., leaf.z);
-      vec3 color = mix(vec3(.5,.13,.012), vec3(1.05,.52,.13), tone) * light;
+      vec3 color = mix(vec3(.17,.034,.002), vec3(.66,.225,.016), tone) * light;
       float chord = leaf.x - 1.;
       if (chord > -.01) {
         // Barred primaries, a pale leading edge and a fine shaft per feather.
@@ -365,10 +452,12 @@ const birdMaterial = () => new THREE.ShaderMaterial({
         float bar = smoothstep(.24 - width, .24 + width, wave) * smoothstep(.12, .3, chord) * smoothstep(.12,.2,leaf.y);
         color *= 1. - .74 * bar * (1. - smoothstep(.35, .9, width));
         float edge = 1. - smoothstep(.0, .22, chord);
-        color = mix(color, vec3(.62,.86,1.) * (.3 + light), edge * .6);
+        color = mix(color, vec3(.62,.86,1.) * (.3 + light), edge * .5);
       }
-      color += vec3(1.,.74,.38) * shine * .55 * (.3 + tone);
-      color = leaf.z < -.5 ? vec3(.004,.005,.012) : color * glow;
+      // Near the lit wings and clouds the metal goes dark and only its rim
+      // burns, so a bird stands out by brightness against gold as well as sky.
+      color = color * glow * glow + vec3(1.,.55,.16) * (1.5 * rim + .8 * shine * (.3 + tone)) * (.45 + .6 * glow);
+      if (leaf.z < -.5) color = vec3(.004,.005,.012);
       gl_FragColor = vec4(color, 1.);
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
@@ -423,7 +512,7 @@ const lightMaterial = () => new THREE.ShaderMaterial({
       if (shape.z > 1.5) {
         vec3 run = mat3(modelViewMatrix) * along;
         vec2 across = normalize(cross(run, view.xyz).xy + vec2(1e-6));
-        view.xy += across * shape.x * max(power.y, least * .55);
+        view.xy += across * shape.x * max(power.y, least * .55) * pow(shape.y, .8);
       } else if (shape.z > .5) {
         // The ripple lies almost flat, as it would on still water.
         view = modelViewMatrix * vec4(position + power.y * vec3(shape.x, shape.y * vec2(.4,.92)), 1.);
@@ -447,9 +536,9 @@ const lightMaterial = () => new THREE.ShaderMaterial({
         if (r > 1.) discard;
         float soft = (1. - r) * (1. - r);
         if (form.z > .5) {
-          // One thin ring of light runs out through the glass of the feather.
-          float ring = smoothstep(.84,.95,r) * (1. - smoothstep(.95,1.,r));
-          color = vec3(1.,.5,.14) * ring;
+          // One soft wavelet runs out through the glass and is gone early.
+          float ring = smoothstep(.5,.93,r) * (1. - smoothstep(.93,1.,r));
+          color = vec3(1.,.5,.14) * ring * ring;
         } else {
           color = vec3(1.,.4,.08) * .2 * soft * soft + vec3(1.,.66,.3) * exp(-42. * r * r);
         }
@@ -465,8 +554,9 @@ const lightMaterial = () => new THREE.ShaderMaterial({
 });
 
 export function createFlock(scene, perches) {
-  const flight = createFlight(perches);
-  const { count, order, touch, emerge, place } = flight;
+  let view = 1, flight = createFlight(perches, view);
+  let { order, touch, emerge, place, hold, plume } = flight;
+  const { count } = flight;
   const root = new THREE.Group();
   root.name = 'Thirty birds';
   root.visible = false;
@@ -499,6 +589,25 @@ export function createFlock(scene, perches) {
     return new THREE.Quaternion().setFromRotationMatrix(basis.makeBasis(right, up, nose.negate()));
   });
 
+  // In the great wings each bird faces out along its quill and shows its back.
+  const stations = () => order.map((perch, i) => {
+    const { sign } = perches[perch];
+    nose.subVectors(plume(i, flight.arrive[i], 0, next), plume(i, flight.arrive[i], .05, past)).normalize();
+    up.set(-nose.y * sign, nose.x * sign, 0).multiplyScalar(.55);
+    up.z += .84;
+    right.crossVectors(nose, up).normalize();
+    up.crossVectors(right, nose);
+    return new THREE.Quaternion().setFromRotationMatrix(basis.makeBasis(right, up, nose.negate()));
+  });
+  let station = stations();
+
+  function compose(reach) {
+    view = reach;
+    flight = createFlight(perches, reach);
+    ({ order, touch, emerge, place, hold, plume } = flight);
+    station = stations();
+  }
+
   // Heading and bank come from the path itself: a bird leans until its lift
   // matches gravity plus the turn, as a real one does.
   function attitude(i, seconds) {
@@ -529,10 +638,10 @@ export function createFlock(scene, perches) {
       const shown = smooth(emerge[i], emerge[i] + .7, seconds);
       const settled = smooth(land - .2, land + .9, seconds);
       // Beyond the glass the birds are drawn larger, so that twenty metres away
-      // they still have wings. They fluff out a little once they come to rest.
-      const far = smooth(-6.8, -11.5, here.z);
-      const span = (.178 + .036 * ((i * .7548777) % 1)) * shown * (1 + .75 * far + .22 * settled);
-      attitude(i, seconds).slerp(rest[i], smooth(land - .42, land, seconds));
+      // they still have wings, and a little larger in the outline of the wings.
+      const far = smooth(-6.8, -11.5, here.z), held = hold(i, seconds);
+      const span = (.184 + .03 * ((i * .7548777) % 1)) * shown * (1 + .75 * far + .2 * flight.open * held);
+      attitude(i, seconds).slerp(station[i], held).slerp(rest[i], smooth(land - .42, land, seconds));
       basis.compose(here, turn, size.setScalar(span));
       birds.setMatrixAt(i, basis);
 
@@ -545,27 +654,34 @@ export function createFlock(scene, perches) {
       const fold = smooth(land - .02, land + .42, seconds);
       const breath = Math.sin(Math.PI * clamp((seconds - 14 - .35 * i / count) / 1.65, 0, 1)) ** 2;
       const spark = late > 0 ? Math.exp(-3.4 * late) * smooth(0, .12, late) : 0;
-      const flown = 1.75 + 1.6 * far;
-      pose.setXYZW(i, raise + force * Math.sin(phase), raise * .7 + force * 1.15 * Math.sin(phase - .95), fold,
-        flown + (2 - flown) * settled + 1.2 * spark + 1.1 * breath);
+      const near = 1.3 - .46 * held, flown = near + (1.95 - near) * far;
+      const crest = smooth(.38, .72, late) * (1 - smooth(.95, 1.6, late));
+      pose.setXYZW(i, raise + force * Math.sin(phase), raise * .7 + force * 1.15 * Math.sin(phase - .95),
+        perches[order[i]].sign * (fold + crest), flown + (.88 - flown) * settled + .7 * spark + .75 * breath);
 
-      const halo = shown * (.5 + 1.5 * far);
-      const wave = clamp(late / 1.1, 0, 1);
-      light((count + i) * 4, here, late > 0 ? 1.5 * (1 - wave) ** 2.2 * smooth(0, .12, wave) : 0,
-        .04 + .17 * (1 - (1 - wave) ** 2), 4);
+      const halo = shown * (.36 + 1.64 * far - .22 * held);
+      const wave = clamp(late / .6, 0, 1);
+      light((count + i) * 4, here, late > 0 ? .8 * (1 - wave) ** 3 * smooth(0, .15, wave) : 0,
+        .03 + .08 * (1 - (1 - wave) ** 2), 4);
       here.y += span * (.1 + .1 * settled);
-      light(i * 4, here, halo + (.34 - halo) * settled + .7 * spark + .5 * breath, .1 + .05 * breath, 4);
+      light(i * 4, here, halo + (.15 - halo) * settled + .5 * spark + .5 * breath, .1 + .05 * breath, 4);
 
       const k = count * 8 + i * (TAIL + 1) * 2;
-      const trail = shown * (.95 + 1.1 * far) * (1 - smooth(land - .35, land + .2, seconds));
-      place(i, seconds + .027, next);
+      const trail = shown * (.95 + 1.1 * far + .75 * held) * (1 - smooth(land - .35, land + .2, seconds));
+      // Short near the room, long in the sky. In the great wings the light
+      // lies along the quills, so thirty trails become thirty feathers.
+      const lag = .009 + .012 * far;
+      place(i, seconds + lag, next);
       for (let j = 0; j <= TAIL; j++) {
-        place(i, seconds - .027 * j, here);
+        place(i, seconds - lag * j, here);
+        if (held > 0) here.lerp(plume(i, seconds, .52 * j / TAIL, past), held);
         next.sub(here);
+        // A quill begins softly behind its bird, so each feather stands apart.
+        const bright = trail * (1 - held * (1 - Math.sin(Math.PI * j / TAIL)));
         for (let n = k + j * 2; n < k + j * 2 + 2; n++) {
           position.setXYZ(n, here.x, here.y + .018, here.z);
           along.setXYZ(n, next.x, next.y, next.z);
-          power.setXY(n, trail, .012 * (1 - .75 * j / TAIL));
+          power.setXY(n, bright, .012 + (.012 + .014 * flight.open) * held);
         }
         next.copy(here);
       }
@@ -574,14 +690,29 @@ export function createFlock(scene, perches) {
     for (const item of [birds.instanceMatrix, pose, position, along, power]) item.needsUpdate = true;
   }
 
-  let shown = 0;
-  function update(time, step, mood, reduced) {
+  // mood.homing sets the whole pose. reach is half the width of the view one
+  // metre ahead of the eye, tan(fov / 2) * aspect, and only changes on a resize.
+  let shown = 0, priming = false;
+  function update(time, step, mood, reduced, reach = Infinity) {
     const homing = mood?.homing > 0 ? mood.homing : 0;
     const seconds = homing && reduced ? HOMECOMING : Math.min(HOMECOMING, homing);
-    if (seconds === shown) return;
+    // Every landscape view fits the full wings, so it shares one composition.
+    const width = reach > 0 ? Math.min(reach, 1) : 1;
+    if (seconds === shown && width === view) return;
+    if (width !== view) compose(width);
     shown = seconds;
-    root.visible = count > 0 && seconds > 0;
+    root.visible = count > 0 && (priming || seconds > 0);
     if (root.visible) draw(seconds);
   }
-  return { update, settled: () => shown === 0 || shown === HOMECOMING };
+
+  // Compiles both materials and uploads their buffers ahead of the finale. Call
+  // prime(true), draw one ordinary frame, then prime(false). Everything is
+  // really drawn, because drivers build a pipeline on its first draw, but the
+  // birds have no size yet and their lights no strength.
+  function prime(on) {
+    priming = on;
+    root.visible = count > 0 && (on || shown > 0);
+    if (on && root.visible && !shown) draw(0);
+  }
+  return { update, prime, settled: () => shown === 0 || shown === HOMECOMING };
 }
