@@ -3,10 +3,9 @@ import { createFinish, createRig, galleryLight, paint, paints } from './vega.js'
 
 const { clamp, damp, lerp, smoothstep } = THREE.MathUtils;
 const TOP = 6.12, SILL = .13, REACH = 7.96, ROWS = 9;
-const OUTSIDE = 3.21, INSIDE = 2.66;
+const OUTSIDE = 3.14, INSIDE = 2.66;
 
-const iron = paint(0x1b2738, .33, .82), slate = paint(0x31435b, .28, .8), pitch = paint(0x05080e, .5, .3);
-const ember = paint(0xff5a14, .4, 0, 0, 1.7), signal = paint(0xffa53a, .35, 0, 0, 1.5);
+const ember = paint(0xff5a14, .4, 0, 0, 1.7);
 
 // The seal is one timeline, so releasing it plays the same mechanism backwards.
 // Seconds of travel in, joint positions out.
@@ -186,38 +185,43 @@ function lensMaterial(uniforms) {
   });
 }
 
+// The game's own face may still be loading, so the plate is drawn again once it is in.
 function noticeMaterial() {
   const canvas = document.createElement('canvas');
   canvas.width = 768;
   canvas.height = 320;
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('Could not draw lockdown notice');
-  ctx.fillStyle = '#060a12';
-  ctx.fillRect(0, 0, 768, 320);
-  ctx.fillStyle = '#ff9a3c';
-  ctx.fillRect(0, 0, 768, 8);
-  ctx.fillRect(0, 312, 768, 8);
-  ctx.fillRect(36, 158, 696, 4);
-  ctx.lineWidth = 11;
-  ctx.lineJoin = 'round';
-  ctx.strokeStyle = ctx.fillStyle;
-  ctx.beginPath();
-  ctx.moveTo(104, 36);
-  ctx.lineTo(160, 132);
-  ctx.lineTo(48, 132);
-  ctx.closePath();
-  ctx.stroke();
-  ctx.fillRect(98, 68, 12, 31);
-  ctx.fillRect(98, 106, 12, 12);
-  ctx.textBaseline = 'middle';
-  ctx.textAlign = 'center';
-  ctx.font = 'bold 112px Arial, sans-serif';
-  ctx.fillText('VESPER', 464, 88, 520);
-  ctx.fillStyle = '#fff0d8';
-  ctx.fillText('LAB SEALED', 384, 240, 690);
   const map = new THREE.CanvasTexture(canvas);
   map.colorSpace = THREE.SRGBColorSpace;
   map.anisotropy = 4;
+  function draw() {
+    ctx.fillStyle = '#06121c';
+    ctx.fillRect(0, 0, 768, 320);
+    ctx.fillStyle = ctx.strokeStyle = '#ff9a3c';
+    ctx.lineWidth = 9;
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.moveTo(100, 50);
+    ctx.lineTo(150, 136);
+    ctx.lineTo(50, 136);
+    ctx.closePath();
+    ctx.stroke();
+    ctx.fillRect(95, 80, 10, 28);
+    ctx.fillRect(95, 114, 10, 10);
+    ctx.textBaseline = 'alphabetic';
+    ctx.textAlign = 'left';
+    ctx.letterSpacing = '6px';
+    ctx.font = '600 78px Outfit, Arial, sans-serif';
+    ctx.fillText('VESPER', 186, 136, 540);
+    ctx.fillStyle = '#dccfb4';
+    ctx.letterSpacing = '4px';
+    ctx.font = '600 106px Outfit, Arial, sans-serif';
+    ctx.fillText('LAB SEALED', 46, 266, 676);
+    map.needsUpdate = true;
+  }
+  draw();
+  document.fonts?.load('600 106px Outfit').then(draw, () => {});
   return new THREE.MeshBasicMaterial({ map, toneMapped: false });
 }
 
@@ -235,71 +239,81 @@ function almond(w, h, r, k, dx, dy) {
 
 const MOUTH = .252, TALL = .515;
 
+const PLATE = { x: 4.17, y: .425, w: 1.348, h: .571 };
+
 function buildSeal(rig) {
-  const { gold } = paints;
+  const { graphite, shadow, steel, inlay, brass } = paints;
   const lintel = rig.joint('Lintel', null, 0, TOP, 0);
   const rail = rig.joint('Rail', null, 0, SILL, 0);
   const bolts = rig.joint('Bolts', rail, 0, 0, 0);
+  const plate = rig.joint('Notice', rail, 0, .1, 0);
   const eye = rig.joint('Vesper', null, 0, OUTSIDE, 0);
   const lids = [0, 1, 2].map(i => rig.joint('Lid ' + i, eye, 0, 0, 0));
 
-  // Beams are swept along x with a wedge toward the side they shut out.
+  // Beams are machined in sections with a 2 mm part line. Flat faces and 45 degree
+  // chamfers make a wedge toward the side they shut out.
   function beam(bone, up) {
-    const profile = [[.052, -.105], [.074, -.030], [.050, .018], [.050, .040], [.034, .078], [-.040, .078], [-.060, .030], [-.060, -.105]];
+    const profile = [[.052, -.105], [.078, -.079], [.078, -.016], [.052, .010], [.052, .046], [.034, .078], [-.042, .078], [-.060, .060], [-.060, -.105]];
+    // Every corner is listed twice so that each face keeps its own flat normal.
+    // Mirroring reverses the winding, so the lintel reads the profile backwards.
+    const corners = profile.flatMap(corner => [corner, corner]);
+    if (up < 0) corners.reverse();
     const outline = (w, h, r, k) => {
-      const points = new Float64Array(16);
-      profile.forEach(([z, y], i) => { points[2 * (7 - i)] = z * w; points[2 * (7 - i) + 1] = up * y * h; });
+      const points = new Float64Array(8 * k);
+      for (let i = 0; i < 4 * k; i++) {
+        const [z, y] = corners[Math.min(i, corners.length - 1)];
+        points[2 * i] = z * w; points[2 * i + 1] = up * y * h;
+      }
       return points;
     };
     for (let i = -8; i < 8; i++) {
-      const left = i * .995 + .012, right = left + .971;
-      rig.sweep(bone, 'x', [[left, .94, .94, 0, iron], [left + .012, 1, 1, 0], [right - .012, 1, 1, 0], [right, .94, .94, 0]],
-        { k: 2, shape: outline, caps: [true, true] });
+      const left = i * .995 + .001, right = left + .993;
+      rig.sweep(bone, 'x', [[left, .97, .97, 0, graphite], [left + .003, 1, 1, 0], [right - .003, 1, 1, 0], [right, .97, .97, 0]],
+        { k: 5, shape: outline, caps: [true, true] });
+      // Fasteners sit 22 mm in from the part line. The lintel is too high to show any.
+      if (up > 0) for (const x of [left + .022, right - .022]) for (const y of [-.062, -.033]) {
+        rig.turned(bone, 'z', [[.0775, .0060, shadow], [.0783, .0060], [.0783, .0044, steel], [.0788, .0036]], { k: 2, at: [x, y, 0], caps: [false, true] });
+      }
     }
-    rig.block(bone, pitch, [0, -.012 * up, -.004], 15.94, .15, .088);
+    rig.block(bone, shadow, [0, -.012 * up, -.004], 15.94, .15, .088);
+    // One thin lamp seam in a sunk channel, brass on its working edge.
+    rig.block(bone, shadow, [0, .029 * up, .0518], 15.9, .016, .0014);
+    rig.block(bone, ember, [0, .029 * up, .0522], 15.9, .0055, .0014);
+    rig.block(bone, brass, [0, .0395 * up, .0520], 15.9, .0026, .0014);
   }
   beam(rail, 1);
   beam(lintel, -1);
-  // The burning seam sits above the wedge. Teeth below it point at the intruder.
-  rig.block(rail, ember, [0, .029, .0515], 15.9, .010, .006);
-  rig.block(lintel, ember, [0, -.029, .0515], 15.9, .010, .006);
-  for (let i = -31; i <= 31; i++) {
-    if (i % 4 === 0) continue;
-    const x = i * .249;
-    rig.gem(rail, slate, x, -.036, .058, [[-.040, -.046], [.040, -.046], [.026, .034], [-.026, .034]], .085);
-    rig.gem(rail, signal, x, -.052, .118, [[-.0085, -.010], [.0085, -.010], [0, .012]], .012);
-  }
-  for (let i = -8; i <= 8; i++) {
-    const x = clamp(i * .995, -7.9, 7.9);
-    rig.block(rail, slate, [x, -.012, -.005], .085, .215, .128, .012);
-    rig.block(rail, gold, [x, .054, .0605], .040, .010, .006, .002);
-    rig.block(lintel, slate, [x, .012, -.005], .085, .215, .128, .012);
-    // Bolts stand clear of the notices.
-    if (i % 2 === 0) continue;
-    rig.turned(bolts, 'y', [[.02, .017, slate], [.150, .017], [.150, .0235, gold], [.158, .0265], [.176, .0265], [.186, .019]], { k: 4, at: [x, 0, -.005], caps: [false, true] });
+  // Bolts stand clear of the notices.
+  for (let i = -7; i <= 7; i += 2) {
+    rig.turned(bolts, 'y', [[.02, .017, steel], [.150, .017], [.150, .0245, graphite], [.171, .0245, brass], [.174, .0215, graphite], [.174, .006]], { k: 4, at: [i * .995, 0, -.005], caps: [false, true] });
   }
   // Tie rods stretch between the beams. They brace the far side of the sheet.
   for (const x of [-6.0, -3.98, -1.99, 1.99, 3.98, 6.0]) {
-    rig.sweep(lintel, 'y', [[SILL - TOP + .08, .030, .030, .006, iron], [-.10, .030, .030, .006]], { k: 2, at: [x, 0, -.135], blend: [rail, -.10, SILL - TOP + .08] });
-    for (const [bone, up] of [[lintel, -1], [rail, 1]]) rig.block(bone, slate, [x, .085 * up, -.105], .07, .06, .10, .010);
+    rig.sweep(lintel, 'y', [[SILL - TOP + .08, .026, .026, .006, steel], [-.10, .026, .026, .006]], { k: 2, at: [x, 0, -.135], blend: [rail, -.10, SILL - TOP + .08] });
+    for (const [bone, up] of [[lintel, -1], [rail, 1]]) rig.block(bone, graphite, [x, .085 * up, -.105], .07, .06, .10, .005);
+  }
+  // Each notice is a glass plate in a thin dark bezel, closed at the back.
+  for (const s of [-1, 1]) {
+    const { x, y, w, h } = PLATE, at = [s * x, y - .1, 0];
+    rig.frame(plate, 'z', w, h, .018, [[-.018, .020, graphite], [.0085, .020], [.0115, .017], [.0115, .0025, brass], [.0090, 0, shadow], [.0030, 0]], { k: 4, at, caps: [true, false] });
+    for (const dx of [-.5, .5]) rig.block(plate, graphite, [s * x + dx, -.040, -.004], .060, .100, .022, .003);
   }
   // The eye hangs from the lintel on a spear.
-  const spear = (bone, from, target, to, waist) => rig.sweep(bone, 'y', [[from, .016, .030, .006, iron], [to, waist, .034, .006]].sort((a, b) => a[0] - b[0])
-    .map((row, i) => [...row.slice(0, 4), i ? undefined : iron]), { k: 2, at: [0, 0, -.02], blend: [target, from, to] });
-  spear(eye, .80, lintel, TOP - OUTSIDE - .05, .016);
+  rig.sweep(eye, 'y', [[.80, .034, .030, .006, graphite], [TOP - OUTSIDE - .05, .018, .034, .006]], { k: 2, at: [0, 0, -.02], blend: [lintel, .80, TOP - OUTSIDE - .05] });
 
-  // Eye socket: an almond of dark armour stepping down into a well.
-  const socket = [[-.105, .16, .44, 0, pitch], [-.100, .44, 1.08, 0, slate], [-.060, .64, 1.40, 0], [-.052, .66, 1.44, 0, iron], [-.010, .80, 1.64, 0], [.036, .83, 1.69, 0],
-    [.058, .81, 1.655, 0], [.058, .806, 1.65, 0, gold], [.066, .794, 1.628, 0], [.066, .776, 1.60, 0], [.060, .770, 1.588, 0], [.060, .768, 1.585, 0, iron],
-    [.078, .700, 1.44, 0], [.078, .690, 1.42, 0, slate], [.070, .678, 1.395, 0], [.056, .674, 1.386, 0, ember], [.056, .660, 1.358, 0], [.056, .659, 1.356, 0, iron],
-    [.084, .640, 1.316, 0], [.084, .632, 1.30, 0], [.050, .570, 1.18, 0], [.050, .566, 1.172, 0, slate], [.057, .558, 1.156, 0], [.056, .546, 1.13, 0], [.040, .528, 1.09, 0, pitch], [-.02, .520, 1.075, 0]];
+  // Eye socket: an almond casting with one engraved band sunk between brass edges,
+  // a thin lamp seam, then a plain funnel down to the leaves.
+  const socket = [[-.105, .16, .44, 0, shadow], [-.100, .44, 1.08, 0, graphite], [-.060, .64, 1.40, 0], [-.052, .66, 1.44, 0], [-.010, .80, 1.64, 0], [.031, .834, 1.692, 0, brass],
+    [.036, .824, 1.678, 0, graphite], [.036, .772, 1.604, 0, brass], [.0335, .767, 1.597, 0, shadow], [.027, .767, 1.597, 0, inlay], [.027, .695, 1.494, 0, shadow],
+    [.0335, .695, 1.494, 0, brass], [.036, .690, 1.487, 0, graphite], [.036, .672, 1.461, 0, shadow], [.030, .670, 1.458, 0, ember], [.030, .660, 1.444, 0, shadow], [.036, .658, 1.441, 0, graphite],
+    [.048, .632, 1.404, 0], [.048, .624, 1.392, 0], [.034, .570, 1.18, 0, steel], [.040, .558, 1.156, 0], [.038, .546, 1.13, 0, shadow], [.022, .528, 1.09, 0], [-.02, .520, 1.075, 0]];
   rig.sweep(eye, 'z', socket, { k: 9, shape: almond, caps: [true, false] });
-  // Barbs hold the socket at its corners and break the outline.
+  // Lugs hold the socket at its corners and break the outline.
   for (const sx of [-1, 1]) {
     for (const [y, tilt] of [[.40, .34], [0, 0], [-.40, -.34]]) {
-      const x = sx * .415 * (1 - (y / .845) ** 2);
-      rig.block(eye, slate, [x, y, -.002, 0, 0, sx * -tilt], .050, .115, .120, .012);
-      rig.block(eye, signal, [x + sx * .001, y, .0595, 0, 0, sx * -tilt], .009, .050, .004, .001);
+      const x = sx * .424 * (1 - (y / .845) ** 2);
+      rig.block(eye, graphite, [x, y, -.020, 0, 0, sx * -tilt], .046, .110, .090, .005);
+      rig.turned(eye, 'z', [[.0245, .0075, shadow], [.0256, .0075], [.0256, .0055, steel], [.0262, .0045]], { k: 3, at: [x + sx * .010, y, 0], caps: [false, true] });
     }
   }
   // Three nested leaves on each side. Their inner edges follow a joint that is
@@ -307,11 +321,11 @@ function buildSeal(rig) {
   for (const side of [-1, 1]) {
     for (let i = 0; i < 3; i++) {
       const inner = lids[i], outer = lids[i + 1] ?? eye;
-      rig.sheet(4, 17, i ? slate : iron, (column, v) => {
+      rig.sheet(4, 17, i ? steel : graphite, (column, v) => {
         const c = side > 0 ? column : 3 - column;
         const u = 2 * v - 1, x = side * MOUTH * (1 - u * u), curve = -.55 * u;
         const depth = .022 - .03 * u * u;
-        const lip = i ? iron : ember;
+        const lip = i ? graphite : ember;
         return [
           { p: [x, u * TALL, depth - .014], normal: [-side, curve, .25], bone: inner, coat: lip, tone: i ? 1.5 : 1 },
           { p: [x + side * .001, u * TALL, depth], normal: [-side * .4, curve, 1], bone: inner, coat: lip, tone: i ? 1.5 : 1 },
@@ -321,7 +335,7 @@ function buildSeal(rig) {
       });
     }
   }
-  return { lintel, rail, bolts, eye, lids };
+  return { lintel, rail, bolts, plate, eye, lids };
 }
 
 function lensGeometry() {
@@ -353,11 +367,11 @@ export function createLock(scene) {
   const shared = { limb: value(new THREE.Color(.10, .24, .62)), house: value(.5), lamp: value(1), relief: null };
   const calm = value(0), clock = value(0), rail = value(SILL), eyeline = value(OUTSIDE);
   const rig = createRig(root);
-  const { lintel, rail: bar, bolts, eye, lids } = buildSeal(rig);
+  const { lintel, rail: bar, bolts, plate: hinge, eye, lids } = buildSeal(rig);
   rig.finish(createFinish(shared), new THREE.Vector3(0, 3.1, 0), 8.8);
-  // Notices hinge up from the top of the rail once it has landed.
-  const plates = [-4.17, 4.17].map(x => {
-    const plate = new THREE.PlaneGeometry(1.348, .571).translate(x, .405, .004), uv = plate.attributes.uv;
+  // Notices rise out of the rail once it has landed.
+  const plates = [-1, 1].map(s => {
+    const plate = new THREE.PlaneGeometry(PLATE.w, PLATE.h).translate(s * PLATE.x, PLATE.y - .1, .004), uv = plate.attributes.uv;
     return { plate, uv };
   });
   const words = new THREE.BufferGeometry();
@@ -366,7 +380,7 @@ export function createLock(scene) {
   words.setAttribute('uv', new THREE.Float32BufferAttribute(plates.flatMap(({ uv }) => [...uv.array]), 2));
   plates.forEach(({ plate }) => plate.dispose());
   const notice = new THREE.Mesh(words, noticeMaterial());
-  bar.add(notice);
+  hinge.add(notice);
 
   const sheet = sheetMaterial({ rail, clock, eyeline, relief: calm, slack: value(0), power: value(0), facing: value(1) });
   const field = new THREE.Mesh(sheetGeometry(), sheet);
@@ -397,7 +411,7 @@ export function createLock(scene) {
     for (let i = 0; i < lids.length; i++) lids[i].scale.x = lerp(shut[i], parted[i], pose.lids);
     lens.material.uniforms.iris.value = pose.iris;
     lens.material.uniforms.attention.value = pose.gaze;
-    notice.rotation.x = (1 - pose.notice) * Math.PI / 2;
+    hinge.scale.y = Math.max(.001, pose.notice);
     notice.visible = pose.notice > 0;
     shared.lamp.value = (.25 + .75 * pose.power) * (1 - .35 * calm.value);
   }

@@ -5,24 +5,26 @@ const { clamp, damp, lerp, smoothstep } = THREE.MathUtils;
 const wrap = angle => Math.atan2(Math.sin(angle), Math.cos(angle));
 
 // Finish holds roughness, metalness, glow and surface detail. Positive detail
-// crazes the glaze, negative detail lays the gold wire of the inlay.
+// crazes the glaze, negative detail engraves the brass frieze.
 export const paint = (hex, rough, metal, detail = 0, glow = 0) =>
   ({ rgb: new THREE.Color(hex).toArray(), finish: [rough, metal, glow, detail] });
+// The station's shared device finish. Lapis only ever lies in a recess, and brass
+// is a chamfer or an index line a few millimetres wide.
 export const paints = {
-  ivory: paint(0xe9dcc4, .2, .05, .8), lapis: paint(0x0c2a5e, .18, .3, 0),
-  inlay: paint(0x0c2a5e, .18, .3, -1), gold: paint(0xeda24f, .24, .86), rim: paint(0xf2a650, .2, .8),
-  steel: paint(0x3b5169, .31, .78), rubber: paint(0x0b1420, .62, .04), ink: paint(0x040a13, .4, .2),
-  turquoise: paint(0x1597a3, .16, .15), cyan: paint(0x37dcf5, .3, 0, 0, 1.5), amber: paint(0xff8d1f, .25, 0, 0, 2),
+  graphite: paint(0x1a2a39, .5, 0), shadow: paint(0x060a10, .6, 0), steel: paint(0x5a6a78, .36, .85),
+  lapis: paint(0x12304a, .16, 0), inlay: paint(0x12304a, .16, 0, -1), brass: paint(0xffce7c, .26, 1),
+  ivory: paint(0xe9dcc4, .28, 0, .3), rubber: paint(0x0b1420, .62, 0),
+  cyan: paint(0x37dcf5, .3, 0, 0, 1.5), amber: paint(0xff8d1f, .25, 0, 0, 2),
 };
-const TILE = .2;
+const TILE = .2, BAND = .024;
 
-// One repeating tile carries every fine finish: glaze cracks, gold wire, and the
-// soft mottling that breaks up a highlight. Mipmaps fade it with distance.
+// One repeating tile carries the glaze cracks and the soft mottling that breaks up
+// a highlight. Mipmaps fade it with distance.
 let relief;
 function reliefMap() {
   if (relief) return relief;
   const size = 256, cells = 7;
-  const data = new Uint8Array(size * size * 4);
+  const data = new Uint8Array(size * size * 2);
   let seed = 4391;
   const random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
   const sites = Float32Array.from({ length: cells * cells * 2 }, () => .12 + .76 * random());
@@ -48,18 +50,12 @@ function reliefMap() {
       }
       near = Math.sqrt(next) - Math.sqrt(near);
       const mottle = .6 * cloud(u, v, 5) + .4 * cloud(v, u, 13);
-      // Star and cross: two squares, one turned, whose points meet the next star.
-      const a = Math.abs((3 * u + .5) % 1 - .5), b = Math.abs((3 * v + .5) % 1 - .5);
-      const wire = Math.abs(Math.min(Math.max(a, b), (a + b) * Math.SQRT1_2) - .3536);
-      const jewel = Math.abs(Math.max(a, b, (a + b) * Math.SQRT1_2) - .09);
-      const i = 4 * (x + y * size);
+      const i = 2 * (x + y * size);
       data[i] = 255 * (1 - smoothstep(near, .012, .062)) * (.35 + .65 * mottle);
-      data[i + 1] = 255 * Math.max(1 - smoothstep(wire, .008, .024), .8 - .8 * smoothstep(jewel, .006, .022));
-      data[i + 2] = 255 * mottle;
-      data[i + 3] = 255;
+      data[i + 1] = 255 * mottle;
     }
   }
-  const map = new THREE.DataTexture(data, size, size);
+  const map = new THREE.DataTexture(data, size, size, THREE.RGFormat);
   map.magFilter = THREE.LinearFilter;
   map.minFilter = THREE.LinearMipmapLinearFilter;
   map.generateMipmaps = true;
@@ -119,12 +115,18 @@ export function createFinish(uniforms) {
         uniform float lamp;
         ${galleryLight}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
-        vec3 trace = texture2D(relief, vTile).rgb;
-        float craze = max(vFinish.w, 0.) * trace.r, wire = max(-vFinish.w, 0.) * trace.g;
-        diffuseColor.rgb *= mix(vec3(1.), vec3(.62, .5, .38), craze) * (.9 + .2 * trace.b);
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.72, .34, .09), wire);`)
-      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(vFinish.x * (.8 + .4 * trace.b) + .2 * craze, .06, 1.);')
-      .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = mix(vFinish.y, .85, wire);')
+        vec2 trace = texture2D(relief, vTile).rg;
+        float craze = max(vFinish.w, 0.) * trace.r;
+        // Star and cross, one cell to the band: two squares, one turned, whose points
+        // meet the next star. The line is a twentieth of the band and thins to a tint below a pixel.
+        vec2 cell = vTile * ${(TILE / BAND).toFixed(5)}, corner = abs(fract(cell + .5) - .5);
+        float pixel = max(length(dFdx(cell)), length(dFdy(cell)));
+        float edge = abs(min(max(corner.x, corner.y), (corner.x + corner.y) * .70711) - .35355);
+        float wire = max(-vFinish.w, 0.) * (1. - smoothstep(.018, .034 + pixel, edge)) * .052 / (.052 + .6 * pixel);
+        diffuseColor.rgb *= mix(vec3(1.), vec3(.62, .5, .38), craze) * (.9 + .2 * trace.g);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1., .617, .202), wire);`)
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(vFinish.x * (.8 + .4 * trace.g) + .2 * craze, .06, 1.);')
+      .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = mix(vFinish.y, 1., wire);')
       .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += vColor.rgb * vFinish.z * lamp;')
       .replace('#include <opaque_fragment>', `
         vec3 eye = (vec4(vViewPosition, 0.) * viewMatrix).xyz;
@@ -229,8 +231,21 @@ export function createRig(root) {
       weights.push(255 - share, share, 0, 0);
       return position.length / 3 - 1;
     }
+    // A frieze is one star high whatever its band, and closes on a whole number of
+    // them. Both edges run in the same count, so the pattern keeps square to the band.
+    function girth(loop) {
+      let sum = 0;
+      for (let i = 0; i < count; i++) sum += between(loop, (i + 1) % count, i);
+      return sum;
+    }
+    function engrave(j) {
+      along = -BAND / 2;
+      stars = Math.round((girth(loops[j]) + girth(loops[j + 1])) / 2 / step(j + 1));
+      stretch = stars * BAND / girth(loops[j]);
+    }
     function triangle(i, j, l) { if (flip) index.push(i, l, j); else index.push(i, j, l); }
-    let coat = rows[0][4], along = 0, before = 0;
+    let coat = rows[0][4], along = 0, before = 0, stretch = 1, stars = 0;
+    const step = j => Math.abs(rows[j][0] - rows[j - 1][0]) + Math.abs(rows[j][1] - rows[j - 1][1]) / 2;
     const slope = j => Math.atan2(rows[j][1] + rows[j][2] - rows[j - 1][1] - rows[j - 1][2], 4 * (rows[j][0] - rows[j - 1][0]));
     function ring(j, sum) {
       const loop = loops[j], tone = rows[j][7] ?? 1, start = position.length / 3;
@@ -238,7 +253,7 @@ export function createRig(root) {
       for (let i = 0; i <= count; i++) {
         const c = i % count;
         if (i) round += between(loop, c, i - 1);
-        vertex(loop[2 * c], loop[2 * c + 1], rows[j][0], sum[3 * c], sum[3 * c + 1], sum[3 * c + 2], round, along,
+        vertex(loop[2 * c], loop[2 * c + 1], rows[j][0], sum[3 * c], sum[3 * c + 1], sum[3 * c + 2], round * stretch, along,
           coat, flute && i % 2 ? tone * flute : tone);
       }
       return start;
@@ -248,7 +263,11 @@ export function createRig(root) {
       weld(behind, loops[j]);
       weld(ahead, loops[j]);
       const crease = inner && Math.abs(wrap(slope(j + 1) - slope(j))) > .72;
-      if (j) along += Math.abs(rows[j][0] - rows[j - 1][0]) + Math.abs(rows[j][1] - rows[j - 1][1]) / 2;
+      if (j) {
+        const engraved = coat.finish[3] < 0;
+        along += engraved ? BAND : step(j);
+        if (engraved) stretch = stars * BAND / girth(loops[j]);
+      }
       if (!crease) for (let i = 0; i < behind.length; i++) behind[i] = ahead[i] = behind[i] + ahead[i];
       const next = rows[j][4] ?? coat, start = ring(j, j ? behind : ahead);
       if (j) {
@@ -259,7 +278,12 @@ export function createRig(root) {
         }
       }
       before = start;
-      if (inner && (crease || next !== coat)) { coat = next; before = ring(j, ahead); }
+      if (inner && (crease || next !== coat)) {
+        if (next !== coat && next.finish[3] < 0) engrave(j);
+        coat = next;
+        before = ring(j, ahead);
+        stretch = 1;
+      }
       coat = next;
     }
     for (let end = 0; end < 2; end++) {
@@ -631,7 +655,7 @@ export function createStepper(spread = .099) {
 const link = .277, sole = .09, heel = -.088, ball = .13;
 
 function buildBody(rig) {
-  const { ivory, lapis, inlay, gold, rim, steel, rubber, ink, turquoise, cyan, amber } = paints;
+  const { graphite, shadow, steel, lapis, inlay, brass, ivory, rubber, cyan, amber } = paints;
   const pelvis = rig.joint('Pelvis', null, 0, .59, 0);
   const torso = rig.joint('Torso', pelvis, 0, .085, 0);
   const head = rig.joint('Gimbal', torso, 0, .342, 0);
@@ -648,29 +672,28 @@ function buildBody(rig) {
     }
     rig.turned(bone, axis, profile, { k: 5, caps: [false, false], ...options });
   }
+  // A machined collar: dark satin land, 45 degree chamfers, one fine brass edge.
+  const collar = (from, to, r, side = 1) => {
+    const c = .003, low = side < 0 ? brass : graphite, high = side < 0 ? graphite : brass;
+    return [[from, r - c, low], [from + c, r, graphite], [to - c, r, high], [to, r - c, graphite]];
+  };
 
   // Pelvis and waist.
-  rig.pod(pelvis, lapis, 'y', [[-.062, .240, .170, .07], [-.01, .322, .212, .085], [.045, .318, .206, .085], [.078, .262, .176, .075]], { edge: [.028, .02], k: 6, steps: 3 });
-  rig.frame(pelvis, 'y', .322, .212, .085, [[.012, -.004, gold], [.014, .003], [.024, .003], [.026, -.004]]);
-  rig.pod(pelvis, steel, 'z', [[.09, .082, .046, .014], [.1135, .078, .042, .013]], { edge: [.002, .006], k: 4, steps: 1, at: [0, .019, 0] });
-  rig.pod(pelvis, gold, 'z', [[.11, .052, .013, .006], [.1165, .050, .011, .005]], { edge: [.001, .003], k: 3, turns: 2, steps: 1, at: [0, .019, 0] });
+  rig.pod(pelvis, graphite, 'y', [[-.062, .240, .170, .07], [-.01, .322, .212, .085], [.045, .318, .206, .085], [.078, .262, .176, .075]], { edge: [.028, .02], k: 6, steps: 3 });
+  rig.frame(pelvis, 'y', .322, .212, .085, [[.0145, -.003, brass], [.0155, .0008], [.0185, .0008], [.0195, -.003]]);
+  rig.pod(pelvis, steel, 'z', [[.09, .082, .046, .014], [.1125, .078, .042, .013]], { edge: [.002, .003], k: 4, turns: 1, steps: 1, at: [0, .019, 0] });
+  rig.block(pelvis, shadow, [0, .019, .1125], .046, .005, .0012);
   gaiter(pelvis, 'y', .066, .128, [.118, .112], 3, { blend: [torso, .068, .124] });
 
-  // Ceramic chest with a lapis breastplate set into a gasket.
+  // Ceramic chest. A dark housing is faired into it and holds a sunk lapis field.
   rig.pod(torso, ivory, 'y', [[.030, .300, .212, .085], [.09, .356, .254, .098], [.185, .394, .282, .108], [.255, .372, .266, .104], [.296, .292, .212, .092]], { edge: [.03, .034], k: 7, steps: 6, turns: 4 });
-  rig.frame(torso, 'z', .283, .216, .055, [[.085, .011, ink], [.129, .0105], [.1335, .0075], [.1335, .0068, gold], [.1385, .0062], [.1412, .0026], [.1405, -.0018], [.1365, -.004], [.1365, -.0042, ink], [.1345, -.010]], { at: [0, .163, 0] });
-  rig.pod(torso, lapis, 'z', [[.07, .272, .205, .05], [.150, .272, .205, .05]], { edge: [.002, .017], k: 7, steps: 1, turns: 4, at: [0, .163, 0], face: inlay, pool: .55 });
-  rig.turned(torso, 'z', [[.143, .063, ink], [.1512, .0625], [.1518, .0595], [.1518, .059, gold], [.1556, .0578], [.1572, .0552], [.1556, .0526], [.1530, .0518], [.1526, .0510, lapis, .5], [.1522, .012, , .5]],
-    { k: 10, at: [0, .190, 0], caps: [false, true] });
-  // Cloisonné star. Gold walls stand a hair above each enamel cell.
-  rig.gem(torso, gold, 0, .190, .1534, star(.0498, .60), .0006);
-  for (let i = 0; i < 8; i++) {
-    const a = i * PI / 4 + PI / 2, at = (r, b) => [r * Math.cos(a + b), r * Math.sin(a + b)];
-    rig.gem(torso, i % 2 ? turquoise : ivory, 0, .190, .1542, [at(.0225, 0), at(.0293, -.30), at(.0458, 0), at(.0293, .30)], .0011);
-  }
-  rig.gem(torso, gold, 0, .190, .1546, star(.0238, .62), .0006);
-  rig.gem(torso, lapis, 0, .190, .1552, star(.0205, .62), .0008);
-  rig.gem(torso, cyan, 0, .190, .1562, star(.0135, .55), .0022);
+  rig.frame(torso, 'z', .283, .216, .055, [[.080, .0380, graphite], [.1390, .0125], [.1500, .0105], [.1535, .0070], [.1535, .0010, brass], [.1505, -.0020, shadow], [.1440, -.0020]], { at: [0, .163, 0] });
+  rig.pod(torso, lapis, 'z', [[.07, .280, .213, .054], [.1465, .280, .213, .054]], { edge: [.002, .0004], k: 7, steps: 1, turns: 1, at: [0, .163, 0], pool: 1 });
+  // Station emblem, drawn as an inlaid outline with a small lamp that follows her voice.
+  rig.gem(torso, brass, 0, .192, .1466, star(.0500, .66), .0004);
+  rig.gem(torso, lapis, 0, .192, .1468, star(.0455, .66), .0005);
+  rig.gem(torso, brass, 0, .192, .1472, star(.0190, .62), .0004);
+  rig.gem(torso, cyan, 0, .192, .1475, star(.0150, .62), .0016);
   // Stroked lettering stays crisp without fonts, texture requests or a DOM.
   const letters = [
     [[0,1,.5,0],[.5,0,1,1]],
@@ -680,86 +703,89 @@ function buildBody(rig) {
   ];
   letters.forEach((letter, i) => {
     for (const [a,b,c,d] of letter) {
-      const dx = (c-a)*.022, dy = (d-b)*.028;
-      rig.block(torso, ivory, [(i-1.5)*.035 + (a+c-1)*.011, .080 + (b+d)*.014, .1508, 0, 0, Math.atan2(dy,dx)],
-        Math.hypot(dx,dy)+.0036, .0046, .003);
+      const dx = (c-a)*.020, dy = (d-b)*.026;
+      rig.block(torso, ivory, [(i-1.5)*.035 + (a+c-1)*.010, .082 + (b+d)*.013, .1468, 0, 0, Math.atan2(dy,dx)],
+        Math.hypot(dx,dy)+.0032, .0036, .0012);
     }
   });
   // Life support pack.
-  rig.pod(torso, steel, 'z', [[-.176, .222, .186, .046], [-.10, .262, .222, .055]], { edge: [.018, .01], k: 6, steps: 2, at: [0, .165, 0] });
-  rig.frame(torso, 'z', .262, .222, .055, [[-.134, .004, gold], [-.132, .0065], [-.126, .0065], [-.124, .003]], { at: [0, .165, 0], k: 5 });
-  rig.pod(torso, ink, 'z', [[-.1785, .150, .102, .018], [-.168, .150, .102, .018]], { edge: .002, k: 4, turns: 2, steps: 1, at: [0, .150, 0] });
-  for (let i = 0; i < 5; i++) rig.block(torso, steel, [0, .112 + i * .019, -.179, .5, 0, 0], .138, .0045, .009, .001);
-  for (const s of [-1, 1]) rig.turned(torso, 'z', [[-.181, .0062, amber], [-.177, .0082], [-.170, .0084]], { k: 4, at: [s * .062, .222, 0] });
+  rig.pod(torso, graphite, 'z', [[-.176, .222, .186, .046], [-.10, .262, .222, .055]], { edge: [.010, .01], k: 6, turns: 2, steps: 2, at: [0, .165, 0] });
+  rig.frame(torso, 'z', .262, .222, .055, [[-.131, .0015, brass], [-.130, .0035], [-.127, .0035], [-.126, .0015]], { at: [0, .165, 0], k: 5 });
+  rig.pod(torso, shadow, 'z', [[-.1768, .150, .108, .018], [-.168, .150, .108, .018]], { edge: .001, k: 4, turns: 1, steps: 1, at: [0, .150, 0] });
+  for (let i = 0; i < 5; i++) rig.block(torso, steel, [0, .110 + i * .020, -.1765, .6, 0, 0], .138, .0035, .012);
 
   // Collar and neck.
-  rig.turned(torso, 'y', [[.262, .126, ivory, .8], [.288, .1205], [.2965, .1165], [.2965, .113, gold], [.3025, .111], [.3045, .106], [.302, .101], [.296, .099]], { k: 9, caps: [false, false] });
-  gaiter(torso, 'y', .286, .352, [.1005, .076], 4, { k: 9, blend: [head, .292, .344] });
+  rig.turned(torso, 'y', [[.262, .126, ivory, .8], [.288, .1205], [.2965, .1165], [.2965, .1145, shadow], [.2950, .1145], [.2950, .1125, graphite], [.3000, .1125, brass], [.3030, .1095, graphite], [.3030, .1015], [.297, .099]], { k: 9, caps: [false, false] });
+  gaiter(torso, 'y', .286, .352, [.0985, .076], 4, { k: 9, blend: [head, .292, .344] });
 
-  // Head shell. A crown band in blue and gold wraps the widest section.
+  // Head shell. A dark strap wraps the widest section and carries the one
+  // engraved band, sunk between two brass edges.
   rig.pod(head, ivory, 'z', [[-.212, .496, .330, .124], [-.10, .521, .352, .128], [.045, .521, .352, .128], [.156, .508, .338, .12]],
     { edge: [.10, .062], k: 9, steps: 3, turns: 6, at: [0, .151, 0], pool: .82 });
-  rig.frame(head, 'z', .521, .352, .128, [[-.0895, -.003, ink], [-.0885, .0012], [-.0862, .0012], [-.0862, .001, gold], [-.0845, .0052], [-.0810, .0062], [-.0775, .0044],
-    [-.0768, .0030, inlay], [.0268, .0030], [.0275, .0044, gold], [.0310, .0062], [.0345, .0052], [.0362, .001], [.0362, .0012, ink], [.0385, .0012], [.0395, -.003]],
+  rig.frame(head, 'z', .521, .352, .128, [[-.0620, -.004, graphite], [-.0620, .0045], [-.0590, .0075], [-.0410, .0075, brass], [-.0385, .0050, shadow], [-.0385, .0030, inlay], [-.0145, .0030, shadow], [-.0145, .0050, brass], [-.0120, .0075, graphite], [.0060, .0075], [.0090, .0045], [.0090, -.004]],
     { at: [0, .151, 0], k: 8 });
-  // Rubber seal, stepped gold rim, a dark reveal, then a fine inner bead.
-  rig.frame(head, 'z', .484, .274, .072, [[.100, -.004, rubber], [.126, -.002], [.1340, .0085], [.1370, .0095], [.1370, .0100, rim], [.1392, .0152],
-    [.1450, .0185], [.1540, .0192], [.1640, .0184], [.1735, .0150], [.1805, .0092], [.1828, .0030], [.1828, .0026, ink], [.1788, .0008], [.1788, -.0018], [.1826, -.0036],
-    [.1826, -.0040, rim], [.1872, -.0062], [.1888, -.0100], [.1872, -.0138], [.1826, -.0158], [.1826, -.0160, ink], [.170, -.0185]], { at: [0, .151, 0], k: 9 });
+  // Face bezel: a flat dark land between a bright outer chamfer and a fine inner one.
+  // It stands above the glass edge, and its reveal closes under the glass.
+  rig.frame(head, 'z', .484, .274, .072, [[.100, -.004, shadow], [.126, -.002], [.1340, .0100], [.1370, .0120], [.1370, .0140, graphite], [.1815, .0140, brass],
+    [.1870, .0085, graphite], [.1870, -.0085, brass], [.1846, -.0109, shadow], [.1826, -.0145], [.1808, -.0195], [.1785, -.0320]],
+    { at: [0, .151, 0], k: 9 });
   // Service hatch behind the head.
-  rig.pod(head, steel, 'z', [[-.219, .232, .102, .024], [-.200, .236, .106, .025]], { edge: [.005, .002], k: 5, turns: 3, steps: 1, at: [0, .15, 0] });
-  rig.pod(head, ink, 'z', [[-.2205, .150, .040, .014], [-.21, .150, .040, .014]], { edge: .0015, k: 4, turns: 2, steps: 1, at: [0, .15, 0] });
-  rig.block(head, cyan, [0, .151, -.2205, 0, PI, 0], .112, .008, .003, .001);
-  for (const x of [-.1, .1]) for (const y of [.113, .187]) rig.turned(head, 'z', [[-.2215, .0038, gold], [-.2195, .005], [-.216, .005]], { k: 3, at: [x, y, 0], caps: [true, false] });
+  rig.pod(head, graphite, 'z', [[-.219, .232, .102, .018], [-.200, .236, .106, .019]], { edge: [.003, .002], k: 5, turns: 1, steps: 1, at: [0, .15, 0] });
+  rig.pod(head, shadow, 'z', [[-.2196, .150, .036, .006], [-.21, .150, .036, .006]], { edge: .0004, k: 3, turns: 1, steps: 1, at: [0, .15, 0] });
+  rig.block(head, cyan, [0, .151, -.2200, 0, PI, 0], .112, .006, .002);
+  // Fasteners sunk flush with the hatch, each with a dark drive slot.
+  for (const x of [-.098, .098]) for (const y of [.115, .185]) {
+    rig.turned(head, 'z', [[-.2200, .0032, steel], [-.2194, .0038, shadow], [-.2194, .0052], [-.2170, .0052]], { k: 3, at: [x, y, 0], caps: [true, false] });
+    rig.block(head, shadow, [x, y, -.2200, 0, PI, x * 9], .0050, .0011, .0006);
+  }
   for (const s of [-1, 1]) {
     for (let i = 0; i < 3; i++) {
       const a = .06 + i * .17;
-      rig.block(head, ink, [s * (.148 + .1 * Math.sin(a)), .15, -.1115 - .1 * Math.cos(a), 0, PI - s * a, 0], .0075, .046, .004, .002);
+      rig.block(head, shadow, [s * (.148 + .1 * Math.sin(a)), .15, -.1115 - .1 * Math.cos(a), 0, PI - s * a, 0], .0060, .046, .004);
     }
   }
 
   // The aerial folds back while running. Its rod has its own joint and whips.
   const aerial = rig.joint('Aerial', head, .268, .176, -.068);
   const whip = rig.joint('Whip', aerial, 0, .062, 0);
-  rig.turned(aerial, 'y', [[-.016, .016, steel], [.006, .0165], [.012, .012], [.012, .0115, gold], [.017, .0125], [.022, .0115], [.022, .0085, steel],
+  rig.turned(aerial, 'y', [[-.016, .016, graphite], [.010, .0165, brass], [.013, .0135], [.013, .0085, steel],
     [.030, .0092], [.034, .0078], [.038, .0088], [.042, .0074], [.046, .0084], [.050, .0070], [.064, .0052]], { k: 5 });
-  rig.turned(whip, 'y', [[-.004, .0050, steel], [.066, .0034], [.066, .0066, gold], [.071, .0076], [.0755, .0066], [.0755, .0062, amber], [.079, .0112],
-    [.0865, .0142], [.094, .0128], [.0995, .0070], [.101, 0]], { k: 5 });
+  rig.turned(whip, 'y', [[-.004, .0050, steel], [.068, .0034], [.068, .0080, brass], [.0705, .0080], [.0705, .0070, amber], [.079, .0112],
+    [.0865, .0136], [.094, .0122], [.0995, .0066], [.101, 0]], { k: 5 });
 
   const sides = [];
   for (const s of [1, -1]) {
     rig.mirror(s);
-    // Hearing dish. The profile steps down to a dark well around the jewel.
+    // Hearing port. A dark cup, a sunk lapis ring, then a fluted steel grille.
     const ear = { at: [0, .146, -.025], k: 7, caps: [false, false] };
-    rig.turned(head, 'x', [[.226, .112, ink], [.258, .1085], [.258, .1070, steel], [.264, .1055], [.2665, .1015], [.2665, .1000, ink], [.2690, .0995], [.2690, .0985, lapis], [.2775, .0980], [.2825, .0945],
-      [.2825, .0940, gold], [.2868, .0918], [.2882, .0880], [.2866, .0842], [.2830, .0825]], ear);
-    rig.turned(head, 'x', [[.2832, .0830, steel], [.2848, .0650]], { ...ear, k: 9, flute: .42 });
-    rig.turned(head, 'x', [[.2845, .0655, gold], [.2880, .0635], [.2888, .0600], [.2872, .0565], [.2840, .0555], [.2836, .0550, ink], [.2752, .0490], [.2735, .0350],
-      [.2735, .0345, gold], [.2850, .0330], [.2885, .0290], [.2880, .0240], [.2855, .0222], [.2855, .0218, amber], [.2915, .0195], [.2952, .0130], [.2965, 0]], { ...ear, k: 8 });
+    rig.turned(head, 'x', [[.226, .110, shadow], [.2635, .110], [.2635, .107, graphite], [.2830, .107], [.2860, .104], [.2860, .0945, brass], [.2835, .0920, lapis], [.2790, .0915], [.2790, .0800, brass], [.2815, .0775, graphite], [.2815, .0740], [.2780, .0735]], ear);
+    rig.turned(head, 'x', [[.2790, .0740, steel], [.2830, .0560]], { ...ear, k: 9, flute: .30 });
+    rig.turned(head, 'x', [[.2790, .0560, shadow], [.2850, .0560], [.2850, .0545, graphite], [.2870, .0525], [.2870, .0300, brass], [.2850, .0280, shadow], [.2790, .0270],
+      [.2790, .0180], [.2790, .0170, amber], [.2825, .0150], [.2840, 0]], ear);
 
     const arm = rig.joint('Shoulder', torso, .229, .222, 0);
     const elbow = rig.joint('Elbow', arm, 0, -.221, 0);
     const hand = rig.joint('Gripper', elbow, 0, -.202, 0);
     const fingers = rig.joint('Fingers', hand, -.004, -.070, 0);
-    gaiter(torso, 'x', .168, .216, [.060, .056], 2, { at: [0, .222, 0], blend: [arm, .176, .212] });
-    // Pauldron with a rolled gold hem and a slotted axle.
-    rig.pod(arm, lapis, 'x', [[-.036, .150, .150, .068], [.010, .170, .160, .072], [.078, .146, .136, .062]], { edge: [.014, .046], k: 6, steps: 2, turns: 4, at: [0, .006, 0], pool: .6 });
-    rig.frame(arm, 'x', .160, .154, .070, [[-.030, -.004, gold], [-.028, .0045], [-.022, .0065], [-.016, .0055], [-.014, 0]], { at: [0, .006, 0], k: 6 });
-    rig.turned(arm, 'x', [[.070, .046, ink], [.0785, .0455], [.0785, .0445, gold], [.0835, .0425], [.0850, .0390], [.0830, .0355], [.0800, .0345], [.0800, .0340, lapis], [.0815, .0180],
-      [.0815, .0175, gold], [.0865, .0160], [.0885, .0115], [.0885, 0]], { k: 6, at: [0, .006, 0], caps: [false, false] });
-    rig.block(arm, ink, [.0887, .006, 0, 0, PI / 2, .5], .017, .0032, .0012);
+    gaiter(torso, 'x', .172, .216, [.044, .056], 2, { at: [0, .222, 0], blend: [arm, .176, .212] });
+    // Pauldron with one brass hem and a slotted axle in a sunk well.
+    rig.pod(arm, graphite, 'x', [[-.036, .150, .150, .068], [.010, .170, .160, .072], [.078, .146, .136, .062]], { edge: [.014, .040], k: 6, steps: 2, turns: 4, at: [0, .006, 0], pool: .8 });
+    rig.frame(arm, 'x', .160, .154, .070, [[-.0265, -.003, brass], [-.0255, .0012], [-.0225, .0012], [-.0215, -.003]], { at: [0, .006, 0], k: 6 });
+    rig.turned(arm, 'x', [[.070, .044, shadow], [.0785, .044], [.0785, .042, graphite], [.0820, .042], [.0845, .0395], [.0845, .0350, brass], [.0822, .0327, lapis],
+      [.0795, .0325], [.0795, .0170, steel], [.0835, .0170], [.0855, .0150], [.0855, 0]], { k: 6, at: [0, .006, 0], caps: [false, false] });
+    rig.block(arm, shadow, [.0857, .006, 0, 0, PI / 2, .5], .020, .0032, .0010);
     gaiter(arm, 'y', -.156, -.060, [.040, .047], 4);
-    rig.turned(arm, 'y', [[-.190, .040, steel], [-.176, .0465], [-.176, .0480, gold], [-.171, .0500], [-.164, .0500], [-.159, .0475], [-.159, .0440, lapis], [-.146, .0425]], { k: 5 });
+    rig.turned(arm, 'y', [[-.190, .040, steel], [-.180, .0455], ...collar(-.180, -.150, .0485, -1), [-.146, .0425]], { k: 5 });
     // Elbow barrel, then a flared gauntlet.
-    rig.turned(elbow, 'x', [[-.050, .030, ink], [-.050, .040, gold], [-.046, .0435], [-.041, .0435], [-.041, .0420, steel], [.041, .0420], [.041, .0435, gold], [.046, .0435], [.050, .040],
-      [.050, .031], [.047, .030, ink], [.047, .013], [.047, .0125, gold], [.052, .0110], [.0525, 0]], { k: 6, caps: [true, false] });
+    rig.turned(elbow, 'x', [[-.050, .030, shadow], ...collar(-.050, -.040, .0435, -1), [-.040, .0415, steel], [.040, .0415], ...collar(.040, .050, .0435),
+      [.050, .0325, graphite], [.047, .0300, shadow], [.047, .0125, steel], [.0515, .0115], [.0515, 0]], { k: 6, caps: [true, false] });
     rig.pod(elbow, ivory, 'y', [[-.187, .114, .124, .046], [-.140, .122, .134, .050], [-.080, .106, .118, .046], [-.030, .078, .088, .036]], { edge: [.012, .018], k: 6, steps: 3 });
-    rig.pod(elbow, lapis, 'x', [[.046, .044, .088, .020], [.0655, .038, .080, .017]], { edge: [.002, .008], k: 5, steps: 1, at: [0, -.122, 0] });
-    rig.block(elbow, gold, [.0662, -.122, 0, 0, PI / 2, 0], .0055, .056, .003, .0012);
-    rig.turned(elbow, 'y', [[-.206, .040, rubber], [-.199, .0475], [-.199, .0500, gold], [-.196, .0520], [-.190, .0520], [-.186, .0490]], { k: 5 });
+    rig.pod(elbow, graphite, 'x', [[.046, .044, .088, .014], [.0650, .038, .082, .012]], { edge: [.002, .003], k: 4, turns: 1, steps: 1, at: [0, -.122, 0] });
+    rig.block(elbow, brass, [.0651, -.122, 0, 0, PI / 2, 0], .0028, .050, .0008);
+    rig.turned(elbow, 'y', [[-.206, .040, rubber], [-.202, .0475], ...collar(-.202, -.186, .0510)], { k: 5 });
     // Articulated glove: palm, knuckle guard, three fingers and a thumb.
     rig.pod(hand, steel, 'y', [[-.074, .046, .092, .020], [-.030, .056, .096, .024], [.004, .058, .070, .026]], { edge: [.008, .012], k: 4, steps: 2, turns: 2 });
-    rig.pod(hand, lapis, 'x', [[.016, .086, .058, .018], [.036, .078, .050, .016]], { edge: [.002, .010], k: 5, steps: 1, at: [0, -.038, 0] });
+    rig.pod(hand, graphite, 'x', [[.016, .086, .058, .018], [.036, .080, .052, .016]], { edge: [.002, .004], k: 4, turns: 1, steps: 1, at: [0, -.038, 0] });
     for (let i = -1; i <= 1; i++) {
       const long = i ? 0 : .004;
       rig.pod(fingers, ivory, 'y', [[-.036 - long, .024, .0255, .0105], [.004, .026, .0275, .0115]], { edge: [.004, .006], k: 3, turns: 1, steps: 1, at: [0, 0, i * .030] });
@@ -773,22 +799,22 @@ function buildBody(rig) {
     const foot = rig.joint('Ankle', knee, 0, -link, 0);
     gaiter(thigh, 'y', -.108, -.018, [.058, .066], 3);
     rig.pod(thigh, ivory, 'y', [[-.226, .116, .126, .048], [-.150, .142, .156, .058], [-.070, .126, .140, .055]], { edge: [.014, .032], k: 6, steps: 2 });
-    rig.turned(thigh, 'y', [[-.246, .050, rubber], [-.231, .0555], [-.231, .0580, gold], [-.227, .0605], [-.221, .0605], [-.217, .0570]], { k: 5 });
+    rig.turned(thigh, 'y', [[-.246, .050, rubber], [-.234, .0555], ...collar(-.234, -.217, .0595)], { k: 5 });
     // Knee axle and guard.
-    rig.turned(knee, 'x', [[-.062, .036, ink], [-.062, .046, steel], [-.056, .0500], [.056, .0500], [.062, .046], [.062, .0455, gold], [.0675, .0435], [.0692, .0395], [.0675, .0355],
-      [.0640, .0345], [.0640, .0340, ink], [.0625, .0170], [.0625, .0165, gold], [.0690, .0145], [.0700, 0]], { k: 6, caps: [true, false] });
-    rig.pod(knee, lapis, 'z', [[.018, .112, .112, .040], [.080, .100, .098, .036]], { edge: [.004, .030], k: 6, steps: 1, at: [0, -.006, 0, .10], pool: .6 });
+    rig.turned(knee, 'x', [[-.062, .036, shadow], [-.062, .046, steel], [-.056, .0500], [.054, .0500], ...collar(.054, .066, .0470), [.066, .0350, graphite], [.0635, .0330, shadow], [.0625, .0170],
+      [.0625, .0165, steel], [.0680, .0150], [.0680, 0]], { k: 6, caps: [true, false] });
+    rig.pod(knee, graphite, 'z', [[.018, .112, .112, .034], [.080, .096, .094, .028]], { edge: [.004, .018], k: 6, turns: 2, steps: 1, at: [0, -.006, 0, .10], pool: .85 });
     rig.pod(knee, ivory, 'y', [[-.232, .106, .110, .044], [-.170, .138, .144, .055, 0, -.005], [-.100, .136, .144, .055, 0, -.007], [-.056, .108, .114, .045]], { edge: [.014, .022], k: 6, steps: 3 });
-    rig.pod(knee, lapis, 'z', [[.040, .050, .112, .020], [.0735, .042, .102, .016]], { edge: [.002, .009], k: 5, steps: 1, at: [0, -.146, 0] });
-    rig.block(knee, gold, [0, -.146, .0742], .0065, .078, .003, .0012);
-    rig.turned(knee, 'y', [[-.246, .044, ink], [-.238, .0505], [-.238, .0525, gold], [-.234, .0550], [-.228, .0550], [-.224, .0520]], { k: 5 });
+    rig.pod(knee, graphite, 'z', [[.040, .050, .112, .014], [.0730, .044, .106, .012]], { edge: [.002, .003], k: 4, turns: 1, steps: 1, at: [0, -.146, 0] });
+    rig.block(knee, brass, [0, -.146, .0731], .0028, .070, .0008);
+    rig.turned(knee, 'y', [[-.246, .044, shadow], [-.241, .0505], ...collar(-.241, -.224, .0540)], { k: 5 });
     gaiter(knee, 'y', -link + .012, -.240, [.050, .046], 2, { blend: [foot, -.243, -.262] });
     // Boot. The sole rolls up at the toe and heel to suit the gait.
-    rig.sweep(foot, 'y', [[-.0900, .128, .196, .050, ink, 0, .030], [-.0870, .150, .230, .060, , 0, .034], [-.0790, .166, .258, .066, , 0, .036], [-.0600, .170, .264, .068, , 0, .037], [-.0570, .166, .260, .066, , 0, .037]], { k: 7, caps: [true, false] });
-    rig.frame(foot, 'y', .164, .256, .066, [[-.0600, 0, gold], [-.0585, .0052], [-.0535, .0062], [-.0490, .0048], [-.0475, -.002]], { at: [0, 0, .037] });
-    rig.pod(foot, lapis, 'y', [[-.056, .160, .250, .064, 0, .036], [-.036, .160, .244, .066, 0, .034], [-.004, .142, .186, .064, 0, .012], [.030, .112, .124, .054, 0, -.002]], { edge: [.004, .016], k: 6, steps: 4, pool: .62 });
-    rig.turned(foot, 'y', [[.016, .0580, ink], [.026, .0580], [.026, .0600, gold], [.0305, .0600], [.0335, .0560], [.0320, .0500]], { k: 6, caps: [false, false] });
-    rig.pod(foot, gold, 'z', [[.128, .062, .012, .005], [.1625, .050, .010, .004]], { edge: [.002, .004], k: 3, turns: 2, steps: 1, at: [0, -.034, 0] });
+    rig.sweep(foot, 'y', [[-.0900, .128, .196, .050, shadow, 0, .030], [-.0870, .150, .230, .060, , 0, .034], [-.0790, .166, .258, .066, , 0, .036], [-.0600, .170, .264, .068, , 0, .037], [-.0570, .166, .260, .066, , 0, .037]], { k: 7, caps: [true, false] });
+    rig.frame(foot, 'y', .164, .256, .066, [[-.0560, 0, brass], [-.0550, .0025], [-.0520, .0025], [-.0510, -.001]], { at: [0, 0, .037] });
+    rig.pod(foot, graphite, 'y', [[-.056, .160, .250, .064, 0, .036], [-.036, .160, .244, .066, 0, .034], [-.004, .142, .186, .064, 0, .012], [.030, .112, .124, .054, 0, -.002]], { edge: [.004, .016], k: 6, steps: 4, pool: .8 });
+    rig.turned(foot, 'y', [[.016, .0560, shadow], [.024, .0560], ...collar(.024, .036, .0585), [.034, .0500, graphite]], { k: 6, caps: [false, false] });
+    rig.pod(foot, steel, 'z', [[.128, .066, .016, .005], [.1615, .054, .014, .004]], { edge: [.002, .002], k: 3, turns: 1, steps: 1, at: [0, -.034, 0] });
     sides.push({ s, arm, elbow, hand, fingers, thigh, knee, foot });
   }
   rig.mirror(1);
