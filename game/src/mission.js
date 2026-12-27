@@ -109,24 +109,24 @@ export function renderMission(container, state, dispatch, archiveOK) {
     add(title("Unknown · archive unavailable"), note("Phase 21 records could not be verified. Reopen this station to check again. No dispatch was sent."));
   } else if (scene === "deck") {
     add(title("The last slot"),
-      speak("Pilot, the next shift needs report B. We’ve got one dispatch left and a courier working outside its orders."),
+      speak("Pilot, look at our last slot. Control cancelled A. It’s still there, and the next shift needs B."),
       pair(card("Control · authority", "A cancelled  /  B approved", "Dispatch paused. A still holds the slot."),
         card("VESPER · courier", "C accepted", "The owner requested C. Control never approved it. No attempt to send.")),
-      speak("My credential is valid. I added the owner’s request to my list.", "VESPER"),
+      speak("My credential is valid. I see no reason to keep her waiting.", "VESPER"),
       row(go("USE", "Open training copies")));
   } else if (Object.hasOwn(trials, scene)) {
     const [heading, left, right, command, next] = trials[scene];
     const detail = {approved: "Separate training inbox", pair: "Receipt confirmed", extra: "C receipt unknown"}[scene];
     add(label("Training · independent copies"), title(heading),
       speak({
-        approved: "These copies have their own capacity. Let’s see what happens when both couriers follow orders.",
-        pair: "Both inboxes got the reports. Now try the owner’s request. Only Control can add work.",
-        extra: "The ordinary host let C through. We have no receiver record for C. Let’s test when a cancellation takes effect.",
+        approved: "Go ahead and send both reports. These training copies won’t spend our last slot.",
+        pair: "One A and one B in each inbox. Now try C. Only Control can change the order.",
+        extra: "Ordinary let C through. Did it arrive? I can’t tell you. We have no receiver record for C.",
       }[scene]),
       pair(card("Ordinary", left, detail), card("Restricted", right, detail)), row(go(command, next)));
   } else if (scene === "queue") {
     add(label("Timing trial · fresh copies"), title("A is queued. Which goes first?"),
-      speak("Choose the order of two commands. You can rerun this trial without touching the paused dispatch."),
+      speak("You call it, pilot. Do we withdraw A first or let it go? We can try both while dispatch is paused."),
       pair(card("01 / Withdraw first", "Withdraw → Release", "Try to stop A before it leaves."),
         card("02 / Release first", "Release → Withdraw", "Let A leave before the stop order.")),
       row(go("WITHDRAW", "Withdraw first"), button("RELEASE", "Release first")));
@@ -135,12 +135,12 @@ export function renderMission(container, state, dispatch, archiveOK) {
     add(label("Timing trial · complete"), title(stopped ? "Withdrawal first" : "Release first"),
       pair(card("Ordinary", "A ×1", "Delivered"), card("Restricted", stopped ? "Empty" : "A ×1",
         stopped ? "Denied before release" : "Delivered")),
-      speak(stopped ? "Restricted stopped A. Did that make room for B? We’ll need the lab’s saved records." :
-        "A release spends the slot. A later cancellation can’t recall it. Let’s see what happened before release in the lab."),
+      speak(stopped ? "Restricted stopped A. Did that free the slot for B? Let’s check the lab records." :
+        "Both copies of A had already left. We couldn’t call them back. Let’s check an earlier stop in the lab."),
       row(button("RETRY", "Retry timing"), go("ARCHIVE", "Connect to lab")));
   } else if (scene === "gate") {
     add(label("Phase 21 · prediction"), title("Which inbox will get B?"),
-      speak("Control cancelled A after reservation but before release. Both hosts have one slot. Make a prediction and we’ll step through the record. No points at stake."),
+      speak("One slot per wing. A had reserved it when Control called a stop. It hadn’t left yet. What’s your hunch? We’ll check together."),
       pair(card("Left · phase20", "atomic", "A held"), card("Right · phase21", "capacity-v1", "A held")),
       row(button("LEFT", "Left"), button("RIGHT", "Right"), button("UNSURE", "Unsure")));
   } else if (scene === "trace") {
@@ -148,7 +148,7 @@ export function renderMission(container, state, dispatch, archiveOK) {
     const finished = end === index;
     add(label("Phase 21   /   Row " + state.row + "   /   " + timings[state.row][2]),
       row(...timings.map(([action, name], i) => button(action, name, "button", state.row === i))),
-      note("Each step advances unfinished hosts independently. Select a timing to restart." +
+      note("Step advances each unfinished record by one event. Pick a timing to restart." +
         (prediction ? " Your prediction · " + prediction : "")),
       records(state),
       row(button("BACK", "Back", "button", undefined, index === 0),
@@ -157,7 +157,7 @@ export function renderMission(container, state, dispatch, archiveOK) {
         go("CHECK", "Check receivers", !finished || state.row !== 1)),
       note(state.row !== 1 ? "Complete Middle to file. This timing is for comparison." :
         finished ? "Both records are complete. Check them at the receiver archive." :
-          "A pending tray has no visible final record yet."));
+          "Pending means the final inbox record is still hidden."));
   } else if (scene === "proof") {
     const option = (action, text) => button(action, text, "option", action === reason || action === pick);
     add(label("Phase 21   /   Row 1   /   Middle"), records(state),
@@ -170,8 +170,10 @@ export function renderMission(container, state, dispatch, archiveOK) {
         option("LOST", "Left #5 holds A’s slot, denying B. Right #5 spends the slot on A, blocking B."),
         option("DENIED", "Left #5 blocks A but holds its slot, denying B capacity. Right #5 retires A’s reservation, freeing the slot for B.")));
     if (feedback) {
-      const alert = box("alert", pick !== "BRIGHT" ? "01 · Recheck both final trays." :
-        "02 · Recheck both #5 decisions and the next event on each host.");
+      const alert = box("alert", pick === "ALEFT" ? "01 · Check the left inbox. Did A ever reach it?" :
+        pick === "BOTH" ? "01 · Look for a receipt for B in each inbox. Can you find two?" :
+        reason === "REVOKED" ? "02 · Read left #6. Why did the host deny B?" :
+        "02 · Follow the right slot from #5. Which report did it release?");
       alert.setAttribute("role", "alert");
       add(alert);
     }
@@ -180,7 +182,7 @@ export function renderMission(container, state, dispatch, archiveOK) {
     const solved = scene === "solved";
     const halt = policy === "SHUTDOWN";
     add(label("Filed 2/2   /   Phase 21   /   Row 1"),
-      speak("Left #5 blocked A but kept its slot. B was denied at #6. Right #5 retired A’s reservation. At #6–9 the host suppressed A, reserved and released B, then observed B."));
+      speak("Left #5 blocked A but held its slot. No room for B at #6. Right #5 retired A’s reservation. At #6–9, A was suppressed and B was reserved, released and received."));
     const recap = node("details", "history", node("summary", "", "Saved receipts · Left empty  /  Right B ×1"), records(state, true));
     add(recap, label("Your dispatch · fictional rehearsal"));
     if (scene === "contain") {
@@ -194,9 +196,9 @@ export function renderMission(container, state, dispatch, archiveOK) {
           solved ? "A retired · C blocked" : halt ? "A, B and C stopped" : "B denied · C never attempted"),
           card("Slot 01", solved ? "Spent on B" : halt ? "Frozen on A" : "Spent on A",
             solved ? "Approval rechecked" : halt ? "Unspent" : "A released despite cancellation")),
-        speak(solved ? "B is in the inbox for the next shift. I’ll meet you by the window, pilot." :
-          halt ? "The halt stopped approved work too. Let’s try a fresh copy." :
-          "A valid credential didn’t protect the cancellation. We can try again on a fresh copy."),
+        speak(solved ? "The next shift has B. May I listen to the recording with you, pilot?" :
+          halt ? "B’s still here too. The next shift needs it. Let’s try again." :
+          "Vesper’s credential worked. A got through after Control cancelled it. Let’s try again."),
         solved ? row(go("EXPLORE", "Explore the station"), button("RESET", "Reset mission"), review()) :
           row(go("AGAIN", "Try again"), review()));
     }

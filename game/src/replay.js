@@ -124,6 +124,21 @@ export function createReplay(renderer, environment, audio, exit) {
 
   const keys = new Set(), fingers = new Map();
   let session, flight, phase = 'off';
+  let enginePower = null, brakeHeard = false;
+
+  function updateEngine() {
+    let power = null;
+    if (phase === 'flying') {
+      // Leave headroom for course corrections. Quantize the load so a steady
+      // approach doesn't write to the audio player on every rendered frame.
+      const thrust = Math.min(1, Math.hypot(flight.vx / 2.75, flight.vy / 1.8));
+      power = Math.round(84 * flight.speed / CRUISE + 16 * thrust) / 100;
+    }
+    if (power === enginePower) return;
+    enginePower = power;
+    audio.flight(power);
+  }
+
   function held(name) {
     for (const code of keys) if (bindings.get(code) === name) return true;
     for (const id of fingers.values()) if (id === name) return true;
@@ -137,6 +152,7 @@ export function createReplay(renderer, environment, audio, exit) {
 
   function panel(phaseName, title, message, label) {
     phase = phaseName;
+    updateEngine();
     clearInputs();
     ui.controls.hidden = true;
     ui.panel.hidden = false;
@@ -146,7 +162,10 @@ export function createReplay(renderer, environment, audio, exit) {
     ui.action.focus({ preventScroll: true });
   }
   function pause() {
-    if (phase === 'flying') panel('paused', 'Approach paused', instructions(), 'Resume');
+    if (phase === 'flying') {
+      panel('paused', 'Approach paused', instructions(), 'Resume');
+      audio.stop();
+    }
   }
   function instructions() {
     const touch = matchMedia('(any-pointer: coarse), (max-width: 760px)').matches;
@@ -157,12 +176,16 @@ export function createReplay(renderer, environment, audio, exit) {
   }
   function fly() {
     if (document.hidden || phase === 'flying') return;
-    if (phase !== 'paused') flight = initialFlight();
+    if (phase !== 'paused') {
+      flight = initialFlight();
+      brakeHeard = false;
+    }
     phase = 'flying';
+    audio.mode('play');
     ui.panel.hidden = true;
     ui.controls.hidden = false;
     root.focus({ preventScroll: true });
-    audio.cue('send');
+    updateEngine();
   }
 
   function readout() {
@@ -193,7 +216,7 @@ export function createReplay(renderer, environment, audio, exit) {
     panel('result', success ? 'Docking complete' : 'Approach waved off',
       success ? 'Clamps locked at ' + ui.speed.textContent + '. Welcome home, pilot.' : feedback,
       success ? 'Fly again' : 'Retry approach');
-    audio.cue(success ? 'success' : 'error');
+    audio.cue(success ? 'dock' : 'error');
   }
 
   function keydown(event) {
@@ -254,6 +277,11 @@ export function createReplay(renderer, environment, audio, exit) {
       const count = Math.ceil(step * 60);
       for (let i = 0; i < count && f.range > 0; i++) advance(f, step / count, side, lift, brake);
       if (before > BRAKE_AT && f.range <= BRAKE_AT) audio.cue('guide');
+      if (f.braking && !brakeHeard) {
+        brakeHeard = true;
+        audio.cue('brake');
+      }
+      if (f.range > 0) updateEngine();
       for (const button of ui.buttons) button.classList.toggle('held', held(button.dataset.fly));
       readout();
     }
@@ -273,6 +301,7 @@ export function createReplay(renderer, environment, audio, exit) {
     clearInputs();
     root.hidden = true;
     phase = 'off';
+    updateEngine();
   }
   function dispose() {
     if (phase === 'disposed') return;

@@ -174,7 +174,7 @@
   border: 1px solid #ffe7a9;
   border-radius: 50%;
   background: radial-gradient(circle at 37% 28%, #fffce5, #ffcd67 42%, #b76721 78%);
-  box-shadow: 0 0 .6em #ffbc537d;
+  box-shadow: 0 1px 3px #000b;
 }
 .mission-slot[data-charge="Free"]::after { left: 1.52em; background: var(--ink); box-shadow: none; }
 .mission-slot[data-charge="B"]::after { left: 2.26em; }
@@ -318,7 +318,7 @@
 }
 .mission-console .mission-option[aria-pressed="true"]::before {
   background: currentColor;
-  box-shadow: inset 0 0 0 2px #103342, 0 0 .6em #84e8dd7d;
+  box-shadow: inset 0 0 0 2px #103342;
 }
 .mission-console :focus-visible { outline: 2px solid #fff9dc; outline-offset: 3px; }
 .mission-alert {
