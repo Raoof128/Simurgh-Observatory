@@ -42,6 +42,11 @@ export function reading(lane, side, spent = false) {
   return (side ? 'Right' : 'Left') + ' #' + lane.seq + '  ' + lane.label + '. ' + slot + '.';
 }
 
+// Narrow figures widen the lens until both wing tips fit across it.
+export function coverLens({ fov, span }, range, shape) {
+  return Math.max(fov, Math.atan(span / (2 * range * shape)) * 360 / Math.PI);
+}
+
 // Vertical field of view for the whole canvas so that a centred crop with the
 // requested shape frames exactly what the lens describes.
 export function frameLens(fov, canvasAspect, shape) {

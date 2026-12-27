@@ -12,9 +12,10 @@ import { createVega } from './vega.js';
 import { createFloor } from './floor.js';
 import { createExhibits } from './exhibits.js';
 import { createHands } from './hands.js';
+import { createFlock } from './flock.js';
 import { clear, createFollower } from './motion.js';
 import { createMood } from './mood.js';
-import { frameLens } from './cutaway.js';
+import { coverLens, frameLens } from './cutaway.js';
 
 function reflections(renderer, lowQuality) {
   const room = new RoomEnvironment();
@@ -139,6 +140,7 @@ export function createWorld(canvas, lowQuality = false) {
     scene.traverse(mesh => {
       if (mesh.material?.isMeshStandardMaterial) mesh.receiveShadow = true;
     });
+    const flock = createFlock(scene, instrument.perches);
     optics = createOptics(renderer, scene);
     const hands = createHands(camera);
     const mood = createMood();
@@ -192,6 +194,7 @@ export function createWorld(canvas, lowQuality = false) {
       hangar.update(ambient, light);
       exhibits.update(ambient, light);
       instrument.update(time, state, lanes, light, reduced);
+      flock.update(time, step, light, reduced);
       lock.update(ambient, reduced ? 1 : step, locked, light);
     }
     function render(time, dt, player, yaw, pitch, speed, talking, reduced) {
@@ -208,13 +211,14 @@ export function createWorld(canvas, lowQuality = false) {
 
     // A fixed inspection lens on both receivers. It returns the part of the
     // drawing buffer that has the requested shape. The player never moves.
-    const lens = instrument.lens ?? { eye: [0, 2.52, 1.05], look: [0, 2.4, -1.6], fov: 27 };
+    const { lens } = instrument;
+    const range = new THREE.Vector3(...lens.eye).distanceTo(new THREE.Vector3(...lens.look));
     const inspector = new THREE.PerspectiveCamera(lens.fov, 1, .1, 48);
     inspector.position.set(...lens.eye);
     inspector.lookAt(...lens.look);
     function inspect(time, dt, reduced, shape) {
       const { width, height } = canvas;
-      const frame = frameLens(lens.fov, width / height, shape);
+      const frame = frameLens(coverLens(lens, range, shape), width / height, shape);
       inspector.aspect = width / height;
       inspector.fov = frame.fov;
       inspector.updateProjectionMatrix();
@@ -231,7 +235,7 @@ export function createWorld(canvas, lowQuality = false) {
       return { x: (width - cropWidth) / 2, y: (height - cropHeight) / 2, width: cropWidth, height: cropHeight };
     }
 
-    const settled = () => mood.settled(state.scene, locked) && (instrument.settled?.() ?? true);
+    const settled = () => mood.settled(state.scene, locked) && instrument.settled() && flock.settled();
     return { render, inspect, configure, snapMood: mood.snap, settled, resize, interact: hands.use, dispose, renderer, camera, resetVega, environment: environment.texture };
   } catch (error) {
     dispose();

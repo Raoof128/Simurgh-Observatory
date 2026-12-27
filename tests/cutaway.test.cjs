@@ -37,3 +37,13 @@ test('lens framing survives wide, square and portrait canvases', async () => {
     }
   }
 });
+
+test('both wing tips stay inside the figure at every shape', async () => {
+  const { coverLens } = await load();
+  const lens = { fov: 19.5, span: 3.5 }, range = 4.3;
+  for (const shape of [.9, 1.3, 1.6, 2.1, 2.6, 4]) {
+    const fov = coverLens(lens, range, shape);
+    const across = 2 * range * Math.tan(fov * Math.PI / 360) * shape;
+    assert.ok(fov >= lens.fov && across >= lens.span - 1e-9, `${shape} ${across}`);
+  }
+});
