@@ -102,11 +102,10 @@ function illuminate(scene, camera) {
   scene.add(camera, arch, sun, new THREE.HemisphereLight(0xc3defc, 0x667794, 1.08));
 }
 
-export function createReplay(renderer, environment, audio, exit) {
+export function createReplay(renderer, environment, audio, exit, still) {
   const root = document.getElementById('replay');
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(64, 1, .02, 420);
-  const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   let sky, cockpit, approach, ui;
   try {
     scene.environment = environment;
@@ -285,10 +284,11 @@ export function createReplay(renderer, environment, audio, exit) {
       for (const button of ui.buttons) button.classList.toggle('held', held(button.dataset.fly));
       readout();
     }
-    const bank = reduced.matches || phase === 'result' ? 0 : clamp(f.vx / 3.5, -1, 1);
+    const reduced = still();
+    const bank = reduced || phase === 'result' ? 0 : clamp(f.vx / 3.5, -1, 1);
     camera.position.set(f.x, .5 + f.y, 9 + f.range);
     camera.rotation.set(-.045 - .05 * Math.min(1, f.range / 28), 0, -bank * .075);
-    const ambient = reduced.matches ? 0 : time;
+    const ambient = reduced ? 0 : time;
     sky.update(ambient);
     approach.update(ambient);
     cockpit.update(ambient, bank, phase === 'flying' && f.braking);

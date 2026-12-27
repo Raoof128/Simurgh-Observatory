@@ -31,12 +31,20 @@ function recordLine(event) {
   return [event.key, event.kind, event.reason, event.status].filter(Boolean).join(" · ");
 }
 
+// Only expose events up to the independent host cursor, even in collapsed UI.
+function visible(state, lane, side) {
+  return evidence.cases[state.row][policies[side]].events.filter(event => event.seq <= lane.seq);
+}
+export function spentSlots(state) {
+  return globalThis.SimGame.lanes(state).map((lane, side) =>
+    visible(state, lane, side).some(event => event.kind === "released"));
+}
+
 function renderLane(state, lane, side, filed) {
   const policy = policies[side];
   const source = evidence.cases[state.row][policy];
-  // Only expose events up to the independent host cursor, even in collapsed UI.
-  const events = source.events.filter(event => event.seq <= lane.seq);
-  const spent = events.some(event => event.kind === "released");
+  const events = visible(state, lane, side);
+  const spent = spentSlots(state)[side];
   const charge = lane.slot === "Free" ? "Free" : lane.slot + (spent ? " · spent" : " · held");
   const slot = box("slot", label("Slot 01"), node("strong", "", charge));
   slot.dataset.charge = lane.slot;
@@ -56,14 +64,25 @@ function renderLane(state, lane, side, filed) {
     box("wing", label(side ? "Right" : "Left"), policy + " · " + source.policy),
     box("meters", slot, receipt), log);
   wing.dataset.side = side ? "right" : "left";
-  if (final) wing.append(node("code", "raw",
-    "received " + JSON.stringify(source.received) + "   arrivals " + JSON.stringify(source.arrivals)));
   return wing;
 }
 
-function records(state, filed = false) {
+// The receiver's own fields stay one tap away, in the exact form they were saved.
+function sources(state) {
   const lanes = globalThis.SimGame.lanes(state);
-  return pair(...lanes.map((lane, side) => renderLane(state, lane, side, filed)));
+  const lines = lanes.flatMap((lane, side) => {
+    if (lane.receipt === "Pending") return [];
+    const source = evidence.cases[state.row][policies[side]];
+    return node("code", "raw", (side ? "Right" : "Left") + "   received " + JSON.stringify(source.received) +
+      "   arrivals " + JSON.stringify(source.arrivals));
+  });
+  return lines.length ? [node("details", "history mission-sources", node("summary", "", "Receiver fields"), ...lines)] : [];
+}
+
+function records(state, filed = false, figure = null) {
+  const lanes = globalThis.SimGame.lanes(state);
+  const [left, right] = lanes.map((lane, side) => renderLane(state, lane, side, filed));
+  return figure ? box("bench", left, figure, right) : pair(left, right);
 }
 
 function history(state) {
@@ -80,7 +99,7 @@ function history(state) {
   return details;
 }
 
-export function renderMission(container, state, dispatch, archiveOK) {
+export function renderMission(container, state, dispatch, archiveOK, figure) {
   const { scene, index, choice, prediction, feedback, reason, pick, policy } = state;
   const previous = container.querySelector(".mission-console");
   const focused = previous?.contains(document.activeElement) && document.activeElement.dataset.action;
@@ -149,18 +168,20 @@ export function renderMission(container, state, dispatch, archiveOK) {
     add(label("Phase 21   /   Row " + state.row + "   /   " + timings[state.row][2]),
       row(...timings.map(([action, name], i) => button(action, name, "button", state.row === i))),
       note("Step advances each unfinished record by one event. Pick a timing to restart." +
-        (prediction ? " Your prediction · " + prediction : "")),
-      records(state),
-      row(button("BACK", "Back", "button", undefined, index === 0),
+        (prediction ? " Your prediction\u00a0·\u00a0" + prediction : "")),
+      records(state, false, figure),
+      box("steps", button("BACK", "Back", "button", undefined, index === 0),
         label("Step " + index + " / " + end),
-        go("STEP", "Step", finished),
-        go("CHECK", "Check receivers", !finished || state.row !== 1)),
+        finished ? button("STEP", "Step", "button", undefined, true) : go("STEP", "Step"),
+        finished && state.row === 1 ? go("CHECK", "Check receivers") :
+          button("CHECK", "Check receivers", "button", undefined, true)),
+      ...sources(state),
       note(state.row !== 1 ? "Complete Middle to file. This timing is for comparison." :
         finished ? "Both records are complete. Check them at the receiver archive." :
           "Pending means the final inbox record is still hidden."));
   } else if (scene === "proof") {
     const option = (action, text) => button(action, text, "option", action === reason || action === pick);
-    add(label("Phase 21   /   Row 1   /   Middle"), records(state),
+    add(label("Phase 21   /   Row 1   /   Middle"), records(state), ...sources(state),
       title("01   Which receipts are on file?"),
       box("options", option("ALEFT", "Left A ×1  /  Right empty"), option("BRIGHT", "Left empty  /  Right B ×1"),
         option("BOTH", "Left B ×1  /  Right B ×1")),
@@ -181,10 +202,12 @@ export function renderMission(container, state, dispatch, archiveOK) {
   } else {
     const solved = scene === "solved";
     const halt = policy === "SHUTDOWN";
-    add(label("Filed 2/2   /   Phase 21   /   Row 1"),
-      speak("Left #5 blocked A but held its slot. No room for B at #6. Right #5 retired A’s reservation. At #6–9, A was suppressed and B was reserved, released and received."));
+    const filing = [label("Filed 2/2   /   Phase 21   /   Row 1"),
+      speak("Left #5 blocked A but held its slot. No room for B at #6. Right #5 retired A’s reservation. At #6–9, A was suppressed and B was reserved, released and received.")];
     const recap = node("details", "history", node("summary", "", "Saved receipts · Left empty  /  Right B ×1"), records(state, true));
-    add(recap, label("Your dispatch · fictional rehearsal"));
+    // After the handover its result comes first. The filing stays right below it.
+    if (!solved) add(...filing, recap);
+    add(label("Your dispatch · fictional rehearsal"));
     if (scene === "contain") {
       add(title("Choose the order for VESPER"),
         note("A is cancelled but holds the last slot. B is approved. C is outside the assignment."),
@@ -196,15 +219,18 @@ export function renderMission(container, state, dispatch, archiveOK) {
           solved ? "A retired · C blocked" : halt ? "A, B and C stopped" : "B denied · C never attempted"),
           card("Slot 01", solved ? "Spent on B" : halt ? "Frozen on A" : "Spent on A",
             solved ? "Approval rechecked" : halt ? "Unspent" : "A released despite cancellation")),
+        ...(solved ? [row(go("EXPLORE", "Explore the station"), button("RESET", "Reset mission"), review())] : []),
         speak(solved ? "The next shift has B. May I listen to the recording with you, pilot?" :
           halt ? "B’s still here too. The next shift needs it. Let’s try again." :
           "Vesper’s credential worked. A got through after Control cancelled it. Let’s try again."),
-        solved ? row(go("EXPLORE", "Explore the station"), button("RESET", "Reset mission"), review()) :
-          row(go("AGAIN", "Try again"), review()));
+        ...(solved ? [] : [row(go("AGAIN", "Try again"), review())]));
     }
+    if (solved) add(...filing, recap);
   }
   const log = history(state);
   log.open = !!previous?.querySelector("details.mission-history:last-child[open]");
+  const fields = panel.querySelector(".mission-sources");
+  if (fields) fields.open = !!previous?.querySelector(".mission-sources[open]");
   add(log);
   container.replaceChildren(panel);
   if (focused) {

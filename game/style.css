@@ -146,6 +146,11 @@ dialog {
 }
 dialog::backdrop {background:#010711a6; backdrop-filter:blur(4px)}
 dialog.compact {width:min(94%,42rem)}
+dialog:has([data-scene="trace"]) {width:min(96%,80rem)}
+/* The successful handover plays out above this panel. */
+dialog.vista {margin-block:auto max(1rem,env(safe-area-inset-bottom)); max-height:46dvh; width:min(94%,62rem); background:#061422f0}
+body:has(dialog.vista[open]) :is(#radio,.foot,#marker,#reticle,#pad) {visibility:hidden}
+dialog.vista::backdrop {background:linear-gradient(transparent 45%,#01071199); backdrop-filter:none}
 dialog header {
   position:sticky; top:0; z-index:3; justify-content:space-between; gap:1rem;
   padding:.5em 1.35rem; margin:4px 4px 0; background:linear-gradient(110deg,#122436,#07131e 76%);

@@ -14,6 +14,7 @@ import { createExhibits } from './exhibits.js';
 import { createHands } from './hands.js';
 import { clear, createFollower } from './motion.js';
 import { createMood } from './mood.js';
+import { frameLens } from './cutaway.js';
 
 function reflections(renderer, lowQuality) {
   const room = new RoomEnvironment();
@@ -181,14 +182,7 @@ export function createWorld(canvas, lowQuality = false) {
       terminals.update(state, lanes, targetId ?? null);
     }
 
-    function render(time, dt, player, yaw, pitch, speed, talking, reduced) {
-      if (disposed) return;
-      const step = THREE.MathUtils.clamp(dt, 0, .1);
-      camera.position.set(player.x, 1.6, player.z);
-      camera.rotation.set(pitch, yaw, 0, 'YXZ');
-      const gait = follow(step, player, yaw, talking, camera.aspect, 1.52);
-      vega.animate(time, step, gait, talking);
-      hands.update(time, step, reduced ? 0 : speed, true);
+    function advance(time, step, reduced) {
       const ambient = reduced ? 0 : time;
       const light = mood.update(step, state.scene, locked, reduced);
       sky.update(ambient, light);
@@ -199,11 +193,46 @@ export function createWorld(canvas, lowQuality = false) {
       exhibits.update(ambient, light);
       instrument.update(time, state, lanes, light, reduced);
       lock.update(ambient, reduced ? 1 : step, locked, light);
-      if (optics) optics.draw(camera, lowQuality);
-      else renderer.render(scene, camera);
+    }
+    function render(time, dt, player, yaw, pitch, speed, talking, reduced) {
+      if (disposed) return;
+      const step = THREE.MathUtils.clamp(dt, 0, .1);
+      camera.position.set(player.x, 1.6, player.z);
+      camera.rotation.set(pitch, yaw, 0, 'YXZ');
+      const gait = follow(step, player, yaw, talking, camera.aspect, 1.52);
+      vega.animate(time, step, gait, talking);
+      hands.update(time, step, reduced ? 0 : speed, true);
+      advance(time, step, reduced);
+      optics.draw(camera, lowQuality);
     }
 
-    return { render, configure, snapMood: mood.snap, settled: () => mood.settled(state.scene, locked), resize, interact: hands.use, dispose, renderer, camera, resetVega, environment: environment.texture };
+    // A fixed inspection lens on both receivers. It returns the part of the
+    // drawing buffer that has the requested shape. The player never moves.
+    const lens = instrument.lens ?? { eye: [0, 2.52, 1.05], look: [0, 2.4, -1.6], fov: 27 };
+    const inspector = new THREE.PerspectiveCamera(lens.fov, 1, .1, 48);
+    inspector.position.set(...lens.eye);
+    inspector.lookAt(...lens.look);
+    function inspect(time, dt, reduced, shape) {
+      const { width, height } = canvas;
+      const frame = frameLens(lens.fov, width / height, shape);
+      inspector.aspect = width / height;
+      inspector.fov = frame.fov;
+      inspector.updateProjectionMatrix();
+      inspector.updateMatrixWorld();
+      if (!disposed) {
+        advance(time, THREE.MathUtils.clamp(dt, 0, .1), reduced);
+        const figure = vega.root.visible, props = camera.visible;
+        vega.root.visible = camera.visible = false;
+        optics.draw(inspector, lowQuality);
+        vega.root.visible = figure;
+        camera.visible = props;
+      }
+      const cropHeight = height * frame.visible, cropWidth = Math.min(width, cropHeight * shape);
+      return { x: (width - cropWidth) / 2, y: (height - cropHeight) / 2, width: cropWidth, height: cropHeight };
+    }
+
+    const settled = () => mood.settled(state.scene, locked) && (instrument.settled?.() ?? true);
+    return { render, inspect, configure, snapMood: mood.snap, settled, resize, interact: hands.use, dispose, renderer, camera, resetVega, environment: environment.texture };
   } catch (error) {
     dispose();
     throw error;

@@ -8,10 +8,11 @@ import { stations, objective, available } from './stations.js';
 import { createControls } from './controls.js';
 import { createAudio } from './audio.js';
 import { createMixer } from './mixer.js';
-import { renderMission } from './mission.js';
+import { renderMission, spentSlots } from './mission.js';
 import { renderBreach } from './breach.js';
 import { intro, logs, epilogue } from './logs.js';
 import { captions } from './captions.js';
+import { createCutaway } from './cutaway.js';
 
 const $ = id => document.getElementById(id);
 const model = globalThis.SimGame;
@@ -24,8 +25,11 @@ const transmissions = [];
 let replay;
 // Small touch devices can opt into the reflection and shadow passes in Settings.
 let qualityLow = matchMedia('(pointer:coarse)').matches && innerWidth < 900;
-let reduced = matchMedia('(prefers-reduced-motion: reduce)').matches, sound = true;
-let time = 0, previous = 0, dirty = false, locationCue = '', gestureUntil = 0;
+const motion = matchMedia('(prefers-reduced-motion: reduce)');
+let reduced = motion.matches, sound = true;
+motion.addEventListener('change', event => { reduced = event.matches; dirty = true; });
+const cutaway = createCutaway();
+let time = 0, previous = 0, dirty = false, animating = false, locationCue = '', gestureUntil = 0;
 $('intro').textContent = intro;
 
 const active = () => mode === 'play' && !panel.open;
@@ -160,6 +164,7 @@ function openPanel(name, wide = false) {
   $('heading').textContent = name;
   content.replaceChildren();
   content.classList.remove('journal');
+  panel.classList.remove('vista');
   panel.classList.toggle('compact', !wide);
   $('radio').setAttribute('aria-hidden', 'true');
   if (!panel.open) panel.showModal();
@@ -179,6 +184,14 @@ function closePanel() {
   dirty = true;
 }
 $('close').onclick = closePanel;
+// Arrow keys scrub the trace in either direction, like turning the instrument by hand.
+panel.addEventListener('keydown', event => {
+  const action = { ArrowRight: 'STEP', ArrowLeft: 'BACK' }[event.key];
+  if (!action || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+  if (state.scene !== 'trace' || !content.querySelector('.mission-console[data-scene="trace"]')) return;
+  event.preventDefault();
+  dispatch(action);
+});
 panel.addEventListener('cancel', event => { event.preventDefault(); closePanel(); });
 
 function map() {
@@ -313,7 +326,11 @@ function confirmReset() {
   }, row);
 }
 function displayMission() {
-  renderMission(content, state, dispatch, archiveOK);
+  cutaway.describe(model.lanes(state), spentSlots(state));
+  renderMission(content, state, dispatch, archiveOK, cutaway.figure);
+  // Leave the wings in view when the shift ends. The panel moves to the lower edge.
+  panel.classList.toggle('vista', state.scene === 'solved');
+  dirty = true;
   const connect = content.querySelector('[data-action="ARCHIVE"]');
   if (connect && !archiveOK) {
     connect.disabled = true;
@@ -414,7 +431,7 @@ function flyApproach() {
   say('clear');
   audio.stop();
   try {
-    replay ??= createReplay(world.renderer, world.environment, audio, leaveReplay);
+    replay ??= createReplay(world.renderer, world.environment, audio, leaveReplay, () => reduced);
     $('hud').hidden = true;
     mode = 'replay';
     replay.start();
@@ -431,11 +448,9 @@ function use() {
   if (!active()) return;
   updatePrompt();
   if (!near) return guide();
-  if (!reduced) {
-    world.interact();
-    gestureUntil = performance.now() + 950;
-    dirty = true;
-  }
+  world.interact(near, reduced);
+  gestureUntil = performance.now() + 950;
+  dirty = true;
   audio.cue('press');
   const id = near;
   const mission = !breach && (id === target || (id === 'main' && state.scene === 'solved')) && !logs[id];
@@ -505,9 +520,14 @@ function draw(dt) {
     say('hangar');
   }
   audio.tick(dt, speed);
-  world.render(time, dt, player, yaw, pitch, speed, !$('radio').classList.contains('enemy') && audio.talking(), reduced);
-  updateMarker();
+  if (panel.open && cutaway.mounted && world.inspect) cutaway.draw(world, time, dt, reduced);
+  else {
+    world.render(time, dt, player, yaw, pitch, speed, !$('radio').classList.contains('enemy') && audio.talking(), reduced);
+    updateMarker();
+  }
   dirty = false;
+  // A mechanism that starts moving behind a panel always finishes its travel.
+  animating = !world.settled();
 }
 function frame(now) {
   const dt = Math.max(0, Math.min(.08, (now - previous) / 1000));
@@ -516,7 +536,7 @@ function frame(now) {
     time += dt;
     replay.frame(time, dt);
   }
-  if (mode === 'play' && !document.hidden && (active() || dirty || now < gestureUntil)) {
+  if (mode === 'play' && !document.hidden && (active() || dirty || animating || now < gestureUntil)) {
     time += dt;
     draw(dt);
   }
