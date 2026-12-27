@@ -192,13 +192,18 @@ export function createAudio(movie, caption) {
     if (!force && speech?.key === key && speech.enemy === enemy && (voice || enemy)) return;
     clear();
     const text = script[key];
-    const message = { key, enemy, next };
+    const replies = Array.isArray(next) ? next : next ? [next] : [];
+    const message = { key, enemy, replies };
     speech = message;
     caption(enemy ? 'Vesper' : 'Vega', text, key);
     const lunar = enemy && key.startsWith('lunar-');
-    if (enemy && !lunar) cue('vesper');
-    else if (enabled && levels.voice) {
-      voice = player((lunar ? 'game/assets/' : 'plan/audio/vega/') + key);
+    const station = enemy && !lunar;
+    // The station signal is a mechanical effect. The two speakers share Voice
+    // so a single slider, interruption and caption clock govern the exchange.
+    if (station) cue('vesper');
+    if (enabled && levels.voice) {
+      const clip = station ? 'station-' + key : key;
+      voice = player((enemy ? 'game/assets/' : 'plan/audio/vega/') + clip);
       if (voice) {
         const finished = () => {
           if (speech !== message || !voice) return;
@@ -219,15 +224,19 @@ export function createAudio(movie, caption) {
         return;
       }
       clear();
-      if (message.next && playable()) say(message.next);
+      const [reply, ...rest] = message.replies;
+      if (reply && playable()) say(reply, false, rest);
       else mix();
     }
     timer = setTimeout(finish, Math.max(3000, 700 + text.length * 63));
   }
 
   function arrive(key) {
-    if (speech?.next === key) speech.next = '';
-    if (key !== 'welcome' && speech?.key === key && !speech.enemy) say('clear');
+    if (!speech) return;
+    // Reaching the recorder makes directions stale, but the warning about
+    // the pilot's key still matters even if they walked there immediately.
+    speech.replies = speech.replies.filter(reply => reply !== key);
+    if (key !== 'welcome' && speech.key === key && !speech.enemy) say('clear');
   }
 
   function flight(power) {

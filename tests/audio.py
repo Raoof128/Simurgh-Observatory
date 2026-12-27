@@ -150,6 +150,25 @@ def exercise(page: Page, screens: Path | None) -> None:
     resume()
     page.keyboard.press("l")
     expand(history)
+    # A muted transmission should speak only when explicitly replayed. Let it
+    # finish so a stray follow-up cannot hide behind the next replay.
+    entries = history.locator("button[data-speaker]")
+    original_count = entries.count()
+    offset = len(plays())
+    assert "station-bargain.mp3" not in plays()
+    history.locator('button[data-speaker="Vesper"]').click()
+    wait_for_media(
+        "n => ['station-bargain.mp3', 'vesper.mp3'].every("
+        "file => mediaProbe.played.slice(n).includes(file))",
+        offset,
+    )
+    expect(panel.locator("#comms b")).to_have_text("Vesper")
+    expect(panel.locator("#comms span")).to_have_text(bargain)
+    expect(panel.locator("#comms")).to_have_js_property("hidden", True)
+    replayed = plays()[offset:]
+    assert not {"hint.mp3", "one-door.mp3", "blocked.mp3", "welcome.mp3"}.intersection(replayed), replayed
+    expect(entries).to_have_count(original_count)
+
     count = plays().count("welcome.mp3")
     replays = history.locator('button[data-speaker="Vega"]').filter(has_text="Replay")
     replays.first.click()
@@ -157,6 +176,7 @@ def exercise(page: Page, screens: Path | None) -> None:
         "n => mediaProbe.played.filter(s => s === 'welcome.mp3').length > n", count
     )
     expect(panel.locator("#comms")).to_contain_text(welcome)
+    expect(entries).to_have_count(original_count)
     dismiss()
     pause()
     panel.get_by_role("button", name="Restart…").click()

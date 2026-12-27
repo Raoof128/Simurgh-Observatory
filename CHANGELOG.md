@@ -4,6 +4,12 @@
 
 ## 27 December 2026
 
+### First lockdown dialogue
+
+- Vesper now speaks all ten Observatory radio messages in the same voice you hear on the Moon. At the first lockdown, she asks to borrow your key for one door. Vega tells you what else it opens.
+- Vega’s warning and the flight recorder directions have separate captions and replay buttons. Reach the recorder early and she skips the directions. You can keep walking or use the controls during the exchange.
+- The Voice slider controls both characters. The station signal stays on Effects. Both voices and their captions work offline.
+
 ### Raouf: Interface edition
 
 The whole interface is rebuilt around one idea: a quiet instrument that speaks up when something changes.

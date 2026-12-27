@@ -159,7 +159,7 @@ test('mixer plays packaged voice, ambient and effect assets and captions each ch
       assert.equal(played.at(-1), dir + '/' + name + '.mp3');
     }
   }
-  assert.equal(Object.keys(lines).length, 28);
+  assert.equal(Object.keys(lines).length, 29);
   for (const [name, text] of Object.entries(lines)) {
     audio.say(name);
     assert.deepEqual(speech, ['Vega', text]);
@@ -169,8 +169,8 @@ test('mixer plays packaged voice, ambient and effect assets and captions each ch
     const start = played.length;
     audio.say(name, true);
     assert.deepEqual(speech, ['Vesper', text]);
-    const clip = name.startsWith('lunar-') ? name : 'vesper';
-    assert.deepEqual(played.slice(start), ['game/assets/' + clip + '.mp3']);
+    const clips = name.startsWith('lunar-') ? [name] : ['vesper', 'station-' + name];
+    assert.deepEqual(played.slice(start), clips.map(clip => 'game/assets/' + clip + '.mp3'));
   }
   const count = played.length;
   audio.say('../outside');

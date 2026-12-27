@@ -502,7 +502,8 @@ function dispatch(action) {
     if (breach) {
       world.resetVega(player, yaw);
       audio.cue('lockdown');
-      say(breach === 'rail' ? 'trade' : 'lock', true, breach === 'rail' ? 'intercom' : 'blocked');
+      if (breach === 'rail') say('trade', true, 'intercom');
+      else say('lock', true, ['one-door', 'blocked']);
     } else say(guideKey);
     return;
   }

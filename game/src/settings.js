@@ -215,7 +215,7 @@ export function renderSettings(content, { prefs, audio, sound, resume, restart, 
     title: 'Shift paused', detail: 'Your progress lasts until you restart or reload.',
   });
   // It stands with the title, so it is in view at every size without a scroll.
-  part('p', 'fine', 'Fictional incident. Vega and Vesper use scripted dialogue and synthetic voices. Vesper speaks aloud at the lunar base.', words);
+  part('p', 'fine', 'Fictional incident. Vega and Vesper use scripted dialogue and synthetic voices. Replay their messages in the Log under Radio history.', words);
   press(actions, 'prime', resume, 'Resume');
   press(actions, '', restart, 'Restart…');
 

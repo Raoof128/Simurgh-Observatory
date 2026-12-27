@@ -12,6 +12,10 @@ const welcome = 'plan/audio/vega/welcome.mp3';
 const hint = 'plan/audio/vega/hint.mp3';
 const motor = 'game/assets/motor.mp3';
 const signal = 'game/assets/vesper.mp3';
+const lockdownVoice = 'game/assets/station-lock.mp3';
+const reply = 'plan/audio/vega/one-door.mp3';
+const directions = 'plan/audio/vega/blocked.mp3';
+const lockdownReplies = Object.freeze(['one-door', 'blocked']);
 
 function harness(t, pending = '') {
   const page = new EventTarget();
@@ -102,6 +106,7 @@ test('voice and mechanical effects can be silenced separately without losing dia
   assert.ok(!plays.includes(hint));
   audio.say('lock', true);
   assert.ok(active().includes(signal));
+  assert.ok(!plays.includes(lockdownVoice));
   audio.setLevel('effects', 0);
   assert.deepEqual(active(), [music, room]);
   const count = plays.length;
@@ -203,19 +208,75 @@ test('mixer control values cannot supply URLs or mutate unknown mix channels', t
   assert.deepEqual(plays, [music, room]);
 });
 
-test('a lockdown yields the radio to Vega unless the player has arrived or paused', t => {
+test('the first lockdown lets Vesper finish before Vega answers, even without effects', t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
-  const { audio, plays, captions, active } = harness(t);
+  const { audio, players, plays, captions, active } = harness(t);
   const alert = 'game/assets/tension.mp3';
   audio.context(true, false);
+  audio.setLevel('effects', 0);
   assert.deepEqual(active(), [alert, room]);
-  audio.say('lock', true, 'blocked');
-  assert.deepEqual(captions.at(-1), ['Vesper', vesperLines.lock]);
+  const score = players.get(alert);
+  const baseline = score.volume;
+  audio.say('lock', true, lockdownReplies);
+  assert.ok(!plays.includes(signal));
+  const line = players.get(lockdownVoice);
+  assert.equal(line.paused, false);
+  assert.ok(score.volume < baseline);
+  const volume = line.volume;
+  audio.setLevel('voice', .5);
+  assert.equal(line.volume, volume / 2);
+  // The recording runs longer than the minimum caption dwell.
   t.mock.timers.tick(5500);
+  assert.deepEqual(captions.at(-1), ['Vesper', vesperLines.lock]);
+  assert.ok(!plays.includes(reply));
+  line.ended = line.paused = true;
+  line.emit('ended');
+  t.mock.timers.tick(150);
+  assert.deepEqual(captions.at(-1), ['Vega', lines['one-door']]);
+  assert.equal(players.get(reply).volume, volume / 2);
+  assert.equal(plays.filter(src => src === reply).length, 1);
+  players.get(reply).emit('ended');
+  t.mock.timers.tick(3000);
   assert.deepEqual(captions.at(-1), ['Vega', lines.blocked]);
+  assert.equal(plays.at(-1), directions);
+});
+
+test('early arrival drops the recorder directions but keeps the key warning', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { audio, players, plays, captions } = harness(t);
+  audio.say('lock', true, lockdownReplies);
+  audio.arrive('blocked');
+  players.get(lockdownVoice).emit('ended');
+  t.mock.timers.tick(5000);
+  assert.deepEqual(captions.at(-1), ['Vega', lines['one-door']]);
+  audio.arrive('blocked');
+  players.get(reply).emit('ended');
+  t.mock.timers.tick(4000);
+  assert.ok(!plays.includes(directions));
+  assert.equal(audio.talking(), false);
+});
+
+test('arrival, pause and a new transmission cancel outstanding lockdown directions', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { audio, players, plays, captions, active } = harness(t);
+  audio.context(true, false);
+  audio.say('lock', true, lockdownReplies);
+  const line = players.get(lockdownVoice);
+  const lateEnd = line.onended;
+  audio.arrive('blocked');
+  audio.say('recorder', true);
+  assert.equal(line.paused, true);
+  lateEnd();
+  assert.ok(active().includes('game/assets/station-recorder.mp3'));
+  assert.deepEqual(captions.at(-1), ['Vesper', vesperLines.recorder]);
+  audio.say('clear');
+  t.mock.timers.tick(9000);
+  assert.ok(!plays.includes(reply));
+  assert.ok(!plays.includes(directions));
   audio.say('trade', true, 'intercom');
   audio.arrive('intercom');
   assert.deepEqual(captions.at(-1), ['Vesper', vesperLines.trade]);
+  players.get('game/assets/station-trade.mp3').emit('ended');
   t.mock.timers.tick(6000);
   assert.ok(!plays.includes('plan/audio/vega/intercom.mp3'));
   audio.say('rail', true, 'latch');
@@ -225,6 +286,34 @@ test('a lockdown yields the radio to Vega unless the player has arrived or pause
   assert.ok(!plays.includes('plan/audio/vega/latch.mp3'));
   audio.context(false, false);
   assert.deepEqual(active(), [music, room]);
+});
+
+test('a failed station recording leaves the caption and the reply available', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { audio, players, captions, active } = harness(t, lockdownVoice);
+  audio.say('lock', true, lockdownReplies);
+  players.get(lockdownVoice).reject(new Error('Decoder unavailable'));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(captions.at(-1), ['Vesper', vesperLines.lock]);
+  t.mock.timers.tick(5000);
+  assert.deepEqual(captions.at(-1), ['Vega', lines['one-door']]);
+  assert.ok(active().includes(reply));
+});
+
+test('muted lockdown keeps the exchange readable and unmuting does not replay it', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { audio, captions, plays } = harness(t);
+  audio.enable(false);
+  const count = plays.length;
+  audio.say('lock', true, lockdownReplies);
+  assert.deepEqual(captions.at(-1), ['Vesper', vesperLines.lock]);
+  t.mock.timers.tick(5000);
+  assert.deepEqual(captions.at(-1), ['Vega', lines['one-door']]);
+  t.mock.timers.tick(3000);
+  assert.deepEqual(captions.at(-1), ['Vega', lines.blocked]);
+  assert.equal(plays.length, count);
+  audio.enable(true);
+  assert.deepEqual(plays.slice(count), [music, room]);
 });
 
 test('a failed radio decoder restores the bed while the caption stays readable', async t => {

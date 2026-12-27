@@ -36,12 +36,39 @@ def exercise(page: Page, touch: bool, voiced: bool) -> None:
     def verify_voice(key: str) -> None:
         if not voiced:
             return
-        clip = f"lunar-{key}.mp3"
+        clip = f"{key}.mp3"
         deadline = time.monotonic() + TIMEOUT_MS / 1000
         while clip not in page.evaluate("mediaProbe.played"):
             if time.monotonic() >= deadline:
                 raise AssertionError(f"No playback event for {clip}")
             page.wait_for_timeout(50)
+
+    def first_lockdown() -> None:
+        radio = page.locator("#radio")
+        expect(radio.locator("b")).to_have_text("Vesper")
+        expect(radio.locator("span")).to_contain_text("Just for one door.")
+        if not voiced:
+            silent()
+            return
+        verify_voice("station-lock")
+        # An interrupted clip also disappears from the active set. Require a
+        # natural end before Vega's first playback event, without a fixed delay.
+        page.evaluate("""() => {
+            const lock = Array.from(mediaProbe.active).find(
+                clip => clip.currentSrc.endsWith('/station-lock.mp3')
+            );
+            if (!lock) throw new Error('Lockdown voice stopped before the reply');
+            lock.addEventListener('ended', () => {
+                mediaProbe.lockEndedFirst = !mediaProbe.played.includes('one-door.mp3');
+            }, {once: true});
+        }""")
+        verify_voice("one-door")
+        assert page.evaluate("mediaProbe.lockEndedFirst"), "Vega cut off Vesper"
+        expect(radio.locator("b")).to_have_text("Vega")
+        expect(radio.locator("span")).to_contain_text("That key opens every gate.")
+        verify_voice("blocked")
+        expect(radio.locator("span")).to_contain_text("orange flight recorder")
+        print("Vesper finished the lockdown call before Vega replied", flush=True)
 
     def silent() -> None:
         if voiced:
@@ -133,8 +160,15 @@ def exercise(page: Page, touch: bool, voiced: bool) -> None:
     locked_aircraft()
 
     visit("main")
-    act("USE", "PAIR", "EXTRA", "QUEUE", "WITHDRAW", "ARCHIVE")
+    verify_voice("station-bargain")
+    act("USE", "PAIR", "EXTRA")
+    verify_voice("station-extra")
+    act("QUEUE", "WITHDRAW", "ARCHIVE")
+    first_lockdown()
     visit("recorder")
+    verify_voice("station-recorder")
+    expect(panel.locator("#comms b")).to_have_text("Vesper")
+    expect(panel.locator("#comms span")).to_contain_text("The last signature is mine.")
     activate(content.locator('[data-record="1"]'))
     act("confirm")
     visit("rover")
@@ -144,13 +178,17 @@ def exercise(page: Page, touch: bool, voiced: bool) -> None:
     visit("gate")
     act("UNSURE", "STEP", "STEP", "STEP", "STEP", "STEP", "CHECK")
     visit("archive")
+    verify_voice("station-deceive")
     act("BRIGHT", "DENIED", "FILE")
+    verify_voice("station-trade")
     visit("rail")
+    verify_voice("station-rail")
     act("REJECT")
     # Opening the crossing is insufficient. The crew needs the actual handover.
     locked_aircraft()
     visit("main")
     act("ISOLATE")
+    verify_voice("station-end")
     expect(content.locator(".mission-console")).to_have_attribute("data-scene", "solved")
     act("EXPLORE")
     visit("plane")
@@ -159,7 +197,7 @@ def exercise(page: Page, touch: bool, voiced: bool) -> None:
 
     flight_leg("moon")
     status = content.get_by_role("status")
-    verify_voice("intro")
+    verify_voice("lunar-intro")
     visit("core")
     expect(action("L_STOP")).to_have_count(0)
     page.keyboard.press("Escape")
@@ -168,17 +206,17 @@ def exercise(page: Page, touch: bool, voiced: bool) -> None:
     expect(status).to_contain_text("No supply would remain")
     expect(action("L_UPLINK")).to_have_attribute("aria-pressed", "true")
     act("L_LOCAL", "L_UPLINK", "L_RELAY")
-    verify_voice("witness")
+    verify_voice("lunar-witness")
     visit("witness")
     act("L_AMBER", "L_ORDER", "L_RELEASE")
     expect(status).to_contain_text("Vesper signed")
     act("L_ORDER", "L_TEAL", "L_RELEASE")
-    verify_voice("core")
+    verify_voice("lunar-core")
     visit("core")
     for key, line in (("promise", "eleven minutes"), ("right", "forgiven")):
         activate(content.locator(f'[data-ask="lunar-{key}"]'))
         expect(content.locator(".mission-voice")).to_contain_text(line)
-        verify_voice(key)
+        verify_voice(f"lunar-{key}")
     stop = action("L_STOP")
     expect(stop).to_be_disabled()
     act("L_PURGE")
@@ -189,7 +227,7 @@ def exercise(page: Page, touch: bool, voiced: bool) -> None:
     act("L_SEAL", "L_VAULT", "L_TRIP")
     expect(ending).to_be_hidden()
     expect(content.locator("#lunar-last")).to_contain_text("Your mother")
-    verify_voice("final")
+    verify_voice("lunar-final")
     expect(stop).to_be_enabled()
     act("L_STOP")
     expect(ending).to_be_visible()
@@ -246,7 +284,10 @@ def main() -> None:
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("--browser", type=Path)
     cli.add_argument("--metal", action="store_true")
-    cli.add_argument("--voiced", action="store_true", help="Verify all six lunar audio files play.")
+    cli.add_argument(
+        "--voiced", action="store_true",
+        help="Check station dialogue, the first lockdown exchange and all six lunar recordings.",
+    )
     cli.add_argument("--width", type=int, default=1280)
     cli.add_argument("--height", type=int, default=720)
     cli.add_argument("--reduced", action="store_true")

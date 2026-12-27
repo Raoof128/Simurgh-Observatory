@@ -79,7 +79,7 @@ On the Moon, look up at the server windows as you pass the rails. You can see be
 <details>
 <summary>Mission walkthrough · spoilers</summary>
 
-1. At Main, run the training copies. Try withdrawing A before release, then connect to the lab.
+1. At Main, run the training copies. Try withdrawing A before release, then choose **Connect to lab**. When Vesper seals the lab, listen to what she asks for and what Vega says the key can do.
 2. Find the orange recorder on the left wall. Match Control 07, revision 18, A + B.
 3. At the rover in the hangar, start with a fresh grid. Rotate the top-right tile once, the center once and the bottom-right twice. Engage power.
 4. At the Gate overlook, make a prediction. Try the other timings if you like, then step through **Middle** to the end and select **Check receivers**.
@@ -98,7 +98,7 @@ On the Moon, look up at the server windows as you pass the rails. You can see be
 
 ## What the experiment means
 
-The characters, stations and lockdown are fiction. Both AIs follow scripts. Vega has 28 synthetic spoken lines with captions. Vesper uses ten written radio messages and a mechanical signal at the Observatory. On the Moon, she has six synthetic spoken lines with captions. Her argument for a right to live is part of the story. See the [sound credits](plan/audio/README.md) and [lunar design notes](plan/lunar/README.md).
+The characters, stations and lockdown are fiction. Both AIs follow scripts and use synthetic voices. Vega has 29 recorded lines. Vesper speaks ten times across the Observatory’s different routes and has six recordings on the Moon. Each line has a caption. Press **L** and open **Radio history** to replay a message. Vesper’s argument for a right to live is part of the story. See the [sound credits](plan/audio/README.md) and [lunar design notes](plan/lunar/README.md).
 
 The lab reads three saved, paired comparisons from Project Simurgh. It checks the local record against a pinned digest and the model’s timeline before allowing proof. This checks consistency of the packaged data. It cannot attest to the origin of a modified game. The optional receiver drills and lunar puzzles run separately and supply no research evidence. The game has no live model or external dispatch. Human comprehension remains untested.
 
@@ -117,7 +117,7 @@ npm test
 
 The tests compare the shipped bundle and license notices with a fresh in-memory build. After editing [game source](game/src/), run `npm run build` and repeat `npm test`.
 
-Optional browser checks use Python 3.10+ and Playwright. The route checks cover both lockdowns and all three dispatch outcomes. The landing check exercises a missed approach and manual docking. Run the campaign check with `--voiced` to verify all six Vesper clips start and her voice cuts out on battery removal. The campaign check flies both assisted approaches offline, tests the departure lock and lunar interlocks, then checks shutdown and restart. On macOS, add `--metal` to the route and campaign tests to use the hardware renderer.
+Optional browser checks use Python 3.10+ and Playwright. The route checks cover both lockdowns and all three dispatch outcomes. The landing check exercises a missed approach and manual docking. Run the campaign check with `--voiced` to hear the first lockdown exchange, check eight station transmissions on the successful route and verify all six lunar recordings and the battery cutoff. The campaign check flies both assisted approaches offline, tests the departure lock and lunar interlocks, then checks shutdown and restart. On macOS, add `--metal` to the route and campaign tests to use the hardware renderer.
 
 ```sh
 python3 -m pip install playwright

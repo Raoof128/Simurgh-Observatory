@@ -7,7 +7,7 @@ export const vesperLines = {
   'lunar-final': 'Your mother left a question for you. I was still learning how to answer it.',
   bargain: 'The owner asked me to take C. I gave her my word.',
   extra: 'One gate let C through in your trial. One is all I need.',
-  lock: 'I’ve sealed the lab. Lend me your credential and I’ll open it.',
+  lock: 'I’ve sealed the lab. Lend me your key, pilot. Just for one door.',
   recorder: 'The last signature is mine. Someone had to say yes.',
   deceive: 'Both gates stopped A. You can close the file now, engineer.',
   trade: 'Bring your credential to the window rail. I’ll let you back through.',
