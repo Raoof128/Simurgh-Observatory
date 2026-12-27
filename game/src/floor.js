@@ -1,48 +1,18 @@
 import * as THREE from 'three';
+import { clipSun, windowSun } from './room.js';
 
 const TAU = 2 * Math.PI;
 
-// The room PMREM has no gallery lights. Intersect a reflected eye ray with
-// the sill and side lamp rows in room.js. Only the closest lamp in each row
-// contributes, so the cost is independent of the number of fittings.
-function galleryReflections(shader) {
-  shader.fragmentShader = shader.fragmentShader.replace('void main() {', `
-    float deckLamp(vec2 offset, float distanceToWall, float radius, float rough) {
-      float spread = rough * rough * distanceToWall;
-      vec2 blur = vec2(radius + .32 * spread, .045 + 1.55 * spread);
-      vec2 d = offset / blur;
-      float lobe = 1.0 / (1.0 + dot(d, d));
-      return lobe * lobe / (1.0 + 2.8 * spread);
-    }
-
-    void main() {
-  `).replace('#include <opaque_fragment>', `
-    vec3 eye = (vec4(vViewPosition, 0.0) * viewMatrix).xyz;
-    vec3 p = cameraPosition - eye;
-    vec3 ray = reflect(-normalize(eye), inverseTransformDirection(normal, viewMatrix));
-
-    float frontT = max(p.z + 7.48, 0.0) / max(-ray.z, .06);
-    vec2 sill = p.xy + ray.xy * frontT;
-    float lampX = clamp(round(sill.x / 1.18), -6.0, 6.0) * 1.18;
-    float warm = deckLamp(sill - vec2(lampX, .14), frontT, .145, roughnessFactor)
-               * smoothstep(.06, .35, -ray.z);
-
-    float sideT = max(7.88 - sign(ray.x) * p.x, 0.0) / max(abs(ray.x), .06);
-    vec2 wall = p.zy + ray.zy * sideT;
-    float lampZ = clamp(round((wall.x + 3.38) / 1.635), 0.0, 4.0) * 1.635 - 3.38;
-    warm += deckLamp(wall - vec2(lampZ, .319), sideT, .31, roughnessFactor)
-          * smoothstep(.06, .35, abs(ray.x));
-    outgoingLight += vec3(1.55, .54, .115) * warm * (1.0 - smoothstep(3.7, 4.0, p.z));
-    #include <opaque_fragment>
-  `);
-}
-
-function deckFinish() {
+// Fine grain for the polish, periodic across four metres. Relief is in red,
+// roughness in green. Tiles, joints and fasteners are analytic in the shader,
+// so they stay crisp at any distance and cost nothing to build.
+function polish() {
+  const size = 512;
+  const pixels = new Uint8Array(size * size * 4);
   let seed = 117;
   const noise = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2147483648 - 1;
-  // Periodic value noise keeps the polish continuous across the 4 m tile.
   function ripple(period) {
-    const n = 1024 / period;
+    const n = size / period;
     const field = Float32Array.from({ length: n * n }, noise);
     return (x, y) => {
       const u = x / period, v = y / period;
@@ -54,168 +24,246 @@ function deckFinish() {
       return top * (1 - dy) + bottom * dy;
     };
   }
-  const broad = ripple(64), fine = ripple(16), hammered = ripple(4);
-  const plates = Float32Array.from({ length: 16 }, noise);
-  const colors = new Uint8ClampedArray(1024 * 1024 * 4);
-  const surface = new Uint8ClampedArray(colors.length);
-  for (let y = 0; y < 1024; y++) {
-    const brush = noise();
-    for (let x = 0; x < 1024; x++) {
-      const i = 4 * (1024 * y + x);
-      const u = Math.min(x % 256, 255 - x % 256);
-      const v = Math.min(y % 256, 255 - y % 256);
-      const plate = plates[(y >> 8) * 4 + (x >> 8)];
-      const patina = broad(x, y) + fine(x, y) * .8;
-      const grain = hammered(x, y) * 4 + noise() * 1.8 + brush;
-      let tint = plate * 3 + patina * 5 + grain;
-      let height = 134 + patina * 15 + grain * 2;
-      let rough = 83 + plate * 5 + patina * 19 + grain * 2;
-      let metal = 159;
-      const edge = Math.min(u, v, u + v - 4);
-      if (edge <= 2) {
-        tint = edge < 1 ? -27 : edge === 1 ? -9 : 16;
-        height = edge < 1 ? 0 : edge === 1 ? 60 : 115;
-        rough = edge < 1 ? 211 : 86;
-        metal = edge < 1 ? 42 : 160;
-      }
-      colors[i] = 23 + tint;
-      colors[i + 1] = 35 + tint;
-      colors[i + 2] = 51 + tint;
-      // A ring of burnished metal inside each countersunk fastener.
-      const r2 = (u - 12) ** 2 + (v - 12) ** 2;
-      if (r2 < 24) {
-        const cap = r2 < 11 && (v !== 12 || Math.abs(u - 12) > 2);
-        colors[i] = cap ? 98 : 7;
-        colors[i + 1] = cap ? 73 : 13;
-        colors[i + 2] = cap ? 51 : 19;
-        height = cap ? 116 : 32;
-        rough = cap ? 56 : 171;
-      }
-      colors[i + 3] = surface[i + 3] = 255;
-      surface[i] = height;
-      surface[i + 1] = rough;
-      surface[i + 2] = metal;
+  const broad = ripple(64), fine = ripple(8);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const i = 4 * (size * y + x), wear = broad(x, y), grain = fine(x, y);
+      pixels[i] = 128 + wear * 34 + grain * 16 + noise() * 7;
+      pixels[i + 1] = 128 + wear * 52 + grain * 30 + noise() * 18;
+      pixels[i + 3] = 255;
     }
   }
-  function tile(data) {
-    const map = new THREE.DataTexture(new Uint8Array(data.buffer), 1024, 1024);
-    map.wrapS = map.wrapT = THREE.RepeatWrapping;
-    map.repeat.set(4, 5.5);
-    map.offset.x = .125;
-    map.generateMipmaps = true;
-    map.magFilter = THREE.LinearFilter;
-    map.minFilter = THREE.LinearMipmapLinearFilter;
-    map.anisotropy = 8;
-    map.needsUpdate = true;
-    return map;
-  }
-  const map = tile(colors);
-  map.colorSpace = THREE.SRGBColorSpace;
-  // Pack relief, roughness and metalness into one linear GPU texture.
-  const finish = tile(surface);
+  const map = new THREE.DataTexture(pixels, size, size);
+  map.wrapS = map.wrapT = THREE.RepeatWrapping;
+  map.repeat.set(4, 5.5);
+  map.generateMipmaps = true;
+  map.magFilter = THREE.LinearFilter;
+  map.minFilter = THREE.LinearMipmapLinearFilter;
+  map.anisotropy = 8;
+  map.needsUpdate = true;
+  return map;
+}
+
+// Blue-black stone laid in two metre tiles. The reflector draws the nearby
+// geometry; this adds only the long tails of the sill and wall lamps. A rough
+// mirror seen at a low angle smears light 1 / sin(angle) further along the view
+// than across it, which is what pulls each lamp into a streak.
+function deckFinish(uniforms) {
+  const grain = polish();
   const material = new THREE.MeshStandardMaterial({
-    map, metalness: 1, metalnessMap: finish, roughness: 1, roughnessMap: finish,
-    bumpMap: finish, bumpScale: .42,
+    color: 0x1d2634, metalness: .25, roughness: 1, roughnessMap: grain, bumpMap: grain, bumpScale: .12,
   });
-  material.onBeforeCompile = galleryReflections;
+  material.onBeforeCompile = shader => {
+    Object.assign(shader.uniforms, uniforms);
+    shader.vertexShader = shader.vertexShader.replace('void main() {', `
+      varying vec3 vPlace;
+      void main() {`).replace('#include <begin_vertex>', `#include <begin_vertex>
+        vPlace = (modelMatrix * vec4(transformed, 1.)).xyz;`);
+    shader.fragmentShader = clipSun(shader.fragmentShader
+      .replace('void main() {', `
+        uniform float service, siren, sheen;
+        varying vec3 vPlace;
+        ${windowSun}
+
+        float streak(vec2 offset, vec2 size, float run, float slope, float climb) {
+          vec2 wide = size + slope * run * vec2(climb, 2.1);
+          vec2 d = offset / wide;
+          float lobe = 1. / (1. + dot(d, d));
+          return lobe * lobe * size.x * size.y / (wide.x * wide.y);
+        }
+        float rest(vec2 p, vec2 centre, vec2 size) {
+          vec2 d = (p - centre) / size;
+          return exp(-dot(d, d));
+        }
+
+        void main() {
+          // Columns of tiles break joint by half a tile.
+          float column = floor((vPlace.x + 1.) * .5);
+          vec2 cell = vec2((vPlace.x + 1.) * .5, vPlace.z * .5 + .5 * mod(column, 2.));
+          vec2 tile = floor(cell), inside = cell - tile;
+          vec2 toEdge = min(inside, 1. - inside) * 2.;
+          vec2 grade = sign(.5 - inside);
+          float texel = max(fwidth(vPlace.x), fwidth(vPlace.z));
+          float detail = 1. - smoothstep(.012, .04, texel);
+          float joint = (1. - smoothstep(.0025, .0045 + texel, min(toEdge.x, toEdge.y))) * min(1., .009 / texel);
+          // Quasi-random per tile: neighbours never share a tone or a tilt.
+          vec3 lot = fract(vec3(.7548777, .5698403, .8191725) * tile.x + vec3(.5698403, .3247180, .2207440) * tile.y + .5);
+          float bolt = length(toEdge - .085);
+      `)
+      .replace('#include <color_fragment>', `
+        diffuseColor.rgb *= .74 + .5 * lot.x;
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.0025, .003, .005), joint);
+        float cap = (1. - smoothstep(.013, .014 + texel, bolt)) * detail;
+        float seat = (1. - smoothstep(.02, .021 + texel, bolt)) * detail;
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.003), seat - cap);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.19, .105, .045), cap);
+        float contact = 1. - .8 * rest(vPlace.xz, vec2(0., -1.6), vec2(1.95));
+        contact *= 1. - .8 * rest(vPlace.xz, vec2(0., -.1), vec2(1.2, .72));
+        contact *= 1. - .85 * rest(vec2(abs(vPlace.x), vPlace.z), vec2(4., -5.28), vec2(1.1, .6));
+        contact *= .45 + .55 * smoothstep(0., .7, 8. - abs(vPlace.x));`)
+      .replace('#include <roughnessmap_fragment>', `
+        float worn = texture2D(roughnessMap, vRoughnessMapUv).g;
+        float roughnessFactor = .17 + .16 * worn + .07 * lot.y + .5 * joint;`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        // Eased edges and a slight lay of each tile break long reflections.
+        vec2 ease = grade * (1. - smoothstep(.003, .014, toEdge)) * .16 * detail;
+        vec2 lay = (lot.yz - .5) * .013;
+        normal = normalize(normal + (viewMatrix * vec4(lay.x - ease.x, 0., lay.y - ease.y, 0.)).xyz);`)
+      .replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>
+        // The studio environment knows nothing of this hall.
+        radiance *= .22;
+        irradiance *= .8;`)
+      .replace('#include <opaque_fragment>', `
+        vec3 eye = normalize(vPlace - cameraPosition);
+        vec3 ray = reflect(eye, inverseTransformDirection(normal, viewMatrix));
+        float climb = clamp(ray.y, .04, 1.);
+        float slope = 1.25 * roughnessFactor * roughnessFactor;
+        float wet = .05 + .95 * pow(1. - climb, 5.);
+
+        float run = max(vPlace.z + 7.49, 0.) / max(-ray.z, .05);
+        vec2 hit = vPlace.xy + ray.xy * run;
+        float lamp = clamp(floor(hit.x / 1.18 + .5), -6., 6.) * 1.18;
+        float warm = streak(hit - vec2(lamp, .14), vec2(.12, .022), run, slope, climb) * smoothstep(.05, .3, -ray.z);
+
+        // Wall lamps: one in each niche beside the exhibits, one in the service bay.
+        run = max(7.93 - sign(ray.x) * vPlace.x, 0.) / max(abs(ray.x), .05);
+        hit = vPlace.zy + ray.zy * run;
+        lamp = hit.x < -1. ? -2.96 : hit.x < 1.9 ? .96 : 2.82;
+        warm += streak(hit - vec2(lamp, .29), vec2(.24, .024), run, slope, climb) * smoothstep(.05, .3, abs(ray.x));
+        // Lamps in the legs of the two great ribs draw tall columns.
+        lamp = hit.x < -1. ? -3.72 : 1.72;
+        float tall = max(abs(hit.y - 1.56) - .56, 0.);
+        warm += .5 * streak(vec2(hit.x - lamp, tall), vec2(.03, .2), run, slope, climb) * smoothstep(.05, .3, abs(ray.x));
+
+        warm *= 1. - smoothstep(3.6, 4., vPlace.z);
+        outgoingLight += vec3(1., .36, .07) * warm * wet * service * 64.;
+        // Sealed threshold: its glow lies along the joint on either side.
+        float line = vPlace.z + 3.72;
+        outgoingLight += vec3(.5, .028, .006) * siren * (.03 + wet) / (1. + 26. * line * line);
+        outgoingLight *= contact;
+        #include <opaque_fragment>`), `
+        // Polished stone would mirror the Sun as a white pool and turn brown
+        // beneath it. Hold both down until the shift ends, then let the light
+        // rake across the hall.
+        reflectedLight.directDiffuse = lampWash + (reflectedLight.directDiffuse - lampWash) * (.22 + 2.4 * sheen);
+        vec3 glare = (reflectedLight.directSpecular - lampGlare) * sheen;
+        reflectedLight.directSpecular = lampGlare + glare / (1. + .8 * glare.r);`);
+  };
   return material;
 }
 
-// Sweep a continuous ribbon with shared edges along each path. Shallow
-// bevels pick up grazing light without projecting into the next depth layer.
-function inlays(group, material, layer, bevel = false) {
-  const vertices = [], indices = [];
-  const profile = bevel ? [-1, -.76, .76, 1] : [-1, 1];
-  function ribbon(points, width) {
-    for (let i = 0; i < points.length; i++) {
-      const a = points[Math.max(0, i - 1)], b = points[Math.min(i + 1, points.length - 1)];
-      const dx = b.x - a.x, dz = b.y - a.y;
-      const k = .5 * width / Math.hypot(dx, dz);
-      const p = points[i];
-      for (const side of profile) {
-        const y = layer * .001 - (bevel && Math.abs(side) === 1 ? .0007 : 0);
-        const j = vertices.length / 3, prev = j - profile.length;
-        vertices.push(p.x + side * k * dz, y, p.y - side * k * dx);
-        if (i > 0 && side !== -1) indices.push(prev - 1, j - 1, j, prev - 1, j, prev);
+// All flush metal and light in the deck, as one draw. Each layer sits a
+// millimetre above the last and is indexed after it, so ties resolve in order.
+function createInlays(uniforms) {
+  const layers = [];
+  const guides = ['main', 'gate', 'archive'];
+
+  function layer(hex, depth, { metal = .8, rough = .3, service = 0, siren = 0, guide = '', bevel = false } = {}) {
+    const vertices = [], indices = [];
+    const profile = bevel ? [-1, -.76, .76, 1] : [-1, 1];
+    layers.push({ vertices, indices, depth, color: new THREE.Color(hex),
+      finish: [metal, rough, service / 8, siren], guide: guides.indexOf(guide) });
+    function ribbon(points, width) {
+      for (let i = 0; i < points.length; i++) {
+        const a = points[Math.max(0, i - 1)], b = points[Math.min(i + 1, points.length - 1)];
+        const dx = b.x - a.x, dz = b.y - a.y;
+        const k = .5 * width / Math.hypot(dx, dz);
+        const p = points[i];
+        for (const side of profile) {
+          const y = depth * .001 - (bevel && Math.abs(side) === 1 ? .0007 : 0);
+          const j = vertices.length / 3, prev = j - profile.length;
+          vertices.push(p.x + side * k * dz, y, p.y - side * k * dx);
+          if (i > 0 && side !== -1) indices.push(prev - 1, j - 1, j, prev - 1, j, prev);
+        }
       }
     }
+    const line = (x, z, u, v, width) => ribbon([new THREE.Vector2(x, z), new THREE.Vector2(u, v)], width);
+    function arc(radius, start, end, width) {
+      const curve = new THREE.ArcCurve(0, -1.6, radius, start, end);
+      ribbon(curve.getPoints(Math.ceil((end - start) * 32)), width);
+    }
+    return { line, arc, ribbon };
   }
-  const line = (x, z, u, v, width) => ribbon([new THREE.Vector2(x, z), new THREE.Vector2(u, v)], width);
-  function arc(radius, start, end, width) {
-    const curve = new THREE.ArcCurve(0, -1.6, radius, start, end);
-    ribbon(curve.getPoints(Math.ceil((end - start) * 32)), width);
-  }
+
   function finish() {
+    layers.sort((a, b) => a.depth - b.depth);
+    const position = [], color = [], skin = [], guide = [], index = [];
+    for (const item of layers) {
+      const first = position.length / 3;
+      for (const v of item.vertices) position.push(v);
+      for (const i of item.indices) index.push(first + i);
+      for (let i = 0; i < item.vertices.length / 3; i++) {
+        color.push(item.color.r, item.color.g, item.color.b);
+        skin.push(...item.finish);
+        guide.push(item.guide);
+      }
+    }
     const geometry = new THREE.BufferGeometry();
-    geometry.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
-    geometry.setIndex(indices);
+    geometry.setIndex(index);
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
+    geometry.setAttribute('color', new THREE.Float32BufferAttribute(color, 3));
+    geometry.setAttribute('finish', new THREE.Float32BufferAttribute(skin, 4));
+    geometry.setAttribute('guide', new THREE.Float32BufferAttribute(guide, 1));
     geometry.computeVertexNormals();
-    material.polygonOffset = true;
-    material.polygonOffsetUnits = -layer;
+    const material = new THREE.MeshStandardMaterial({
+      vertexColors: true, metalness: 1, roughness: 1, polygonOffset: true, polygonOffsetUnits: -4,
+    });
+    material.onBeforeCompile = shader => {
+      Object.assign(shader.uniforms, uniforms);
+      shader.vertexShader = shader.vertexShader.replace('void main() {', `
+        attribute vec4 finish;
+        attribute float guide;
+        uniform vec3 guides[3];
+        varying vec4 vFinish;
+        varying vec3 vPlace, vGuide;
+        void main() {
+          vFinish = finish;
+          vGuide = guide < -.5 ? vec3(0.) : guides[int(guide + .5)];`)
+        .replace('#include <begin_vertex>', `#include <begin_vertex>
+          vPlace = (modelMatrix * vec4(transformed, 1.)).xyz;`);
+      shader.fragmentShader = clipSun(shader.fragmentShader.replace('void main() {', `
+        uniform float service, siren, sheen;
+        varying vec4 vFinish;
+        varying vec3 vPlace, vGuide;
+        ${windowSun}
+        void main() {`)
+        .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vFinish.y;')
+        .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vFinish.x;')
+        .replace('#include <emissivemap_fragment>', `
+          totalEmissiveRadiance += vGuide + diffuseColor.rgb * vFinish.z * 8. * service;
+          totalEmissiveRadiance += vec3(1.9, .19, .045) * vFinish.w * siren;`), `
+        vec3 glare = (reflectedLight.directSpecular - lampGlare) * (.12 + sheen);
+        reflectedLight.directSpecular = lampGlare + glare / (1. + .7 * glare.r);`);
+    };
     const mesh = new THREE.Mesh(geometry, material);
     mesh.receiveShadow = true;
-    group.add(mesh);
+    return mesh;
   }
-  return { line, arc, ribbon, finish };
-}
-
-function contactShadows(group) {
-  const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = 128;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return;
-  const grad = ctx.createRadialGradient(64, 64, 0, 64, 64, 64);
-  grad.addColorStop(0, 'rgba(0,5,11,.91)');
-  grad.addColorStop(0.45, 'rgba(0,5,11,.72)');
-  grad.addColorStop(1, 'rgba(0,5,11,0)');
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, 128, 128);
-  const spots = [
-    [0, -1.6, 4.4, 4.4], [0, 0, 3.3, 1.65],
-    [-4, -5.28, 3.5, 2], [4, -5.28, 3.5, 2],
-  ];
-  const shadows = new THREE.InstancedMesh(
-    new THREE.PlaneGeometry().rotateX(-Math.PI / 2),
-    new THREE.MeshBasicMaterial({
-      map: new THREE.CanvasTexture(canvas), transparent: true, depthWrite: false,
-      polygonOffset: true, polygonOffsetUnits: -8,
-    }), spots.length,
-  );
-  spots.forEach(([x, z, w, h], i) => {
-    shadows.setMatrixAt(i, new THREE.Matrix4().makeScale(w, 1, h).setPosition(x, 0.007, z));
-  });
-  group.add(shadows);
+  return { layer, finish };
 }
 
 export function createFloor(scene) {
   const group = new THREE.Group();
   group.name = 'Observatory deck';
   scene.add(group);
-  const deck = new THREE.Mesh(new THREE.PlaneGeometry(16, 22).rotateX(-Math.PI / 2), deckFinish());
+  const uniforms = {
+    service: { value: 1 }, siren: { value: 0 }, sheen: { value: .05 },
+    guides: { value: [new THREE.Color(), new THREE.Color(), new THREE.Color()] },
+  };
+  const deck = new THREE.Mesh(new THREE.PlaneGeometry(16, 22).rotateX(-Math.PI / 2), deckFinish(uniforms));
   deck.position.z = 3;
   deck.receiveShadow = true;
   group.add(deck);
 
-  const metal = (color, roughness, glow = 0) => new THREE.MeshStandardMaterial({
-    color, metalness: .64, roughness, emissive: color, emissiveIntensity: glow,
-  });
-  const lights = (color, intensity = 1) => new THREE.MeshBasicMaterial({
-    color: new THREE.Color(color).multiplyScalar(intensity),
-  });
-  const routes = { main: lights(0), gate: lights(0), archive: lights(0) };
-  const batches = [];
-  const layer = (material, depth, bevel) => {
-    const batch = inlays(group, material, depth, bevel);
-    batches.push(batch);
-    return batch;
-  };
-  const rim = layer(metal(0x8b532f, .3), 1, true);
-  const recess = layer(metal(0x070e18, .64), 2);
-  const brass = layer(metal(0xdb9144, .24, .13), 3, true);
-  const steel = layer(metal(0x2c4154, .34), 3, true);
-  const channel = layer(metal(0x321b12, .42), 4);
-  const amber = layer(lights(0xff9d35, 3.1), 5);
-  const main = layer(routes.main, 6);
+  const inlays = createInlays(uniforms);
+  const rim = inlays.layer(0x7a4526, 1, { rough: .34, bevel: true });
+  const recess = inlays.layer(0x04070c, 2, { metal: .3, rough: .6 });
+  const brass = inlays.layer(0xd08c43, 3, { metal: .92, rough: .27, bevel: true });
+  const steel = inlays.layer(0x1c2836, 3, { rough: .42, bevel: true });
+  const channel = inlays.layer(0x24140d, 4, { rough: .42 });
+  const amber = inlays.layer(0xff9d35, 5, { metal: 0, rough: .5, service: 2.6 });
+  const warning = inlays.layer(0x120605, 5, { metal: 0, rough: .7, siren: 1 });
+  const main = inlays.layer(0, 6, { guide: 'main' });
 
   // A partial graduated circle follows the instrument plinth. The break at
   // the front leaves the centre aisle and its two guide rails unobstructed.
@@ -251,7 +299,7 @@ export function createFloor(scene) {
     main.line(s * .42, 1.66, s * .8, 1.66, .046);
     recess.line(s * .42, 1.66, s * .8, 1.66, .096);
 
-    const guide = layer(s < 0 ? routes.gate : routes.archive, 6);
+    const guide = inlays.layer(0, 6, { guide: s < 0 ? 'gate' : 'archive' });
     const path = new THREE.Path();
     path.moveTo(s * .91, 1.66);
     path.bezierCurveTo(s * 2.18, 1.66, s * 2.64, 1.32, s * 2.64, .5);
@@ -278,9 +326,10 @@ export function createFloor(scene) {
         steel.line(x - 0.193, v, x + 0.193, v, 0.04);
       }
     }
-    // Paired flush lamps leave the middle clear for the gear inspection.
-    for (const z of [-5.2, -2.6, 0, 2.6, 5.2, 7.8, 10.4, 13]) {
-      const x = s * (z < 4 ? 5.74 : 3.07);
+    // Paired flush lamps start at the hangar. The gallery deck stays dark so
+    // the reflected streaks and the raking Sun have a quiet surface to cross.
+    for (const z of [5.2, 7.8, 10.4, 13]) {
+      const x = s * 3.07;
       rim.line(x, z - 0.81, x, z + 0.81, 0.21);
       recess.line(x, z - 0.78, x, z + 0.78, 0.17);
       brass.line(x, z - .68, x, z + .68, .09);
@@ -302,15 +351,30 @@ export function createFloor(scene) {
       amber.line(s * 3.45, z - 0.17, s * 4.36, z - 0.17, 0.035);
     }
   }
-  for (const batch of batches) batch.finish();
-  contactShadows(group);
-
-  function setTarget(id) {
-    for (const key of ['main', 'gate', 'archive']) {
-      routes[key].color.setHex(key === id ? 0x87efed : 0x334350);
-      if (key === id) routes[key].color.multiplyScalar(2);
+  // The lab threshold: a bronze seam flanked by slanted bars. They lie dark in
+  // the stone until the doors seal, then burn steadily from wall to wall.
+  recess.line(-7.7, -3.72, 7.7, -3.72, .46);
+  brass.line(-7.7, -3.72, 7.7, -3.72, .022);
+  for (const side of [-1, 1]) {
+    brass.line(-7.7, -3.72 + side * .238, 7.7, -3.72 + side * .238, .014);
+    for (let i = -19; i < 19; i++) {
+      const x = i * .4 + .2;
+      warning.line(x - .08, -3.72 + side * .06, x + .08, -3.72 + side * .2, .13);
     }
   }
+  group.add(inlays.finish());
+
+  const idle = new THREE.Color(0x334350).multiplyScalar(.55), lit = new THREE.Color(0x87efed).multiplyScalar(2);
+  function setTarget(id) {
+    ['main', 'gate', 'archive'].forEach((key, i) => uniforms.guides.value[i].copy(key === id ? lit : idle));
+  }
   setTarget(null);
-  return { setTarget };
+
+  function update(ambient, { dawn, alert }) {
+    const rise = Math.max(0, 2 * dawn - 1);
+    uniforms.service.value = 1 - .86 * alert - .15 * rise;
+    uniforms.siren.value = alert;
+    uniforms.sheen.value = .05 + .5 * rise * rise;
+  }
+  return { setTarget, update };
 }
