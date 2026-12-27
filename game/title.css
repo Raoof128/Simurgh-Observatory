@@ -1,35 +1,161 @@
-/* Title screen and arrival film. */
-.kicker,.subtitle {font:550 .83rem/1.45 Outfit,system-ui,sans-serif; text-transform:uppercase; letter-spacing:.12em}
-#title {text-align:center; overflow:auto; background:#040d17}
-.title-art {position:fixed; inset:0; background:linear-gradient(180deg,#020a1400 24%,#020c1899 46%,#030c17fa 74%,#030c17),url('../plan/art/28-perch.png') center top / cover no-repeat}
-.title-body {position:relative; min-height:100%; padding:38svh 1.3rem 3svh; display:flex; flex-direction:column; align-items:center; justify-content:center; text-shadow:0 2px 14px #000}
-.kicker {color:var(--ice)}
-h1 {margin:.07em 0 .07em .17em; font:500 clamp(2.2rem,min(9.3vw,12vh),8rem)/1.1 Georgia,serif; letter-spacing:.17em; color:#fff3d8}
-.subtitle {display:flex; align-items:center; gap:1.2em; font-size:clamp(.84rem,1.6vw,1.2rem); letter-spacing:.32em; color:var(--gold)}
-.subtitle:before,.subtitle:after {content:""; height:1px; width:clamp(1.4rem,8vw,8rem); background:#b88a58}
-#intro {max-width:34em; margin:2.5vh 0 3vh; text-wrap:balance}
-#title .row:not(.meta) button {min-width:13rem}
-.meta {margin-top:1.3vh; gap:1.3rem; color:#bfd3dd; font-size:.85rem}
-.meta button {font-size:inherit; padding:.35rem; border:none; background:transparent; text-decoration:underline; text-underline-offset:4px}
-#status {min-height:1.5em; color:var(--gold); font:500 .88rem/1.5 var(--mono)}
-#cinema {background:black}
-video {width:100%; height:100%; object-fit:contain}
-#cinema .row {position:absolute; width:100%; bottom:max(12px,env(safe-area-inset-bottom))}
-#cc {position:absolute; bottom:21%; left:50%; transform:translateX(-50%); width:max-content; max-width:93%; background:#030910e8; white-space:pre-line; text-align:center; font-size:clamp(16px,2vw,26px); padding:.3em .85em}
-#cc:empty {display:none}
+/* Title screen and arrival film. The wings stand on the axis of the picture.
+   Everything else is measured from the box they are given here: the painting,
+   the live room behind it and the letters under them. */
+#title {
+  --span:min(96vw,98svh); --crown:8.5svh; --sheet:calc(var(--span)*1.755);
+  --edge:max(4vw,20px,env(safe-area-inset-left),env(safe-area-inset-right));
+  --letter:min(16.2vw,27.5svh);
+  overflow:auto
+}
+.title-art,.painting,#wings {position:absolute}
+.title-art {position:fixed; inset:0; background:#040d17; transition:opacity 2.6s ease-in-out,visibility 0s 2.6s}
+.live .title-art {opacity:0; visibility:hidden}
+#wings {left:calc(50vw - var(--span)/2); top:var(--crown); width:var(--span); aspect-ratio:2.4}
+/* The painting's own wing tips are at 21% and 78% of its width. */
+.painting {
+  left:calc(50vw - var(--sheet)*.4885); top:calc(var(--crown) - var(--sheet)*.0539);
+  width:var(--sheet); aspect-ratio:1671/941; background:url('../plan/art/28-perch.png') 0 0/100% 100%;
+  mask:linear-gradient(90deg,transparent,#000 7% 93%,transparent),linear-gradient(transparent,#000 9% 80%,transparent);
+  mask-composite:intersect
+}
+#title::before {
+  content:""; position:fixed; inset:0; z-index:1; pointer-events:none;
+  background:
+    linear-gradient(#030b14b0,transparent 16%),
+    linear-gradient(transparent 46%,#030b1480 60%,#030b14e6 80%,#030b14f7)
+}
+.title-body {
+  position:relative; z-index:1; min-height:100%; display:grid; align-content:end; align-items:start;
+  grid-template:"name name name" auto "story start film" auto/minmax(0,1fr) auto minmax(0,1fr);
+  column-gap:clamp(1.2rem,3.4vw,4.5rem); padding:4.5rem var(--edge) max(4.6svh,14px,env(safe-area-inset-bottom))
+}
+/* The middle letter stands under the wings, whatever the letters beside it need. */
+h1 {
+  grid-area:name; margin:0; display:grid; grid-template-columns:1fr auto 1fr; justify-items:end;
+  font:400 var(--letter)/.86 Georgia,serif; letter-spacing:.085em; color:var(--paper); white-space:nowrap
+}
+h1 span {
+  background:linear-gradient(#fffaf0 24%,#fff0cf 52%,#eec888 88%); background-clip:text; -webkit-text-fill-color:transparent;
+  filter:drop-shadow(0 .02em .05em #01060ccc)
+}
+h1 span:nth-child(2) {letter-spacing:0}
+h1 span:last-child {justify-self:start; margin-left:.085em}
+.title-story,.title-start,#watch {margin-top:2.6svh}
+.title-story {grid-area:story; text-align:right; justify-self:end; text-wrap:balance; text-shadow:0 1px 6px #020912}
+.subtitle {margin:0; font-size:clamp(1.6rem,2.5vw,2.9rem); line-height:1.05; font-weight:560; color:var(--gold)}
+#intro {margin:.4rem 0 0; max-width:25em; font-size:1.05rem; line-height:1.4; color:#dfe9ee}
+.title-start {grid-area:start; display:grid; justify-items:center}
+#enter {
+  display:flex; align-items:center; gap:.8em; min-height:4.1rem; padding:.7rem 1.9rem; white-space:nowrap;
+  font-size:clamp(1.2rem,1.55vw,1.75rem); font-weight:620; letter-spacing:.005em; border-radius:1.1rem 3px
+}
+.title-sign {width:1.25em; height:1.25em; flex:none; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round}
+.title-sign .inlay {fill:currentColor; stroke:none}
+#enter:focus-visible {outline:2px solid var(--paper); outline-offset:5px}
+#enter .title-sign {transition:transform .16s ease-out}
+#enter:enabled:hover .title-sign {transform:translateX(.25em)}
+/* The main choice brightens. It never turns into a secondary button. */
+:is(#title,#cinema,#replay,#briefing) .prime:enabled:hover {background:linear-gradient(#fffaf0,#ffe1a6); color:#201608; border-color:#fff}
+#watch {
+  grid-area:film; justify-self:start; display:flex; white-space:nowrap; align-items:center; gap:.7em; min-height:4.1rem; padding:.5rem 1rem .5rem .2rem;
+  font-size:1.15rem; font-weight:520; color:var(--paper); background:none; border-color:transparent; box-shadow:none; text-shadow:0 1px 6px #020912
+}
+#watch .title-sign {box-sizing:content-box; padding:.62em .55em .62em .69em; width:1em; height:1em; border:1.5px solid #d9b67c; border-radius:50%}
+#watch small {font-size:.92em; margin-left:.35em; color:var(--steel); font-variant-numeric:tabular-nums}
+#watch:enabled:hover {background:none; border-color:transparent; color:var(--gold)}
+#watch:enabled:hover .title-sign {background:var(--gold); border-color:var(--gold); color:var(--night)}
+#status {min-height:1.6em; margin-top:.5rem; font-size:1.05rem; line-height:1.35; color:var(--paper); text-align:center; text-shadow:0 1px 6px #020912}
 
-@media(max-width:550px) {
-  .title-body {padding-top:32svh}
-  .title-art {background-size:auto 72vh; background-color:#030c17}
-  .kicker {font-size:.7rem}
-  #intro {margin:1em auto; max-width:25em; font-size:1rem}
-  #title .row:not(.meta) button {min-width:11.8rem}
-  #cinema button {font-size:.82rem; padding:.6em}
+/* Small tools stay at the edge. The bars repeat what the word says. */
+.title-tools {position:absolute; top:var(--safe); right:var(--edge); display:flex; gap:1.6rem}
+.title-tools > * {
+  display:flex; align-items:center; gap:.55em; min-height:44px; padding:0 .2em; border:0; background:none; box-shadow:none;
+  font-size:1rem; font-weight:480; color:#e8eef0; text-decoration:none; text-shadow:0 1px 5px #020912
+}
+.title-tools > :hover {background:none; color:var(--gold)}
+.title-tools a {text-decoration:underline; text-decoration-color:#d9b67c99}
+[data-sound]::before {
+  content:""; width:1.05em; height:.95em; background:currentColor;
+  clip-path:polygon(0 60%,22% 60%,22% 100%,0 100%,0 60%,39% 60%,39% 30%,61% 30%,61% 100%,39% 100%,39% 60%,78% 60%,78% 0,100% 0,100% 100%,78% 100%,78% 60%)
+}
+[data-sound][aria-pressed=false]::before {clip-path:inset(82% 0 0)}
+
+/* While the station is being built the plate goes dark and its star turns. */
+[data-state=loading] #enter {opacity:1; color:var(--gold); background:#081a29; border-color:#c79a5a; box-shadow:none}
+[data-state=loading] #enter .title-sign {display:none}
+[data-state=loading] #enter::after {
+  content:""; width:1.25em; height:1.25em; background:currentColor; animation:bearing 6s linear infinite;
+  clip-path:polygon(50% 0,57% 34%,83% 17%,66% 43%,100% 50%,66% 57%,83% 83%,57% 66%,50% 100%,43% 66%,17% 83%,34% 57%,0 50%,34% 43%,17% 17%,43% 34%)
+}
+@keyframes bearing {to {transform:rotate(360deg)}}
+/* Without 3D the fixed views become the way in. */
+[data-state=unavailable] :is(#enter,#watch,.title-tools button) {display:none}
+[data-state=unavailable] .title-start {grid-column:start/film-end; justify-items:start}
+[data-state=unavailable] #status {max-width:30em; margin:0 0 4.8rem; text-align:left; text-wrap:pretty}
+[data-state=unavailable] .title-tools {position:static; grid-area:start; align-self:end; justify-self:start}
+[data-state=unavailable] .title-tools a {
+  min-height:4.1rem; padding:.7rem 1.9rem; font-size:clamp(1.2rem,1.55vw,1.75rem); font-weight:620; text-decoration:none; text-shadow:none;
+  color:#201608; background:linear-gradient(#ffeabe,#ffcd7e); border:1px solid #ffe8bb; border-radius:1.1rem 3px; corner-shape:bevel
 }
 
-@media(max-height:550px) {
-  .title-body {padding:1rem; background:#030d19a8}
-  h1 {font-size:clamp(2rem,12vh,4rem)}
-  #intro {margin:.6em auto; font-size:.93rem}
-  #cc {bottom:24%}
+#cinema {display:grid; grid-template-rows:minmax(0,1fr) auto; background:#02060b}
+#movie {width:100%; height:100%; object-fit:contain}
+/* Words and controls have their own shelf, so nothing covers the picture. */
+.cinema-deck {
+  position:relative; display:grid; grid-template-columns:1fr minmax(0,auto) 1fr; align-items:center; gap:1.2rem;
+  min-height:6.4rem; padding:.7rem var(--inset) max(.7rem,env(safe-area-inset-bottom)); background:#050f19
+}
+.cinema-deck::before {content:""; position:absolute; inset:0 0 auto; height:3px; background:linear-gradient(90deg,var(--gold) calc(var(--played,0)*100%),#ffffff24 0)}
+.cinema-tools {display:flex; gap:.6rem}
+#cinema button {min-height:3.1rem; font-size:1.05rem}
+.cinema-tools button {display:flex; align-items:center; gap:.55em; white-space:nowrap}
+#hold {min-width:6.2em; justify-content:center}
+#skip {justify-self:end; white-space:nowrap}
+#cc {white-space:pre-line; text-align:center; text-wrap:balance; font-size:clamp(1.2rem,1.75vw,2.1rem); line-height:1.28; font-weight:480; color:#fffaf0}
+
+@media(prefers-reduced-motion:reduce) {
+  .title-art {transition-duration:.5s,0s; transition-delay:0s,.5s}
+  [data-state=loading] #enter::after {animation:none}
+  #enter .title-sign {transition:none}
+}
+@media(max-width:760px) and (orientation:portrait) {
+  #title {--span:96vw; --crown:15svh; --letter:18vw}
+  #title::before {background:linear-gradient(#030b14b0,transparent 14%),linear-gradient(transparent 40%,#030b14b8 53%,#030b14f2 66%)}
+  .title-body {grid-template:"name" auto "story" auto "start" auto "film" auto/minmax(0,1fr); padding-top:clamp(24svh,100svh - 25rem,46svh)}
+  h1 {letter-spacing:.03em; grid-template-columns:repeat(3,auto); justify-content:center}
+  h1 span:last-child {margin-left:.03em}
+  .title-story {justify-self:stretch; text-align:center; margin-top:1.6svh}
+  #intro {margin-inline:auto; font-size:1.06rem}
+  .title-start {justify-items:stretch}
+  #enter {justify-content:center; font-size:clamp(1.05rem,5.2vw,1.35rem); min-height:3.7rem; padding-inline:1rem}
+  #watch {justify-self:center; margin-top:0; min-height:3.2rem; order:3}
+  #status {min-height:0; margin-top:.3rem}
+  .title-tools {left:var(--edge); justify-content:space-between}
+  [data-state=unavailable] #status {text-align:center; margin-inline:auto}
+  [data-state=unavailable] .title-tools {justify-self:center}
+  .cinema-deck {grid-template:"cc" minmax(8rem,auto) "tools" auto "skip" auto/minmax(0,1fr); gap:.7rem; padding-inline:1rem}
+  #cc {grid-area:cc; font-size:1.45rem}
+  .cinema-tools {grid-area:tools}
+  .cinema-tools button {flex:1; justify-content:center}
+  #skip {grid-area:skip; justify-self:stretch}
+}
+@media(max-height:500px) {
+  #title {--letter:min(13.5vw,27svh)}
+  .title-body {padding-top:3rem}
+  .title-story,.title-start,#watch {margin-top:1.6svh}
+  #intro {font-size:.94rem; line-height:1.3}
+  #enter,#watch {min-height:3.1rem}
+  #status {min-height:0; margin-top:.15rem; font-size:.95rem}
+  .cinema-deck {min-height:4rem; padding-block:.4rem}
+  #cinema button {min-height:44px; font-size:.95rem; padding:.4em .8em}
+  #cc {font-size:1.1rem}
+}
+@media(max-height:500px) and (max-width:760px) and (orientation:landscape) {
+  .title-body {grid-template:"name name" auto "story story" auto "start film" auto/auto auto; justify-content:center}
+  .title-story {justify-self:center; text-align:center}
+  .cinema-deck {gap:.7rem}
+}
+@media(forced-colors:active) {
+  .title-art,#title::before,h1 {forced-color-adjust:none}
+  #title button,[data-state=unavailable] .title-tools a {background:Canvas}
 }

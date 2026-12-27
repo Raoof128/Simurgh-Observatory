@@ -1,145 +1,74 @@
+/* Three short pages between docking and the deck. The docked ship stays faintly
+   visible around the plate, so the pilot has not left the bay. */
 #briefing {
-  --brief-edge: clamp(1.25rem, 7.3vw, 9rem);
-  position: fixed;
-  inset: 0;
-  z-index: 10;
-  display: grid;
-  grid-template-rows: minmax(0, 1fr) auto;
-  padding: max(4vh, env(safe-area-inset-top)) max(var(--brief-edge), env(safe-area-inset-right))
-    max(5vh, env(safe-area-inset-bottom)) max(var(--brief-edge), env(safe-area-inset-left));
-  color: #f7f0dd;
-  background: linear-gradient(114deg, #040b13 8%, #091624 62%, #091929);
-  isolation: isolate;
+  position:fixed; inset:0; z-index:10; display:grid; place-items:center; isolation:isolate; color:var(--white);
+  padding:max(3svh,env(safe-area-inset-top)) max(4vw,16px,env(safe-area-inset-right)) max(3svh,env(safe-area-inset-bottom)) max(4vw,16px,env(safe-area-inset-left));
+  background:radial-gradient(ellipse 80% 90% at 50% 50%,#040d17f5 40%,#040d17c7)
 }
-#briefing .brief-sky {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  pointer-events: none;
-  z-index: -1;
+#briefing .brief-sky {position:absolute; inset:0; width:100%; height:100%; pointer-events:none; z-index:2}
+#briefing::before {
+  content:""; grid-area:1/1; z-index:0; width:min(100%,76rem); height:min(100%,40rem); box-shadow:0 1.6rem 4rem #000b;
+  background:linear-gradient(150deg,#17395580,transparent 40%),#061422f7; border:1px solid #b99057; border-radius:var(--cut) 3px; corner-shape:bevel
 }
 #briefing .brief-stage {
-  display: grid;
-  grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr);
-  grid-template-rows: minmax(0, 1fr);
-  align-items: center;
-  min-height: 0;
-  column-gap: 6vw;
+  grid-area:1/1; z-index:1; width:min(100%,76rem); height:min(100%,40rem); min-height:0;
+  display:grid; grid-template:minmax(0,1fr)/minmax(0,1.15fr) minmax(0,1fr); align-items:center; column-gap:3.5vw;
+  padding:1.6rem clamp(1.4rem,4vw,4.4rem) 6.6rem
 }
-#briefing .brief-sight {
-  grid-column: 2;
-  grid-row: 1;
-  justify-self: center;
-  width: min(100%, 63vh, 37rem);
-  aspect-ratio: 1;
-}
-#briefing .brief-script {
-  grid-column: 1;
-  grid-row: 1;
-  overflow: auto;
-  min-height: 0;
-  max-height: 100%;
-  padding-block: .75rem 1rem;
-  text-wrap: pretty;
-  text-shadow: 0 1px 3px #040c14;
-  scrollbar-width: thin;
-}
-#briefing .brief-script:focus-visible { outline-offset: -3px }
-#briefing .brief-source {
-  margin-bottom: clamp(.85rem, 2.4vh, 2.2rem);
-  color: var(--gold);
-  font: 500 clamp(.8rem, 1.1vw, 1rem)/1.5 var(--mono);
-  letter-spacing: .065em;
-  white-space: pre-wrap;
-}
-#briefing .brief-heading {
-  margin: 0 0 .4em;
-  text-wrap: balance;
-  font: 400 clamp(2.6rem, 5.1vw, 5.75rem)/1.06 Georgia, serif;
-  letter-spacing: -.035em;
-}
-#briefing .brief-story,
-#briefing .brief-order {
-  max-width: 39ch;
-  margin: 0;
-  font-size: clamp(1.1rem, 1.58vw, 1.55rem);
-  line-height: 1.52;
-  color: #d3dfe8;
-}
-#briefing .brief-order {
-  margin-top: .75em;
-  color: var(--ice);
-}
+#briefing .brief-sight {grid-area:1/2; justify-self:center; width:min(100%,52svh,27rem); aspect-ratio:1}
+#briefing .brief-script {grid-area:1/1; overflow:auto; min-height:0; max-height:100%; padding:.3rem .3rem .3rem 0; text-wrap:pretty; scrollbar-width:thin}
+#briefing .brief-script:focus-visible {outline-offset:-3px}
+#briefing .brief-source {display:flex; align-items:center; gap:.8rem; font-size:1.2rem; font-weight:520; color:var(--gold)}
+#briefing .brief-mark {display:grid; place-items:center; width:2.9rem; height:2.9rem; border:1px solid var(--rule); border-radius:.6rem; corner-shape:bevel; background:#030d17}
+#briefing .brief-mark .glyph {width:1.8rem; height:1.8rem}
+#briefing .brief-steps {display:flex; gap:.4rem; margin-left:auto}
+#briefing .brief-steps i {width:.7rem; height:.7rem; border:1.5px solid var(--gold); transform:rotate(45deg)}
+#briefing .brief-steps .on {background:var(--gold)}
+#briefing .brief-heading {margin:1.5rem 0 0; font-size:clamp(2.2rem,1.3rem + 3vw,4rem); line-height:1.04; font-weight:560; letter-spacing:-.015em; color:var(--paper); text-wrap:balance}
+#briefing .brief-story {margin:1rem 0 0; max-width:31em; font-size:1.3rem; line-height:1.46; color:#e2eaee}
+#briefing .brief-order {margin:1.1rem 0 0; padding:.1em 0 .1em .8em; border-left:.28rem solid var(--gold); font-size:1.3rem; line-height:1.3; font-weight:580; color:var(--paper)}
 #briefing .brief-controls {
-  display: flex;
-  align-items: center;
-  column-gap: clamp(.45rem, 1.5vw, 1.4rem);
-  padding-top: clamp(.8rem, 2.6vh, 1.9rem);
-  border-top: 1px solid #98774a88;
+  grid-area:1/1; align-self:center; z-index:3; width:min(100%,76rem); height:min(100%,40rem); pointer-events:none;
+  display:flex; align-items:flex-end; gap:.8rem; padding:0 clamp(1.4rem,4vw,4.4rem) 1.7rem
 }
-#briefing button {
-  min-height: 46px;
-  min-width: 4.3rem;
-  border-radius: .2rem;
-  padding: .68em .9em;
-  box-shadow: none;
-  background: #081726;
-  font-size: clamp(1rem, 1.17vw, 1.18rem);
-  line-height: 1.15;
+#briefing button {pointer-events:auto; min-height:3.4rem; min-width:6rem; font-size:1.15rem}
+#briefing .brief-back {order:-1}
+#briefing .brief-enter {margin-left:auto}
+#briefing .brief-enter::after {content:' →'}
+
+@media(max-width:760px) and (orientation:portrait) {
+  #briefing .brief-stage {grid-template:minmax(0,34svh) minmax(0,1fr)/minmax(0,1fr); height:100%; row-gap:1rem; padding:1.2rem 1.3rem 6rem}
+  #briefing::before,#briefing .brief-controls {height:100%}
+  #briefing .brief-sight {grid-area:1/1; width:min(66vw,33svh)}
+  #briefing .brief-script {grid-area:2/1; align-self:start}
+  #briefing .brief-heading {margin-top:1rem; font-size:2.15rem}
+  #briefing .brief-story,#briefing .brief-order {font-size:1.16rem}
+  #briefing .brief-controls {gap:.5rem; padding:0 1.3rem 1.3rem}
+  #briefing button {min-width:4.4rem; padding-inline:.9em; font-size:1.05rem}
 }
-#briefing .brief-back {
-  border-color: transparent;
-  background: transparent;
+@media(max-height:640px) and (max-width:760px) and (orientation:portrait) {
+  #briefing .brief-stage {grid-template-rows:minmax(0,22svh) minmax(0,1fr); row-gap:.6rem}
+  #briefing .brief-sight {width:22svh}
+  #briefing .brief-heading {margin-top:.6rem; font-size:1.8rem}
+  #briefing .brief-story {margin-top:.6rem}
 }
-#briefing .brief-enter {
-  margin-left: auto;
-  color: #ffdb9d;
-  border-color: #dfb671;
+@media(max-height:510px) {
+  #briefing .brief-stage {column-gap:3vw; padding:.8rem 1.6rem 4.2rem}
+  #briefing .brief-sight {width:min(100%,58svh)}
+  #briefing .brief-mark {width:2.1rem; height:2.1rem}
+  #briefing .brief-mark .glyph {width:1.35rem; height:1.35rem}
+  #briefing .brief-source {font-size:1.05rem}
+  #briefing .brief-heading {margin-top:.5rem; font-size:clamp(1.5rem,4vw,2.2rem)}
+  #briefing .brief-story,#briefing .brief-order {margin-top:.4rem; font-size:1.05rem; line-height:1.35}
+  #briefing .brief-controls {padding:0 1.6rem .7rem}
+  #briefing button {min-height:44px; font-size:1.05rem}
 }
-#briefing .brief-enter::after {
-  content: ' →';
+@media(max-width:540px) and (max-height:510px) {
+  #briefing .brief-stage {display:block; padding-bottom:4.6rem}
+  #briefing .brief-sight {display:none}
 }
-#briefing button:enabled:hover,
-#briefing button:focus-visible {
-  background: #ffda9b;
-  color: #10171c;
-}
-@media (max-width: 760px) and (orientation: portrait) {
-  #briefing { --brief-edge: max(1rem, 6vw) }
-  #briefing .brief-stage {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: minmax(0, 1fr) minmax(0, 1.4fr);
-  }
-  #briefing .brief-sight { grid-column: 1; width: min(66vw, 29vh) }
-  #briefing .brief-script { grid-row: 2; align-self: start }
-  #briefing .brief-heading { font-size: clamp(2rem, 9.6vw, 3.25rem) }
-}
-@media (max-height: 510px) {
-  #briefing {
-    --brief-edge: 4.5vw;
-    padding-top: max(.5rem, env(safe-area-inset-top));
-    padding-bottom: max(.7rem, env(safe-area-inset-bottom));
-  }
-  #briefing .brief-stage {
-    grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
-    grid-template-rows: minmax(0, 1fr);
-    column-gap: 3vw;
-  }
-  #briefing .brief-sight { grid-column: 2; grid-row: 1; width: min(100%, 57vh) }
-  #briefing .brief-script { grid-column: 1; grid-row: 1; align-self: center }
-  #briefing .brief-heading { font-size: clamp(1.65rem, 4.8vw, 2.5rem) }
-  #briefing .brief-source { margin-bottom: .48rem; font-size: .78rem }
-  #briefing .brief-story, #briefing .brief-order { font-size: 1rem; line-height: 1.35 }
-  #briefing .brief-controls { padding-top: .48rem }
-}
-@media (max-width: 430px) {
-  #briefing button { min-width: 3rem; padding: .6em .63em; font-size: .96rem }
-  #briefing .brief-controls { column-gap: .32rem }
-  #briefing .brief-source { letter-spacing: .02em }
-  #briefing .brief-enter::after { content: none }
-}
-@media (max-width: 540px) and (max-height: 510px) {
-  #briefing .brief-stage { display: flex }
-  #briefing .brief-sight { display: none }
+@media(forced-colors:active) {
+  #briefing .brief-sight {forced-color-adjust:none; background:#061422; border-radius:50%}
+  #briefing .brief-steps i {forced-color-adjust:none; border-color:CanvasText}
+  #briefing .brief-steps .on {background:CanvasText}
 }

@@ -36,28 +36,37 @@
   </svg>
   <canvas id="world" aria-label="First-person view of the observatory. Walk with WASD. Drag to look or use arrow keys." tabindex="0"></canvas>
   <main id="title">
-    <div class="title-art"></div>
+    <div class="title-art" aria-hidden="true"><div class="painting"></div><div id="wings"></div></div>
     <div class="title-body">
-      <div class="kicker">The Observatory &ensp; / &ensp; Orbital shift 07</div>
-      <h1>SIMURGH</h1>
-      <div class="subtitle">The Last Slot</div>
-      <p id="intro">Dispatch is frozen. One slot remains. Get the next shift’s report home.</p>
-      <div class="row">
-        <button id="enter" class="prime">Fly to the Observatory &nbsp; →</button>
-        <button id="watch">▷ &nbsp; Arrival film &nbsp; 1:50</button>
+      <h1 aria-label="Simurgh"><span>SIM</span><span>U</span><span>RGH</span></h1>
+      <div class="title-story">
+        <p class="subtitle">The Last Slot</p>
+        <p id="intro">Dispatch is frozen. One slot remains. Get the next shift’s report home.</p>
       </div>
-      <div class="row meta">
+      <div class="title-start">
+        <button id="enter" class="prime" autofocus>Fly to the Observatory
+          <svg class="title-sign" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h16M12.5 5.5 19 12l-6.5 6.5"/></svg>
+        </button>
+        <div id="status" role="status"></div>
+      </div>
+      <button id="watch">
+        <svg class="title-sign" viewBox="0 0 24 24" aria-hidden="true"><path class="inlay" d="M6 3.5 20 12 6 20.5Z"/></svg>
+        <span>Arrival film <small>1:50</small></span>
+      </button>
+      <div class="title-tools">
         <button data-sound>Sound on</button>
-        <a href="plan/prototype/index.html">Fixed-view edition ↗</a>
+        <a href="plan/prototype/index.html">Fixed-view edition</a>
       </div>
-      <div id="status" role="status"></div>
       <noscript>Enable JavaScript to enter the observatory.</noscript>
     </div>
   </main>
   <section id="cinema" aria-label="Arrival film" hidden>
     <video id="movie" preload="none" playsinline src="plan/intro/Flight.mp4" poster="plan/intro/Title.jpg"></video>
-    <div id="cc" aria-live="off"></div>
-    <div class="row"><button id="hold">Pause</button><button data-sound>Sound on</button><button id="skip">Begin approach →</button></div>
+    <div class="cinema-deck">
+      <div class="cinema-tools"><button id="hold">Pause</button><button data-sound>Sound on</button></div>
+      <div id="cc" aria-live="off"></div>
+      <button id="skip" class="prime">Begin approach <span aria-hidden="true">→</span></button>
+    </div>
   </section>
   <section id="replay" hidden aria-label="Orbital approach"></section>
   <section id="briefing" hidden aria-label="Station briefing"></section>

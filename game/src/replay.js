@@ -11,12 +11,12 @@ const { clamp, damp } = THREE.MathUtils;
 const DISTANCE = 139;
 const routes = {
   station: {
-    name: 'Observatory', call: '01   /   Orbital approach', cruise: 7.8, brakeAt: 30,
+    name: 'Observatory', cruise: 7.8, brakeAt: 30,
     limit: 3.5, crawl: 3, deceleration: 2.2, width: 1.2, height: .78,
     clearance: 'Enter observatory',
   },
   moon: {
-    name: 'Lunar base', call: '02   /   Lunar approach', cruise: 8.6, brakeAt: 34,
+    name: 'Lunar base', cruise: 8.6, brakeAt: 34,
     limit: 3, crawl: 2.55, deceleration: 2.05, width: 1.05, height: .72,
     clearance: 'Enter lunar base',
   },
@@ -100,31 +100,39 @@ function guidance(root, route) {
   add('kbd', '', 'Esc', pause);
 
   const meter = add('div', 'flight-meter');
-  add('div', 'flight-call', route.call, meter);
+  const data = add('div', 'flight-data', '', meter);
+  // Range and speed read the same way: a figure, a bar with one notch, a call.
+  function gauge(name, label, unit, notch) {
+    const box = add('div', 'flight-gauge flight-' + name, '', data);
+    add('span', '', label, box);
+    const reading = add('strong', '', '', box);
+    const figure = add('b', '', '', reading);
+    reading.append(' ' + unit);
+    const track = add('div', 'flight-track', '', box);
+    track.setAttribute('aria-hidden', 'true');
+    track.style.setProperty('--notch', 100 * notch + '%');
+    return { figure, fill: add('div', 'flight-progress', '', track), call: add('div', 'flight-call', '', box) };
+  }
+  const range = gauge('range', 'To dock', 'm', 1 - route.brakeAt / DISTANCE);
+  const speed = gauge('speed', 'Speed', 'm/s', route.limit / route.cruise);
+  const brake = range.call;
+  brake.classList.add('flight-brake');
+  brake.setAttribute('role', 'status');
   const dial = add('div', 'flight-dial', '', meter);
   dial.setAttribute('aria-hidden', 'true');
   const ring = add('div', 'flight-ring', '', dial);
   const wings = add('span', 'flight-wings', '', ring);
-  const data = add('div', 'flight-data', '', meter);
-  add('span', '', 'To dock', data);
-  const range = add('strong', '', '', data);
-  add('span', '', 'Speed', data);
-  const speed = add('strong', '', '', data);
+  add('i', 'flight-steer', '', dial);
   const course = add('div', 'flight-course', '', meter);
   course.setAttribute('role', 'status');
-  const brake = add('div', 'flight-brake', '', meter);
-  brake.setAttribute('role', 'status');
-  const track = add('div', 'flight-track', '', meter);
-  track.style.setProperty('--capture', (100 * route.brakeAt / DISTANCE) + '%');
-  track.setAttribute('aria-hidden', 'true');
-  const progress = add('div', 'flight-progress', '', track);
 
   const controls = add('div', 'flight-controls');
   const hints = add('div', 'flight-keys', '', controls);
-  add('kbd', '', 'WASD', hints);
-  hints.append(' or arrows to steer     /     Hold ');
-  add('kbd', '', 'Space', hints);
-  hints.append(' to brake');
+  for (const [key, use] of [['WASD', 'or arrows to steer'], ['Space', 'Hold to brake']]) {
+    const hint = add('span', '', '', hints);
+    add('kbd', '', key, hint);
+    hint.append(' ' + use);
+  }
   const pad = add('div', 'flight-pad', '', controls);
   const buttons = [];
   for (const [id, label] of [['up', '↑'], ['left', '←'], ['down', '↓'], ['right', '→'], ['brake', 'Brake']]) {
@@ -133,13 +141,17 @@ function guidance(root, route) {
     button.setAttribute('aria-label', id === 'brake' ? 'Hold to brake' : 'Steer ' + id);
     buttons.push(button);
   }
-  const manual = add('button', 'flight-manual', 'Flight assist on   /   Take control');
+  const manual = add('button', 'flight-manual', 'Flight assist is on. ');
   manual.dataset.flight = 'manual';
+  add('b', '', 'Take control', manual);
 
   const panel = add('div', 'flight-panel');
+  add('div', 'flight-seal', '', panel).setAttribute('aria-hidden', 'true');
   const message = add('div', 'flight-message', '', panel);
   message.setAttribute('role', 'status');
   const heading = add('h2', '', '', message);
+  const checks = add('ul', 'flight-checks', '', message);
+  const verdicts = [add('li', '', '', checks), add('li', '', '', checks)];
   const body = add('p', '', '', message);
   const commands = add('div', 'flight-commands', '', panel);
   const action = add('button', 'prime', '', commands);
@@ -147,8 +159,8 @@ function guidance(root, route) {
   assist.dataset.flight = 'assist';
   action.setAttribute('aria-describedby', 'flight-instructions');
   body.id = 'flight-instructions';
-  return { pause, meter, wings, range, speed, course, brake, progress, controls, buttons, manual,
-    panel, heading, body, action, assist };
+  return { pause, meter, wings, range, speed, course, brake, controls, buttons, manual,
+    panel, heading, checks, verdicts, body, action, assist };
 }
 
 function setText(node, text) {
@@ -228,6 +240,7 @@ export function createReplay(renderer, environment, audio, onDock, still, destin
     const docked = next === 'docked', paused = next === 'paused';
     ui.heading.textContent = title;
     ui.body.textContent = message;
+    ui.checks.hidden = !docked && next !== 'missed';
     ui.action.dataset.flight = docked ? 'continue' : paused ? 'resume' : 'start';
     ui.action.textContent = docked ? route.clearance : paused ? 'Resume' :
       next === 'missed' ? 'Retry approach' : 'Begin approach';
@@ -282,24 +295,39 @@ export function createReplay(renderer, environment, audio, onDock, still, destin
     // Pin large errors just inside the bezel without distorting the safe ring.
     const scale = 100 / Math.max(1, Math.hypot(fix.x, fix.y) / 2.35);
     ui.wings.style.transform = 'translate(' + fix.x * scale + '%, ' + -fix.y * scale + '%)';
-    ui.progress.style.transform = 'scaleX(' + (1 - f.range / DISTANCE) + ')';
+    ui.range.fill.style.transform = 'scaleX(' + (1 - f.range / DISTANCE) + ')';
+    ui.speed.fill.style.transform = 'scaleX(' + f.speed / route.cruise + ')';
     ui.meter.classList.toggle('aligned', fix.aligned);
     ui.meter.classList.toggle('on-runway', capture);
-    setText(ui.range, Math.ceil(f.range) + ' m');
+    ui.meter.classList.toggle('safe', fix.safe);
+    // The chevron in the dial points the same way as the words.
+    const steer = fix.aligned ? '' : fix.course.slice(6);
+    if (ui.meter.dataset.steer !== steer) ui.meter.dataset.steer = steer;
+    setText(ui.range.figure, String(Math.ceil(f.range)));
     // Round up so a speed just above clearance never reads as safe.
-    setText(ui.speed, (Math.ceil(f.speed * 10) / 10).toFixed(1) + ' m/s');
+    setText(ui.speed.figure, (Math.ceil(f.speed * 10) / 10).toFixed(1));
+    setText(ui.speed.call, fix.safe ? 'Safe to dock' : 'Dock below ' + route.limit + ' m/s');
     setText(ui.course, fix.course);
     setText(ui.brake, !capture ? 'Brake at ' + route.brakeAt + ' m' :
       !f.range ? (fix.safe ? 'Speed safe' : 'Too fast') :
         f.braking ? (fix.safe ? 'Keep braking' : 'Braking') : 'Hold brake');
     if (phase !== 'flying' || f.range > 0) return;
+    const closing = ui.speed.figure.textContent + ' m/s';
+    for (const [i, [passed, text]] of [
+      [fix.aligned, 'Wings ' + (fix.aligned ? 'inside' :
+        { left: 'right of', right: 'left of', up: 'below', down: 'above' }[steer]) + ' the ring'],
+      [fix.safe, closing + (fix.safe ? ', safe speed' : ', too fast')],
+    ].entries()) {
+      ui.verdicts[i].className = passed ? 'pass' : 'fail';
+      ui.verdicts[i].textContent = text;
+    }
     const feedback = !fix.aligned && !fix.safe ?
       'Centre the wings and hold the brake from ' + route.brakeAt + ' m.' :
       !fix.aligned ? 'Closing speed was safe. Keep the wings inside the ring at docking.' :
         'You were aligned. Hold the brake from ' + route.brakeAt + ' m until docking.';
     panel(fix.docked ? 'docked' : 'missed',
       fix.docked ? (lunar ? 'Lunar docking complete' : 'Docking complete') : 'Approach waved off',
-      fix.docked ? 'Clamps locked at ' + ui.speed.textContent + '. ' +
+      fix.docked ? 'Clamps locked at ' + closing + '. ' +
         (lunar ? 'Vesper’s control room is on the far side of the pad.' : 'Welcome aboard, pilot.') : feedback);
     audio.cue(fix.docked ? 'dock' : 'error');
   }
