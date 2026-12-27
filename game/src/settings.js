@@ -1,0 +1,288 @@
+import { createMixer, channels } from './mixer.js';
+import { lead, part } from './rack.js';
+
+// What the pilot prefers, kept on this computer only. It never holds a word
+// about the shift itself: no progress, no answers, no recordings, no time.
+const place = 'simurgh.last-slot.settings';
+export const scales = Object.freeze([1, 1.15, 1.3, 1.5]);
+// The goal line, the use prompt and the radio stay. V, the map and the log also
+// lead back to the objective, so nothing here can leave a pilot without one.
+export const parts = Object.freeze({
+  bearing: ['Objective marker', '#marker'],
+  detail: ['Objective detail', '#detail'],
+  slot: ['Last slot', ''],
+  keys: ['Key hints', '#keys'],
+});
+
+const own = (table, key) => Object.hasOwn(table, key);
+
+// Storage can hold anything: an older version, another page, a hand edit.
+export function clean(saved) {
+  const kept = {};
+  if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return kept;
+  if (own(saved, 'scale') && scales.includes(saved.scale)) kept.scale = saved.scale;
+  if (own(saved, 'backing') && ['soft', 'strong'].includes(saved.backing)) kept.backing = saved.backing;
+  if (own(saved, 'hide') && Array.isArray(saved.hide)) kept.hide = Object.keys(parts).filter(key => saved.hide.includes(key));
+  if (own(saved, 'detail') && ['high', 'low'].includes(saved.detail)) kept.detail = saved.detail;
+  if (own(saved, 'motion') && ['full', 'reduced'].includes(saved.motion)) kept.motion = saved.motion;
+  if (own(saved, 'sound') && typeof saved.sound === 'boolean') kept.sound = saved.sound;
+  if (own(saved, 'levels') && saved.levels && typeof saved.levels === 'object') {
+    const levels = Object.entries(saved.levels).filter(([key, level]) =>
+      own(channels, key) && Number.isFinite(level) && level >= 0 && level <= 1);
+    if (levels.length) kept.levels = Object.fromEntries(levels);
+  }
+  return kept;
+}
+
+// Even reading the property can throw when a browser blocks site data.
+export function recall(storage) {
+  try {
+    const text = storage().getItem(place);
+    return text && text.length < 2000 ? clean(JSON.parse(text)) : {};
+  } catch { return {}; }
+}
+export function keep(storage, prefs) {
+  try { storage().setItem(place, JSON.stringify(clean(prefs))); } catch { /* The choice still holds until reload. */ }
+}
+
+// The whole contract with the stylesheets: one size, one backing, one list.
+export function dress(root, { scale = 1, backing = 'soft', hide = [] }) {
+  root.style.setProperty('--scale', String(scale));
+  root.dataset.backing = backing;
+  root.dataset.hide = hide.join(' ');
+}
+
+export function createPreferences({
+  root = document.documentElement,
+  storage = () => globalThis.localStorage,
+  contrast = globalThis.matchMedia?.('(prefers-contrast: more)').matches,
+} = {}) {
+  const prefs = { scale: 1, backing: contrast ? 'strong' : 'soft', hide: [], ...recall(storage) };
+  dress(root, prefs);
+  return {
+    ...prefs,
+    get: key => prefs[key],
+    set(change) {
+      Object.assign(prefs, clean(change));
+      dress(root, prefs);
+      keep(storage, prefs);
+    },
+  };
+}
+
+// Key hints never appear on a touch display, so nothing here offers them there.
+const touch = () => matchMedia('(pointer:coarse),(max-width:760px)').matches;
+
+let serial = 0;
+function option(parent, name) {
+  const row = part('div', 'opt', '', parent), id = 'opt-' + ++serial;
+  part('strong', '', name, row).id = id;
+  return { row, id };
+}
+function group(parent, name) {
+  const set = part('section', 'set', '', parent), id = 'set-' + ++serial;
+  const top = part('div', 'set-top', '', set);
+  part('h4', '', name, top).id = id;
+  set.setAttribute('aria-labelledby', id);
+  return { set, top };
+}
+function press(parent, name, act, text = '') {
+  const el = part('button', name, text, parent);
+  el.type = 'button';
+  el.addEventListener('click', act);
+  return el;
+}
+
+// A lever with two ends. Its words say the state, its knob repeats it by position.
+function lever(parent, name, said, words, high, flip) {
+  const el = press(parent, 'lever', () => { flip(); show(); });
+  // The full name reads “Motion · Full”. The words beside it already say “Motion”.
+  if (said) part('span', 'said', name + ' · ', el);
+  const state = part('span', '', '', el);
+  function show() {
+    el.dataset.on = String(high());
+    state.textContent = (said ? '' : name + ' · ') + words[high() ? 0 : 1];
+  }
+  show();
+  return el;
+}
+function explain(parent, text, el) {
+  const note = part('p', 'note', text, parent);
+  note.id = 'note-' + ++serial;
+  el.setAttribute('aria-describedby', note.id);
+}
+function toggle(parent, name, on, flip) {
+  const { row, id } = option(parent, name);
+  const el = press(row, 'lever', () => { flip(); show(); });
+  el.setAttribute('role', 'switch');
+  el.setAttribute('aria-labelledby', id);
+  function show() {
+    el.dataset.on = String(on());
+    el.setAttribute('aria-checked', String(on()));
+    el.textContent = on() ? 'On' : 'Off';
+  }
+  show();
+}
+
+const keys = [
+  [['Shift'], 'Hold to run'],
+  [['F'], 'Look with the mouse. Esc lets it go'],
+  [['E'], 'Use the station in front of you'],
+  [['V'], 'Turn to your objective'],
+  [['M'], 'Open or close the map'],
+  [['L'], 'Open or close the log'],
+  [['Esc'], 'Pause, or close a screen'],
+  [['←', '→'], 'Step through the gate records'],
+];
+const arrows = { '↑': 'Up arrow', '←': 'Left arrow', '↓': 'Down arrow', '→': 'Right arrow' };
+function caps(parent, names) {
+  for (const name of names) {
+    const cap = part('kbd', '', name, parent);
+    if (own(arrows, name)) {
+      cap.setAttribute('role', 'img');
+      cap.setAttribute('aria-label', arrows[name]);
+    }
+  }
+}
+function keyChart(parent) {
+  const clusters = part('dl', 'clusters', '', parent);
+  for (const [names, text] of [[['W', 'A', 'S', 'D'], 'Walk'], [['↑', '←', '↓', '→'], 'Look, or drag the view']]) {
+    const pair = part('div', '', '', clusters);
+    caps(part('dt', 'cluster', '', pair), names);
+    part('dd', '', text, pair);
+  }
+  const list = part('dl', 'keys', '', parent);
+  for (const [names, text] of keys) {
+    const pair = part('div', '', '', list);
+    caps(part('dt', '', '', pair), names);
+    part('dd', '', text, pair);
+  }
+  part('p', 'note touch-note', 'On a touchscreen, hold the arrow buttons to walk and swipe the view to look.', parent);
+}
+
+// The settings cover the display they change, so a sample of it stands here. It
+// copies the live objective and its computed type, over a picture of the room.
+const copied = ['font-size', 'font-weight', 'line-height', 'letter-spacing', 'text-transform', 'color',
+  'background-color', 'background-image', 'border', 'border-radius', 'padding', 'margin', 'display', 'gap', 'align-items'];
+function sample(source, copy) {
+  const style = getComputedStyle(source);
+  for (const name of copied) copy.style.setProperty(name, style.getPropertyValue(name));
+  // The live hints leave once the pilot has walked. The sample keeps showing them.
+  if (style.display === 'none') copy.style.display = 'flex';
+  [...source.children].forEach((child, i) => copy.children[i] && sample(child, copy.children[i]));
+}
+// Fill the plate from the middle of the view, whatever shape the window has.
+export function cover(from, to) {
+  const scale = Math.max(to.width / from.width, to.height / from.height);
+  const w = to.width / scale, h = to.height / scale;
+  return [(from.width - w) / 2, (from.height - h) / 2, w, h];
+}
+function preview(parent, room) {
+  const view = part('div', 'preview', '', parent);
+  view.setAttribute('aria-hidden', 'true');
+  const plate = part('canvas', '', '', view);
+  plate.width = 720; plate.height = 405;
+  const pairs = ['#marker', touch() ? '' : '#keys', '#mission'].filter(Boolean).flatMap(name => {
+    const source = document.querySelector('#hud ' + name);
+    if (!source) return [];
+    const copy = source.cloneNode(true);
+    for (const el of [copy, ...copy.querySelectorAll('*')]) {
+      if (el.id) el.dataset.sample = el.id;
+      for (const attribute of ['id', 'hidden', 'style']) el.removeAttribute(attribute);
+    }
+    view.append(copy);
+    return [[source, copy]];
+  });
+  return {
+    // A drawing buffer only holds its picture until the browser has shown it, so
+    // the room is drawn once more and copied in the same turn.
+    room() {
+      room.draw();
+      if (room.canvas.width && room.canvas.height) {
+        plate.getContext('2d').drawImage(room.canvas, ...cover(room.canvas, plate), 0, 0, plate.width, plate.height);
+      }
+    },
+    refresh(hide) {
+      for (const [source, copy] of pairs) sample(source, copy);
+      for (const [key, [, name]] of Object.entries(parts)) {
+        const el = name && view.querySelector(`[data-sample="${name.slice(1)}"]`);
+        if (el) el.hidden = hide.includes(key);
+      }
+    },
+  };
+}
+
+export function renderSettings(content, { prefs, audio, sound, resume, restart, detail, motion, room }) {
+  const screen = part('div', 'folio settings', '', content);
+  const { actions } = lead(screen, {
+    title: 'Shift paused', detail: 'Your progress lasts until you restart or reload.',
+  });
+  press(actions, 'prime', resume, 'Resume');
+  press(actions, '', restart, 'Restart…');
+
+  const board = part('div', 'board', '', screen);
+  const left = part('div', 'board-column', '', board);
+  const sounds = group(left, 'Sound');
+  const master = press(sounds.top, 'lever', sound.toggle, sound.on() ? 'Sound on' : 'Sound off');
+  master.dataset.sound = '';
+  master.setAttribute('aria-pressed', String(sound.on()));
+  createMixer(sounds.set, audio, levels => prefs.set({ levels }));
+
+  const view = {};
+  const look = group(left, 'Picture');
+  explain(look.set, 'Low drops the shadows and reflections.',
+    lever(look.top, 'Detail', false, ['High', 'Low'], () => !detail.low(), () => {
+      detail.toggle();
+      prefs.set({ detail: detail.low() ? 'low' : 'high' });
+      view.sample.room();
+    }));
+  const move = group(left, 'Motion');
+  explain(move.set, 'Reduced stops drift, sway and banking.',
+    lever(move.top, 'Motion', true, ['Full', 'Reduced'], () => !motion.reduced(), () => {
+      motion.toggle();
+      prefs.set({ motion: motion.reduced() ? 'reduced' : 'full' });
+    }));
+
+  const { set: face } = group(board, 'Interface');
+  view.sample = preview(face, room);
+  const refresh = () => view.sample.refresh(prefs.get('hide'));
+  const sizes = part('fieldset', 'sizes', '', face);
+  part('legend', '', 'Interface size', sizes);
+  for (const scale of scales) {
+    const label = part('label', '', '', sizes), dot = part('input', '', '', label);
+    dot.type = 'radio';
+    dot.name = 'interface-size';
+    dot.value = String(scale);
+    dot.checked = scale === prefs.get('scale');
+    part('span', '', Math.round(scale * 100) + '%', label);
+    dot.addEventListener('change', () => {
+      prefs.set({ scale });
+      refresh();
+      // Every measure on the screen has just moved. Keep the chosen size in view.
+      dot.scrollIntoView({ block: 'nearest' });
+    });
+  }
+  const { row: backing } = option(face, 'Text backing');
+  explain(face, 'Strong puts a solid plate behind text over the room.',
+    lever(backing, 'Text backing', true, ['Strong', 'Soft'], () => prefs.get('backing') === 'strong', () => {
+      prefs.set({ backing: prefs.get('backing') === 'strong' ? 'soft' : 'strong' });
+      refresh();
+    }));
+  const switches = part('div', 'switches', '', face);
+  for (const [key, [name, id]] of Object.entries(parts)) {
+    // Offer a switch only for a part that this build of the display has.
+    if (key === 'keys' && touch()) continue;
+    if (!document.querySelector([`#hud [data-part="${key}"]`, id].filter(Boolean).join())) continue;
+    const shown = () => !prefs.get('hide').includes(key);
+    toggle(switches, name, shown, () => {
+      const hide = prefs.get('hide');
+      prefs.set({ hide: shown() ? [...hide, key] : hide.filter(other => other !== key) });
+      refresh();
+    });
+  }
+
+  keyChart(group(board, 'Controls').set);
+  part('p', 'fine', 'Fictional incident. Vega and Vesper use scripted dialogue and synthetic voices. Vesper speaks aloud at the lunar base.', screen);
+  view.sample.room();
+  refresh();
+}
