@@ -187,6 +187,24 @@ test('every index is in range and solid parts rest where their joints are', asyn
   }
 });
 
+test('both beams of the seal are closed the right way out', async () => {
+  const { createLock } = await lockModule();
+  const scene = new THREE.Scene();
+  createLock(scene);
+  const { index, attributes: { position } } = scene.children[0].children.find(item => item.isSkinnedMesh).geometry;
+  const corners = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()], volume = { rail: 0, lintel: 0 };
+  for (let i = 0; i < index.count; i += 3) {
+    corners.forEach((corner, j) => corner.fromBufferAttribute(position, index.getX(i + j)));
+    const [a, b, c] = corners, xs = corners.map(({ x }) => x), wide = Math.max(...xs) - Math.min(...xs);
+    if (wide < .9 || wide > 1) continue;
+    const middle = (a.y + b.y + c.y) / 3, part = middle > 5.9 ? 'lintel' : middle < .4 ? 'rail' : null;
+    if (!part) continue;
+    for (const corner of corners) corner.y -= part === 'rail' ? .13 : 6.12;
+    volume[part] += a.dot(b.clone().cross(c)) / 6;
+  }
+  assert.ok(volume.rail > .1 && volume.lintel > .1, JSON.stringify(volume));
+});
+
 test('the cast stays inside its drawing budget', async () => {
   const [{ createVega }, { createLock }] = await Promise.all([vegaModule(), lockModule()]);
   for (const [create, meshes, limit] of [[createVega, 3, 36000], [createLock, 4, 17000]]) {
