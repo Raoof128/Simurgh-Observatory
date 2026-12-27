@@ -131,14 +131,14 @@ function dress(shader) {
     uniform vec2 lampCone;
     #ifdef BAY
       uniform vec2 baked;
-      uniform float sunrise, service;
+      uniform float sunrise, sunshare, service;
       uniform vec3 seamGround;
       // Sunlight can only reach the bay through the gallery threshold. The
       // renderer's shadow frustum does not cover the far corners of the bay.
       float doorway(vec3 direction) {
         vec3 ray = inverseTransformDirection(direction, viewMatrix);
         vec2 p = vSpot.xy + ray.xy * (vSpot.z - 4.1) / max(-ray.z, .05);
-        return sunrise * smoothstep(4.6, 3.7, abs(p.x)) * smoothstep(5.6, 4.5, p.y);
+        return sunrise * sunshare * smoothstep(4.6, 3.7, abs(p.x)) * smoothstep(5.6, 4.5, p.y);
       }
     #endif
   `).replace('#include <color_fragment>', `
@@ -1122,12 +1122,12 @@ const rover = (kit, veil, art) => facing(kit, veil, art, 4.6, 6.5, tools => {
       for (const [w, h] of [[.03, .005], [.005, .03]]) kit.sheet('shadow', round(w, h, .001, 1), .0118, { at });
     }
     const [left, right, high, low] = [field[0] - .142, field[0] + .142, field[1] + pitch, field[1] - pitch];
-    mark('BATTERY', .0165, left - .057, high + .012, face);
-    mark('right', .014, left - .03, high - .012, face);
-    mark('VESPER', .0165, right + .057, high + .012, face);
-    mark('left', .014, right + .028, high - .012, face);
-    mark('LAB', .0165, right + .057, low + .012, face);
-    mark('left', .014, right + .028, low - .012, face);
+    mark('BATTERY', .019, left - .06, high + .013, face);
+    mark('right', .018, left - .03, high - .013, face);
+    mark('VESPER', .019, right + .057, high + .013, face);
+    mark('left', .018, right + .028, high - .013, face);
+    mark('LAB', .019, right + .04, low + .013, face);
+    mark('left', .018, right + .028, low - .013, face);
     group(.3, .18, 'ENGAGE POWER', { x: .285, y: .12, z: face });
     guard(.285, .105, face);
     anchor = key(.285, -.085, face, .7, 'ring');
@@ -1173,7 +1173,7 @@ const rover = (kit, veil, art) => facing(kit, veil, art, 4.6, 6.5, tools => {
     }
     kit.rod('alloy', [s * .755, .62, -.2], [s * .755, .5, .12], .014, 10);
     kit.rod('graphite', [s * .755, .645, -.267], [s * .755, .545, 0], .025, 12);
-    kit.block('alloy', s * .74, .645, -.27, .07, .05, .05, 0);
+    kit.block('alloy', s * .635, .645, -.27, .28, .05, .05, 0);
     kit.slab('graphite', [[.4, .5], [.735, .5], [.735, .57], [.4, .63], [.33, .63], [.33, .57]].map(([x, z]) => [s * x, z]), .17, { plane: 'xz', centred: true, edge: 'alloy', bevel: .004, at: [0, .325, 0] });
     kit.slab('alloy', [[.33, .575], [.33, .63], [.2, .63], [.14, .6], [.14, .565], [.21, .59], [.28, .575]].map(([x, z]) => [s * x, z]), .11, { plane: 'xz', centred: true, bevel: .003, at: [0, .325, 0] });
     kit.slab('hose', [[.215, .586], [.15, .562], [.15, .545], [.23, .558], [.3, .558], [.3, .572]].map(([x, z]) => [s * x, z]), .09, { plane: 'xz', centred: true, bevel: .003, at: [0, .325, 0] });
@@ -1306,7 +1306,7 @@ function bay(kit, veil, art) {
       kit.bake = fitted;
       within(new THREE.Matrix4().makeRotationY(-PI / 2).setPosition(7.926, 0, mid), () => {
         vent(1.02, .32, { y: .92 });
-        panel(1.02, .9, { y: 1.72, edge: 'alloy' });
+        panel(1.02, .9, { y: 1.72, edge: 'alloy', bevel: .007 });
       });
       kit.bake = null;
       // Balcony with its lamp tucked beneath the edge.
@@ -1503,16 +1503,17 @@ export function createHangar(scene) {
   const state = { sunrise: { value: 1 }, service: { value: 1 }, power: { value: 1 } };
   const ground = { value: new THREE.Color(0xe6d8be) };
   // Every prop has a lamp of its own, aimed down from the frames above it.
-  function lit(at, tint, cone, baked) {
+  // `share` is how much of the threshold beam reaches a prop beside the wall.
+  function lit(at, tint, cone, baked, share = 1) {
     return {
       lampAt: { value: new V(...at) }, lampTint: { value: new THREE.Color(...tint) }, lampCone: { value: new THREE.Vector2(...cone) },
-      baked: { value: new THREE.Vector2(...baked) }, sunrise: state.sunrise, service: state.service, seamGround: ground,
+      baked: { value: new THREE.Vector2(...baked) }, sunrise: state.sunrise, sunshare: { value: share }, service: state.service, seamGround: ground,
     };
   }
   const lamps = [
     lit([0, 5.1, 8.7], [2.1, 1.76, 1.32], [.42, .74], [1, 0]),
-    lit([4.2, 3.9, 4.4], [1.9, 1.6, 1.2], [.3, .7], [1, 0]),
-    lit([-6.1, 3.7, 4.7], [1.6, 1.36, 1.05], [.3, .7], [1, 0]),
+    lit([4.2, 3.9, 4.4], [1.35, 1.2, .98], [.3, .7], [1, 0], .4),
+    lit([-6.1, 3.7, 4.7], [1.4, 1.24, 1.0], [.3, .7], [1, 0]),
     lit([0, 5.1, 8.9], [1.9, 1.75, 1.55], [-.25, .85], [0, 1]),
     lit([0, 5.1, 8.4], [4.2, 3.5, 2.6], [.2, .7], [0, 0]),
   ];
