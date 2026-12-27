@@ -21,14 +21,14 @@
 .mission-stopped {display:flex; align-items:center; gap:.4em; min-height:1.5em; color:var(--steel); font-size:var(--note); line-height:1.5; white-space:nowrap}
 
 .mission-meters {display:grid; grid-template-columns:minmax(0,1fr) 1.9rem minmax(0,1fr); align-items:end}
-.mission-slot,.mission-receipt {display:grid; grid-template-columns:1fr auto auto 1fr; align-items:center; gap:.3rem .5em}
-:is(.mission-slot,.mission-receipt) > .mission-label {grid-column:2}
+.mission-slot,.mission-receipt {display:grid; grid-template-columns:1fr auto auto 1fr; align-items:center; gap:.3rem 0}
+:is(.mission-slot,.mission-receipt) > .mission-label {grid-column:2; margin-inline-end:.5em}
 :is(.mission-slot,.mission-receipt) > strong {grid-column:3; display:flex; align-items:center; gap:.3em; min-height:1.5em}
 .mission-slot > svg,.mission-receipt > svg {grid-column:1/-1; display:block; width:min(100%,19vh); margin-inline:auto}
 .seat,.tray {display:block; height:auto; overflow:hidden}
 .mission-console svg text {font-family:Outfit,system-ui,sans-serif}
 :is(.mission-slot,.mission-receipt) strong {font-weight:580; color:var(--paper); white-space:nowrap}
-:is(.mission-slot,.mission-receipt) .report {font-size:.92em}
+:is(.mission-slot,.mission-receipt) .report {flex:none; font-size:.92em}
 .channel {display:grid; place-items:center; align-self:center; color:var(--steel)}
 .channel i {width:.75rem; height:.75rem; border:solid currentColor; border-width:3px 3px 0 0; rotate:45deg; opacity:.75}
 .channel .report {font-size:1.05rem}
@@ -75,7 +75,7 @@
   .mission-pair .mission-bay > .mission-verdict {grid-column:2; font-size:1.25rem}
   .mission-pair .mission-meters {grid-template-columns:minmax(0,1fr) 1.4rem minmax(0,1fr)}
   .mission-pair :is(.mission-slot,.mission-receipt) {grid-template-columns:1fr; justify-items:center; row-gap:.1rem}
-  .mission-pair :is(.mission-slot,.mission-receipt) > * {grid-column:1}
+  .mission-pair :is(.mission-slot,.mission-receipt) > * {grid-column:1; margin-inline:0}
   .mission-pair .mission-bay > :is(.mission-log,details) {grid-column:2/-1; align-self:start}
 }
 @container lane (21.5rem < width < 25rem) {
@@ -92,7 +92,7 @@
   .mission-wing {flex-wrap:wrap; row-gap:0}
   .mission-verdict {font-size:1.15rem}
   :is(.mission-slot,.mission-receipt) {grid-template-columns:1fr; justify-items:center; row-gap:0}
-  :is(.mission-slot,.mission-receipt) > * {grid-column:1}
+  .mission-lane :is(.mission-slot,.mission-receipt) > * {grid-column:1; margin-inline:0}
 }
 /* On a phone the report drops from the seat into the tray below it. */
 @container lane (width < 13.5rem) {

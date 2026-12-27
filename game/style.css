@@ -94,6 +94,8 @@ dialog.compact {width:min(94%,44rem)}
 dialog:has([data-scene="trace"]) {width:min(96%,82rem)}
 /* The successful handover plays out above this panel. */
 dialog.vista {margin-block:auto max(1rem,env(safe-area-inset-bottom)); max-height:46dvh; width:min(94%,62rem); background:#061422f0}
+/* On its side a phone is too low for 46%. The result needs the extra lines. */
+@media (max-height:540px) {dialog.vista {max-height:66dvh}}
 dialog.vista::backdrop {background:linear-gradient(transparent 45%,#01071199)}
 dialog header {
   position:sticky; top:0; z-index:3; gap:.9rem; min-height:3.9rem;
