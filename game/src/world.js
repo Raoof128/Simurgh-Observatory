@@ -12,8 +12,10 @@ import { createVega } from './vega.js';
 import { createFloor } from './floor.js';
 import { createExhibits } from './exhibits.js';
 import { createHands } from './hands.js';
+import { createFlock } from './flock.js';
 import { clear, createFollower } from './motion.js';
 import { createMood } from './mood.js';
+import { coverLens, frameLens } from './cutaway.js';
 
 function reflections(renderer, lowQuality) {
   const room = new RoomEnvironment();
@@ -138,6 +140,7 @@ export function createWorld(canvas, lowQuality = false) {
     scene.traverse(mesh => {
       if (mesh.material?.isMeshStandardMaterial) mesh.receiveShadow = true;
     });
+    const flock = createFlock(scene, instrument.perches);
     optics = createOptics(renderer, scene);
     const hands = createHands(camera);
     const mood = createMood();
@@ -181,14 +184,7 @@ export function createWorld(canvas, lowQuality = false) {
       terminals.update(state, lanes, targetId ?? null);
     }
 
-    function render(time, dt, player, yaw, pitch, speed, talking, reduced) {
-      if (disposed) return;
-      const step = THREE.MathUtils.clamp(dt, 0, .1);
-      camera.position.set(player.x, 1.6, player.z);
-      camera.rotation.set(pitch, yaw, 0, 'YXZ');
-      const gait = follow(step, player, yaw, talking, camera.aspect, 1.52);
-      vega.animate(time, step, gait, talking);
-      hands.update(time, step, reduced ? 0 : speed, true);
+    function advance(time, step, reduced) {
       const ambient = reduced ? 0 : time;
       const light = mood.update(step, state.scene, locked, reduced);
       sky.update(ambient, light);
@@ -198,12 +194,49 @@ export function createWorld(canvas, lowQuality = false) {
       hangar.update(ambient, light);
       exhibits.update(ambient, light);
       instrument.update(time, state, lanes, light, reduced);
+      flock.update(time, step, light, reduced);
       lock.update(ambient, reduced ? 1 : step, locked, light);
-      if (optics) optics.draw(camera, lowQuality);
-      else renderer.render(scene, camera);
+    }
+    function render(time, dt, player, yaw, pitch, speed, talking, reduced) {
+      if (disposed) return;
+      const step = THREE.MathUtils.clamp(dt, 0, .1);
+      camera.position.set(player.x, 1.6, player.z);
+      camera.rotation.set(pitch, yaw, 0, 'YXZ');
+      const gait = follow(step, player, yaw, talking, camera.aspect, 1.52);
+      vega.animate(time, step, gait, talking);
+      hands.update(time, step, reduced ? 0 : speed, true);
+      advance(time, step, reduced);
+      optics.draw(camera, lowQuality);
     }
 
-    return { render, configure, snapMood: mood.snap, settled: () => mood.settled(state.scene, locked), resize, interact: hands.use, dispose, renderer, camera, resetVega, environment: environment.texture };
+    // A fixed inspection lens on both receivers. It returns the part of the
+    // drawing buffer that has the requested shape. The player never moves.
+    const { lens } = instrument;
+    const range = new THREE.Vector3(...lens.eye).distanceTo(new THREE.Vector3(...lens.look));
+    const inspector = new THREE.PerspectiveCamera(lens.fov, 1, .1, 48);
+    inspector.position.set(...lens.eye);
+    inspector.lookAt(...lens.look);
+    function inspect(time, dt, reduced, shape) {
+      const { width, height } = canvas;
+      const frame = frameLens(coverLens(lens, range, shape), width / height, shape);
+      inspector.aspect = width / height;
+      inspector.fov = frame.fov;
+      inspector.updateProjectionMatrix();
+      inspector.updateMatrixWorld();
+      if (!disposed) {
+        advance(time, THREE.MathUtils.clamp(dt, 0, .1), reduced);
+        const figure = vega.root.visible, props = camera.visible;
+        vega.root.visible = camera.visible = false;
+        optics.draw(inspector, lowQuality);
+        vega.root.visible = figure;
+        camera.visible = props;
+      }
+      const cropHeight = height * frame.visible, cropWidth = Math.min(width, cropHeight * shape);
+      return { x: (width - cropWidth) / 2, y: (height - cropHeight) / 2, width: cropWidth, height: cropHeight };
+    }
+
+    const settled = () => mood.settled(state.scene, locked) && instrument.settled() && flock.settled();
+    return { render, inspect, configure, snapMood: mood.snap, settled, resize, interact: hands.use, dispose, renderer, camera, resetVega, environment: environment.texture };
   } catch (error) {
     dispose();
     throw error;

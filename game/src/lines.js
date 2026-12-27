@@ -15,5 +15,16 @@ export const lines = {
   "complete": "That’s every flight log. Nice work, pilot.",
   "blocked": "Vesper sealed the lab. Find the orange flight recorder on the port wall.",
   "power": "We need a second power source. Look for the service rover in the hangar.",
-  "override": "The gate is open. Let’s get that report home."
+  "override": "The gate is open. Let’s get that report home.",
+  "intercom": "The intercom’s by the window. Stay on this side of the barrier.",
+  "latch": "Keep your key. I can reach the latch from here.",
+  "key": "That key opens every gate on the station. Try the local latch.",
+  "orrery": "Look beside the little brass planets. I left a mark there.",
+  "fuel": "Try the fuel pumps in the hangar. Listen for a bell.",
+  "plane": "The next log is under the pilot’s seat.",
+  "rail": "I found something by the window rail. Come and see.",
+  "compare": "They both stopped A. Now look at who still holds the slot.",
+  "home": "B made it home. Thank you for coming back for me.",
+  "memory": "Your mum told me to follow the bell. She waited at every turn.",
+  "permission": "May I record that for your sister?"
 };

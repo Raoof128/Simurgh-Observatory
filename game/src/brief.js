@@ -1,5 +1,10 @@
 import { stations } from './stations.js';
 
+// The last Step reveals the evidence. Only CHECK changes the destination.
+export function readyToCheck(state, model = globalThis.SimGame) {
+  return state.scene === 'trace' && state.row === 1 && state.index === model.last(1);
+}
+
 // Pair each active location with a specific operation and a reason to do it.
 export function briefing(state, breach, target, found) {
   const stage = (slot, goal, detail) => [slot + '   /   ' + stations[target].name, goal, detail];
@@ -8,7 +13,9 @@ export function briefing(state, breach, target, found) {
   if (breach === 'rail') return stage('06', 'Open the return crossing', 'Answer Vesper at the window intercom.');
   switch (state.scene) {
     case 'gate': return stage('04', 'Predict the delivery', 'Which gate will make room for report B?');
-    case 'trace': return stage('04', 'Trace the cancellation', 'Compare both gates in the middle timing trial.');
+    case 'trace': return readyToCheck(state)
+      ? stage('04', 'Check receivers', 'Use the Gate console to open the archive.')
+      : stage('04', 'Trace the cancellation', 'Compare both gates in the middle timing trial.');
     case 'proof': return stage('05', 'Verify both inboxes', 'Match the receipts to the two decisions at event five.');
     case 'contain': case 'outcome':
       return stage('07', 'Recover the last slot', 'Stop the cancelled report and keep B moving.');

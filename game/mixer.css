@@ -1,0 +1,129 @@
+.audio-mixer {
+  border-block: 1px solid #ba935c80;
+  padding-inline: .25rem;
+}
+.audio-mixer summary {
+  display: flex;
+  align-items: center;
+  min-height: 48px;
+  gap: .9rem;
+  cursor: pointer;
+  color: var(--gold);
+  font-weight: 550;
+  list-style: none;
+  touch-action: manipulation;
+}
+.audio-mixer summary::-webkit-details-marker {display: none}
+.audio-mixer summary::before {
+  content: '';
+  width: 1.2rem;
+  height: 1rem;
+  background:
+    linear-gradient(currentColor, currentColor) left center / 2px 40% no-repeat,
+    linear-gradient(currentColor, currentColor) 33% center / 2px 82% no-repeat,
+    linear-gradient(currentColor, currentColor) 66% center / 2px 56% no-repeat,
+    linear-gradient(currentColor, currentColor) right center / 2px 100% no-repeat;
+}
+.audio-mixer summary::after {
+  content: '';
+  margin: 0 .4rem .2rem auto;
+  width: .5rem;
+  height: .5rem;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+.audio-mixer[open] summary::after {transform: rotate(225deg); margin-block: .2rem 0}
+.audio-mixer summary:is(:hover, :focus-visible) {color: var(--ice)}
+.audio-mixer label {
+  display: grid;
+  grid-template-columns: 4.8em minmax(0, 1fr) 3em;
+  gap: clamp(.5rem, 2vw, 1rem);
+  align-items: center;
+  font-size: .96rem;
+}
+.audio-mixer label span {
+  color: var(--ice);
+  text-align: right;
+  font: .88rem var(--mono);
+}
+.audio-mixer button {
+  display: block;
+  margin: .5rem 0 .85rem auto;
+  min-height: 44px;
+  padding: .45rem 1rem;
+}
+.audio-mixer input {
+  margin: 0;
+  min-width: 0;
+  width: 100%;
+  height: 44px;
+  cursor: pointer;
+  touch-action: pan-y;
+  accent-color: var(--gold);
+}
+
+/* Keep native high-contrast sliders. Elsewhere, align each graduation to
+   the travel of the brass thumb, stopping half a thumb before either edge. */
+@media (forced-colors: none) {
+  .audio-mixer input {
+    --travel: calc(100% - 20px);
+    --handle: linear-gradient(90deg, #bb8e51, #ffdfa2 45%, #744e2b 46% 54%, #ffe2a8 55%, #bc935e);
+    appearance: none;
+    background:
+      linear-gradient(90deg, var(--ice) var(--level), #608396 var(--level)) center / var(--travel) 3px no-repeat,
+      repeating-linear-gradient(90deg, #8c795c 0 1px, transparent 1px 10%) center / var(--travel) 11px no-repeat;
+  }
+  .audio-mixer input::-webkit-slider-thumb {
+    appearance: none;
+    width: 20px;
+    height: 26px;
+    border: 1px solid #ffe7ba;
+    border-radius: 3px;
+    background: var(--handle);
+  }
+  .audio-mixer input::-moz-range-thumb {
+    box-sizing: border-box;
+    width: 20px;
+    height: 26px;
+    border: 1px solid #ffe7ba;
+    border-radius: 3px;
+    background: var(--handle);
+  }
+}
+
+#transmissions {border-block: 1px solid #b9976166}
+#transmissions summary {
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  min-height: 48px;
+  color: var(--ice);
+  gap: .85rem;
+}
+#transmissions summary span {margin-left: auto; font: .88rem var(--mono)}
+#transmissions summary::after {content: '+'; color: var(--gold)}
+#transmissions[open] summary::after {content: '−'}
+#transmissions ol {margin: 0; padding: 0; list-style: none}
+#transmissions li {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: .24rem .9rem;
+  align-items: center;
+  border-top: 1px solid #8ab2c337;
+  padding-block: .85rem;
+}
+#transmissions b {font-weight: 550; color: var(--ice)}
+#transmissions [aria-current] button {color: var(--gold); border-color: currentColor}
+#transmissions li:has([data-speaker="Vesper"]) b {color: #ffad80}
+#transmissions li p {margin: 0; line-height: 1.36}
+#transmissions button {
+  grid-area: 1/2/3/3;
+  min-height: 44px;
+  margin: 0;
+  padding: .52em .9em;
+}
+@media (max-width: 460px) {
+  #transmissions li p {grid-column: 1/-1}
+  #transmissions button {grid-area: 1/2}
+}
