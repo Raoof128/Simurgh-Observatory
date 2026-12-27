@@ -815,7 +815,12 @@ function unveil() {
   wander = shown = strain = 0;
 }
 function backdrop(now) {
-  const still = reduced || strain > 5;
+  const still = reduced || strain > 5, title = $('title').classList;
+  // A picture that will not move again is drawn once more in its final place.
+  if (still !== title.contains('still')) {
+    title.toggle('still', still);
+    dirty = true;
+  }
   // Half the display's rate is plenty for so slow a drift.
   if (shown && !dirty && (still || now - shown < 30)) return;
   const dt = shown ? Math.min(.08, (now - shown) / 1000) : 0;
@@ -823,9 +828,10 @@ function backdrop(now) {
   if (!still) wander += dt;
   shown = now;
   dirty = false;
+  // The page moves the wings' place as it goes live, so that comes first.
+  title.add('live');
   try {
     world.backdrop(wander, dt, reduced, $('wings').getBoundingClientRect());
-    $('title').classList.add('live');
   } catch (error) {
     // The painting is complete without the room.
     console.warn('Title view stopped', error);
