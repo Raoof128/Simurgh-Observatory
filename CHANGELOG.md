@@ -11,6 +11,14 @@
 - **Investigation.** Reports wait for the animated gates to open. The lunar log identifies the difference between a genuine signature and permission to reconnect.
 - **Recovery.** Losing 3D support during the film pauses playback and gives the fixed-view edition focus. Failed graphics preparation restores the rendering state. Closing a map releases its controls, and lowering detail frees the lunar shadow buffer.
 
+### Verification
+
+The [v1.0.0 release](https://github.com/Raoof128/Simurgh-Observatory/tree/v1.0.0) passed all 321 automated tests with no skips. A clean build reproduced the shipped bundle byte for byte. All 327 files in the GitHub download matched the tagged commit and the offline copy.
+
+The 25 browser checks covered both flights, all three station outcomes, lunar shutdown and restart. The test runs used headless Chromium, Firefox and WebKit. At 150% text size, all 162 checks of map buttons, names and markers passed across six viewport sizes. Touch checks used emulation. Physical phones and screen readers still need hands-on testing.
+
+See [Build and test](README.md#build-and-test) for the test commands included with the game.
+
 ## 27 December 2026
 
 ### First-person mouse controls

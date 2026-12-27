@@ -120,7 +120,9 @@ npm test
 
 The tests compare the shipped bundle and license notices with a fresh in-memory build. After editing [game source](game/src/), run `npm run build` and repeat `npm test`.
 
-Optional browser checks use Python 3.10+ and Playwright. The route checks cover both lockdowns and all three dispatch outcomes. The landing check exercises a missed approach and manual docking. Run the campaign check with `--voiced` to hear the first lockdown exchange, check eight station transmissions on the successful route and verify all six lunar recordings and the battery cutoff. The campaign check flies both assisted approaches offline, tests the departure lock and lunar interlocks, then checks shutdown and restart. On macOS, add `--metal` to the route and campaign tests to use the hardware renderer.
+Optional browser checks use Python 3.10+ and Playwright. The route checks cover both lockdowns and all three dispatch outcomes. The landing check exercises a missed approach and manual docking. Run `python3 tests/checkpoint.py` to test film recovery, reduced motion, map navigation at 150% text size and Vega’s window clue.
+
+Run the campaign check with `--voiced` to hear the first lockdown exchange, check eight station transmissions on the successful route and verify all six lunar recordings and the battery cutoff. The campaign check flies both assisted approaches offline, tests the departure lock and lunar interlocks, then checks shutdown and restart. On macOS, add `--metal` to the route and campaign tests to use the hardware renderer.
 
 ```sh
 python3 -m pip install playwright
