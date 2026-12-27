@@ -573,8 +573,11 @@ export function createStepper(spread = .099) {
     // shorter support phase, until both boots leave the floor at a run.
     gait.duty = damp(gait.duty, Math.min(.6, .4 * cadence / Math.max(v, .01)), 14, step);
     const loose = gait.stepping ? .015 : .05, twist = gait.stepping ? .08 : .3;
-    gait.stepping = v > .05 || feet.some(foot => foot.swing >= 0 ||
-      strayed(foot, x, z, yaw) > loose || Math.abs(wrap(foot.yaw - yaw)) > twist);
+    let astray = false;
+    for (const foot of feet) {
+      astray ||= foot.swing >= 0 || strayed(foot, x, z, yaw) > loose || Math.abs(wrap(foot.yaw - yaw)) > twist;
+    }
+    gait.stepping = v > .05 || astray;
     const push = Math.min(1, v * gait.duty / cadence / .3);
     if (gait.stepping) gait.cycle = (gait.cycle + step * cadence) % 1;
     for (const foot of feet) {
@@ -792,6 +795,8 @@ function buildBody(rig) {
   return { pelvis, torso, head, aerial, whip, sides };
 }
 
+const dart = i => .004 * Math.sin(i * 127.1);
+
 export function createVega(scene) {
   const root = new THREE.Group();
   root.name = 'Vega';
@@ -864,7 +869,7 @@ export function createVega(scene) {
     // Attention. Glance at the seal while it holds, at the wings while the birds
     // arrive, at the path while running and otherwise at the pilot.
     let tx = viewer?.x ?? p.x + Math.sin(yaw), ty = viewer?.y ?? 1.4, tz = viewer?.z ?? p.z + Math.cos(yaw);
-    const watch = worry * smoothstep(Math.sin(.9 * time + 1), .25, .7);
+    const watch = worry * smoothstep(Math.sin(.9 * time - .4), .25, .7);
     tx = lerp(tx, 0, watch); ty = lerp(ty, 3.2, watch); tz = lerp(tz, -3.7, watch);
     tx = lerp(tx, .5 * Math.sin(.7 * time), awe); ty = lerp(ty, 2.75 + .2 * Math.sin(.5 * time), awe); tz = lerp(tz, -1.6, awe);
     let wantYaw = wrap(Math.atan2(tx - p.x, tz - p.z) - yaw);
@@ -949,9 +954,9 @@ export function createVega(scene) {
 
     // Eyes lead the head, then make small quick fixations of their own.
     const slot = Math.floor(time / 1.37), settleIn = smoothstep(time / 1.37 - slot, 0, .05);
-    const dart = i => Math.sin(i * 127.1) * .0040 * (1 - .6 * speech) * (1 - .6 * worry);
-    gaze.x = clamp((wantYaw - lookYaw) * .035, -.016, .016) + lerp(dart(slot - 1), dart(slot), settleIn);
-    gaze.y = clamp((wantPitch - lookPitch) * .030, -.010, .012) + .4 * lerp(dart(slot + 40), dart(slot + 41), settleIn) + .003 * awe;
+    const keen = (1 - .6 * speech) * (1 - .6 * worry);
+    gaze.x = clamp((wantYaw - lookYaw) * .035, -.016, .016) + keen * lerp(dart(slot - 1), dart(slot), settleIn);
+    gaze.y = clamp((wantPitch - lookPitch) * .030, -.010, .012) + .4 * keen * lerp(dart(slot + 40), dart(slot + 41), settleIn) + .003 * awe;
     const blink = Math.min(Math.abs(time % 4.91 - 3.71), Math.abs(time % 10.1 - 2.33), Math.abs(time % 10.1 - 2.61));
     // A large glance also closes the lids for a moment.
     blinking = damp(blinking, Math.abs(wantYaw - lookYaw) > .5 ? .25 : 1, 16, step);

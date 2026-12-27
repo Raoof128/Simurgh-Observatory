@@ -105,6 +105,7 @@ test('a frozen clock, long frames and missing mood leave a sound pose', async ()
   assert.ok(eyes().x > .9 && eyes().z === 0);
   for (let i = 0; i < 120; i++) vega.animate(0, 1 / 60, 0, true, { dawn: 0, alert: 1, homing: 0 }, new THREE.Vector3(0, 1.6, 2));
   assert.ok(eyes().x > .7 && eyes().z > .9, 'worry reads with the clock stopped');
+  assert.ok(Math.abs(joints(vega.root, 'Gimbal')[0].rotation.x) < .4, 'and she still faces the pilot');
   for (let i = 0; i < 240; i++) vega.animate(0, 1 / 60, 0, false, { dawn: 1, alert: 0, homing: 16 });
   assert.ok(eyes().z < .1 && eyes().w > .2, 'delight reads with the clock stopped');
   vega.root.updateMatrixWorld(true);

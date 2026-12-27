@@ -11,23 +11,21 @@ const ember = paint(0xff5a14, .4, 0, 0, 1.7), signal = paint(0xffa53a, .35, 0, 0
 // The seal is one timeline, so releasing it plays the same mechanism backwards.
 // Seconds of travel in, joint positions out.
 export const SEAL = 1.5;
-export function sealPose(travel) {
-  const t = clamp(travel, 0, SEAL);
-  const span = (from, to) => clamp((t - from) / (to - from), 0, 1);
-  const fall = span(.08, .80) ** 1.9;
+const span = (t, from, to) => clamp((t - from) / (to - from), 0, 1);
+export function sealPose(travel, pose = {}) {
+  const t = clamp(travel, 0, SEAL), fall = span(t, .08, .80) ** 1.9;
   // The rail lands hard, lifts a finger's width and seats.
-  const bounce = span(.80, 1.02);
-  return {
-    clamp: smoothstep(t, 0, .16),
-    rail: lerp(TOP - .1, SILL, fall) + .055 * Math.sin(Math.PI * bounce) * (1 - bounce),
-    slack: .035 * Math.sin(Math.PI * Math.min(1, bounce * 1.6)) * (1 - bounce),
-    bolts: span(.80, .92) ** 2,
-    power: smoothstep(t, .74, 1.24),
-    lids: smoothstep(t, .92, 1.30),
-    iris: smoothstep(t, .98, 1.36),
-    gaze: smoothstep(t, 1.16, SEAL),
-    notice: smoothstep(t, .86, 1.16),
-  };
+  const bounce = span(t, .80, 1.02);
+  pose.clamp = smoothstep(t, 0, .16);
+  pose.rail = lerp(TOP - .1, SILL, fall) + .055 * Math.sin(Math.PI * bounce) * (1 - bounce);
+  pose.slack = .035 * Math.sin(Math.PI * Math.min(1, bounce * 1.6)) * (1 - bounce);
+  pose.bolts = span(t, .80, .92) ** 2;
+  pose.power = smoothstep(t, .74, 1.24);
+  pose.lids = smoothstep(t, .92, 1.30);
+  pose.iris = smoothstep(t, .98, 1.36);
+  pose.gaze = smoothstep(t, 1.16, SEAL);
+  pose.notice = smoothstep(t, .86, 1.16);
+  return pose;
 }
 
 // One pleated sheet of smoked glass. Its folds cannot stretch, so the pleats
@@ -86,8 +84,13 @@ function sheetMaterial(uniforms) {
         vec3 hot = mix(vec3(1.8, .50, .085), vec3(1.0, .84, .60), relief);
         vec3 deep = mix(vec3(.074, .0075, .0075), vec3(.05, .045, .045), relief);
         vec3 color = deep * (.3 + pane) * (.55 + .5 * square) + (deep * 2. + .012) * sheen + vec3(.16, .07, .03) * lamp;
-        color += hot * draw * (thread * mix(.34, 1., front) + .06 * glow * mix(.25, 1., front));
         float cover = mix(.40, .58, pane) + .25 * sheen;
+        #ifdef TONE_MAPPING
+          // Without the HDR target this blends after tone mapping, which lifts dark smoke into haze.
+          color *= .22;
+          cover *= .86;
+        #endif
+        color += hot * draw * (thread * mix(.34, 1., front) + .06 * glow * mix(.25, 1., front));
         gl_FragColor = vec4(color, clamp(cover * (1. - .4 * relief) + .5 * thread * draw, 0., .96));
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -374,13 +377,14 @@ export function createLock(scene) {
   eye.add(lens);
 
   let travel = 0, home = OUTSIDE;
+  const pose = {}, shut = [.012, .37, .71], parted = [.93, .965, 1];
   function update(time, dt, locked) {
     // A whole second in one step means motion is reduced: go straight to the end.
     travel = dt >= 1 ? (locked ? SEAL : 0) : clamp(travel + (locked ? dt : -1.35 * dt), 0, SEAL);
     root.visible = travel > 0;
     if (!root.visible) return;
     calm.value = damp(calm.value, locked ? 0 : 1, dt >= 1 ? 99 : 5, dt);
-    const pose = sealPose(travel);
+    sealPose(travel, pose);
     bar.position.y = rail.value = pose.rail;
     sheet.uniforms.slack.value = pose.slack;
     sheet.uniforms.power.value = pose.power;
@@ -390,7 +394,7 @@ export function createLock(scene) {
     // The eye rides the sheet down and catches at its own height.
     eye.position.y = eyeline.value = Math.max(home, pose.rail + .6);
     eye.position.z = .035;
-    lids.forEach((lid, i) => { lid.scale.x = lerp([.012, .37, .71][i], [.93, .965, 1][i], pose.lids); });
+    for (let i = 0; i < lids.length; i++) lids[i].scale.x = lerp(shut[i], parted[i], pose.lids);
     lens.material.uniforms.iris.value = pose.iris;
     lens.material.uniforms.attention.value = pose.gaze;
     notice.rotation.x = (1 - pose.notice) * Math.PI / 2;
