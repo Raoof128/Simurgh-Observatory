@@ -1,3 +1,5 @@
+import { report } from './report.js';
+
 // The display reads each host's own prefix. In Late an observation is visible
 // a step before the final inbox arrays. Those are deliberately separate facts.
 export function detentPose(lane, visibleEvents) {
@@ -22,117 +24,111 @@ export function detentMotion(pose, animate) {
   }
 }
 
+// The one line a player reads first. "Arrived" waits for the receiver's own
+// record. Until then an observation is only what the host saw.
+export function laneVerdict(lane, visibleEvents) {
+  const { state, observed } = detentPose(lane, visibleEvents);
+  if (state === 'free') return { key: '', text: 'Slot free' };
+  if (state === 'held') return { key: lane.slot, text: lane.slot === 'A' ? 'holds the slot' : 'takes the slot' };
+  if (state === 'spent') return { key: lane.slot, text: 'released' };
+  return { key: observed, text: lane.receipt === observed ? 'arrived' : 'observed' };
+}
+
+// The report that was turned away last, in the word its own event recorded.
+export function laneStopped(lane, visibleEvents) {
+  const verbs = { cancel: 'cancelled', blocked: 'blocked', denied: 'denied', retired: 'retired' };
+  const event = visibleEvents.filter(item => item.seq <= lane.seq && Object.hasOwn(verbs, item.kind)).at(-1);
+  return event ? { key: event.key, text: verbs[event.kind] } : null;
+}
+
 function draw(parent, tag, attrs) {
   const element = document.createElementNS('http://www.w3.org/2000/svg', tag);
   for (const [key, value] of Object.entries(attrs)) element.setAttribute(key, value);
   parent?.append(element);
   return element;
 }
-
-// One calibrated silhouette per side. The brass shoe grips the booked slot,
-// the moving disc represents a release, and only an observation seats it.
-function machine(side, pose, slot) {
-  const svg = draw(null, 'svg', { viewBox: '0 0 320 112', 'aria-hidden': 'true', focusable: 'false' });
+function drawing(id, top = 0) {
+  const svg = draw(null, 'svg', { viewBox: '0 ' + top + ' 200 ' + (200 - top), 'aria-hidden': 'true', focusable: 'false' });
   const defs = draw(svg, 'defs', {});
-  function metal(name, stops) {
-    const id = 'gate-' + side + '-' + name;
-    const shade = draw(defs, 'linearGradient', { id, x1: 0, y1: 0, x2: .24, y2: 1 });
-    stops.forEach((colour, i) => draw(shade, 'stop', {
-      offset: i / (stops.length - 1), 'stop-color': colour,
-    }));
-    return 'url(#' + id + ')';
-  }
-  const brass = metal('brass', ['#8a4d29', '#ffe1a9', '#cc9957', '#81512e', '#dea25c']);
-  const steel = metal('steel', ['#6798a7', '#20445b', '#102538', '#091823']);
-  const light = '#ffdda0', ink = '#040d17', ice = '#8ee9e7';
-  const path = (parent, d, fill, stroke = 'none', width = 1) =>
-    draw(parent, 'path', { d, fill, stroke, 'stroke-width': width, 'stroke-linejoin': 'round' });
-  const ring = (parent, cx, r, fill, stroke = 'none', width = 1) =>
-    draw(parent, 'circle', { cx, cy: 56, r, fill, stroke, 'stroke-width': width });
+  const metal = (name, stops) => {
+    const shade = draw(defs, 'linearGradient', { id: id + '-' + name, x1: 0, y1: 0, x2: .3, y2: 1 });
+    stops.forEach((colour, i) => draw(shade, 'stop', { offset: i / (stops.length - 1), 'stop-color': colour }));
+    return 'url(#' + id + '-' + name + ')';
+  };
+  return {
+    svg,
+    brass: metal('brass', ['#fff0c4', '#e9b868', '#a56a33', '#e2ab60']),
+    steel: metal('steel', ['#3d6d86', '#1b3f56', '#0c2032']),
+    path: (d, fill, stroke = 'none', width = 1, parent = svg) =>
+      draw(parent, 'path', { d, fill, stroke, 'stroke-width': width, 'stroke-linejoin': 'round' }),
+  };
+}
 
-  // The recessed guide ends short of the tray. A disc at the last stop on
-  // the guide has left its host, but the receiver has yet to observe it.
-  path(svg, 'M66 25H219L235 36H300V76H235L219 87H66Z', steel, '#547286');
-  path(svg, 'M74 36H225V76H74Z', ink, '#020811', 3);
-  path(svg, 'M96 34H222M96 78H222', 'none', brass, 3);
-  path(svg, 'M116 47L125 56L116 65 M131 47L140 56L131 65', 'none', '#6e929f', 3);
-  path(svg, 'M106 30H216M106 82H216', 'none', '#abc5c8').setAttribute('stroke-dasharray', '2 8');
-  path(svg, 'M235 20H296L309 34V78L296 93H235L222 78V34Z', steel, brass, 3);
-  path(svg, 'M239 27H293L301 36V78L293 85H239L231 78V36Z', ink, '#50758a');
-  path(svg, 'M232 56V74L242 84H290L300 74V56', 'none', pose.observed ? ice : brass, 5);
-  if (!pose.observed) {
-    path(svg, 'M249 57H283', 'none', '#7c9ca9', 3).setAttribute('stroke-dasharray', '7 6');
-  }
+const faces = { A: ['#ffce7c', '#fff0c4'], B: ['#9cf0ed', '#e4fffd'], C: ['#ff9e73', '#ffd9c4'] };
+// Cut the same three outlines as the printed marks, at the size of the seat.
+function piece(parent, key, x, y, r, style) {
+  const [fill, edge] = faces[key];
+  const group = draw(parent, 'g', { class: style });
+  const attrs = { fill, stroke: edge, 'stroke-width': 3 };
+  if (key === 'B') draw(group, 'circle', { cx: x, cy: y, r, ...attrs });
+  else if (key === 'A') draw(group, 'rect', { x: x - r, y: y - r, width: 2 * r, height: 2 * r, rx: 5, ...attrs });
+  else draw(group, 'path', { d: `M${x} ${y - r * 1.2}l${r * 1.2} ${r * 1.2}l${-r * 1.2} ${r * 1.2}l${-r * 1.2} ${-r * 1.2}Z`, ...attrs });
+  const letter = draw(group, 'text', {
+    x, y: y + r * .47, 'text-anchor': 'middle', 'font-size': r * 1.34, 'font-weight': 700, fill: '#101820',
+  });
+  letter.textContent = key;
+  return group;
+}
 
-  ring(svg, 65, 49, steel, brass, 3);
-  ring(svg, 65, 44, ink, '#0b1925', 2);
-  ring(svg, 65, 40, 'none', brass, 5).setAttribute('stroke-dasharray', '2 6.38');
-  ring(svg, 65, 34, '#0b2233', '#597589', 2);
-  const free = pose.state === 'free';
-  if (free) {
-    ring(svg, 65, 25, ink, ice, 3);
-    path(svg, 'M60 46L72 56L60 66', 'none', ice, 3);
-  } else {
-    path(svg, 'M65 27L94 56L65 85L36 56Z', ink, brass, 2);
+// A slot is a seat with two brass jaws. They close on a booked report and stay
+// open over an empty or spent seat, so its state never depends on colour.
+export function drawSeat(id, state, key, leaving = '') {
+  const { svg, brass, steel, path } = drawing('seat-' + id);
+  svg.setAttribute('class', 'seat');
+  svg.dataset.state = state;
+  path('M26 3H197V174L174 197H3V26Z', steel, '#c39a5f', 3);
+  path('M100 14 125 39H161V75L186 100 161 125V161H125L100 186 75 161H39V125L14 100 39 75V39H75Z', 'none', '#8fc1cf40', 2);
+  path('M46 46H154V154H46Z', '#020910', '#01050a', 6);
+  path('M42 42H158V158H42Z', 'none', state === 'held' ? '#c39a5f' : '#9cf0ed', 3);
+  if (state === 'free') path('M62 62H138V138H62Z', 'none', '#9cf0edb0', 3).setAttribute('stroke-dasharray', '9 7.9');
+  if (leaving) piece(svg, leaving, 100, 100, 46, 'seat-leaving');
+  if (key && state === 'held') piece(svg, key, 100, 100, 46, 'seat-piece');
+  if (key && !['held', 'free'].includes(state)) piece(svg, key, 100, 100, 40, 'seat-print');
+  for (const side of ['left', 'right']) {
+    const jaw = draw(svg, 'g', { class: 'seat-jaw', 'data-jaw': side });
+    const shape = draw(jaw, 'g', side === 'right' ? { transform: 'matrix(-1 0 0 1 200 0)' } : {});
+    path('M-34 64H40L63 84V116L40 136H-34Z', brass, '#3b2410', 3, shape);
+    path('M8 76V124M19 76V124M30 76V124', 'none', '#6b431d', 4, shape);
+    path('M57 88V112', 'none', '#fff6da', 3, shape);
   }
-
-  // Draw the retreating A only for the actual retirement. It disappears
-  // into its own pocket, never down the delivery rail.
-  const retract = pose.event.kind === 'retired';
-  if (!free || retract) {
-    const token = draw(svg, 'g', { class: 'detent-token' });
-    const key = free ? pose.event.key : slot;
-    const colour = key === 'B' ? ice : light;
-    ring(token, 65, 25, key === 'A' ? brass : '#57bcbf', colour, 2);
-    ring(token, 65, 20, tokenFace(key), ink, 1.5);
-    const letter = draw(token, 'text', {
-      x: 65, y: 66, 'text-anchor': 'middle', 'font-size': 30, 'font-weight': 650, fill: ink,
-    });
-    letter.textContent = key;
-  }
-
-  const shoe = draw(svg, 'g', { class: 'detent-shoe' });
-  path(shoe, 'M45 4H85L77 13V24L69 32H61L53 24V13Z', brass, light, 1.5);
-  path(shoe, 'M47 5H83M57 16H73M57 21H73', 'none', ink, 2);
-  path(svg, 'M45 108H85L77 99V88L69 80H61L53 88V99Z', steel, brass, 2);
   return svg;
 }
 
-function tokenFace(key) {
-  return key === 'A' ? '#f4c983' : '#9ce5df';
+// The receiver keeps its shutter down until its own final record is due.
+export function drawTray(id, receipt, observed = '') {
+  const { svg, brass, steel, path } = drawing('tray-' + id, 44);
+  const waiting = receipt === 'Pending';
+  const key = waiting ? observed : receipt === 'Empty' ? '' : receipt;
+  svg.setAttribute('class', 'tray');
+  path('M12 62H188V174L166 196H34L12 174Z', steel, '#7fa9b8', 3);
+  path('M26 62H174V168L160 182H40L26 168Z', '#020910', '#01050a', 5);
+  if (key) piece(svg, key, 100, 118, 43, 'tray-piece');
+  if (waiting) {
+    const shutter = draw(svg, 'g', { class: 'tray-shutter' });
+    for (let y = 70; y < 170; y += 21) path('M29 ' + y + 'H171V' + (y + 15) + 'H29Z', '#24485c', '#5d8495', 1.5, shutter);
+  } else if (!key) {
+    path('M62 140H138', 'none', '#b4cad4', 5).setAttribute('stroke-dasharray', '14 17');
+  }
+  path('M4 50H70L82 62H118L130 50H196V70H4Z', brass, '#3b2410', 3);
+  return svg;
 }
 
-export function renderDetent(wing, lane, side, events, animate) {
-  const pose = detentPose(lane, events);
-  const { key, kind, seq } = pose.event;
-  wing.classList.add('detent');
-  Object.assign(wing.dataset, {
-    seq, state: pose.state, inbox: lane.receipt, motion: detentMotion(pose, animate),
-  });
-  const header = wing.querySelector('.mission-wing');
-  const policy = header.lastChild;
-  const counter = document.createElement('span');
-  counter.className = 'detent-counter';
-  counter.textContent = '#' + seq;
-  policy.replaceWith(counter);
-  const mark = document.createElement('strong');
-  mark.className = 'detent-mark';
-  mark.textContent = pose.mark;
-  const summary = document.createElement('span');
-  summary.className = 'detent-event';
-  const verb = kind === 'outcome' ? pose.event.status : kind === 'cancel' ? 'cancelled' : kind;
-  summary.textContent = key + ' ' + verb;
-  header.after(mark, summary);
-  header.after(machine(side, pose, lane.slot));
-
-  const details = document.createElement('details');
-  const heading = document.createElement('summary');
-  heading.textContent = 'Events';
-  const name = document.createElement('div');
-  name.className = 'detent-policy';
-  name.append(policy);
-  details.append(heading, name, wing.querySelector('.mission-log'));
-  const raw = wing.querySelector('.mission-raw');
-  if (raw) details.append(raw);
-  wing.append(details);
+// Between the seat and the tray. A released report waits here, visibly on its
+// way, until an event says that somebody saw it arrive.
+export function drawChannel(key = '') {
+  const channel = document.createElement('div');
+  channel.className = 'channel';
+  channel.setAttribute('aria-hidden', 'true');
+  channel.append(key ? report(key) : document.createElement('i'));
+  return channel;
 }
