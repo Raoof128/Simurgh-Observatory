@@ -528,6 +528,7 @@ function glass(uniforms) {
       varying vec2 panel;
       varying vec4 edge;
       varying vec3 eye, axis, place;
+      uniform vec3 hold;
       ${surroundings}
       ${drafting}
       vec3 toWorld(vec3 v) { return (vec4(v, 0.) * viewMatrix).xyz; }
@@ -622,6 +623,12 @@ function glass(uniforms) {
         vec3 metal = vec3(.80, .43, .13) * (surroundings(mirror + vec3(0., -side * .7, 0.), .16) + .05) + light * .08;
         lit = mix(lit, metal, shaft);
         cover = mix(cover, 1., shaft);
+
+        // Vesper's hold runs from the root to the tip and leaves a bare outline.
+        float grip = place.x < 0. ? hold.y : hold.z;
+        grip = smoothstep(t - .12, t + .12, grip * 1.24 - .12);
+        lit = mix(lit, lit * vec3(.10, .09, .09) + vec3(.34, .30, .27) * rimLead * .5, grip);
+        cover = mix(cover, max(cover, body * .93), grip);
 
         gl_FragColor = vec4(max(lit, 0.), cover);
         #include <tonemapping_fragment>
@@ -1092,6 +1099,7 @@ export function createInstrument(scene, { exterior = false } = {}) {
     aperture: { value: new THREE.Vector2(.306, .306) },
     breath: { value: new THREE.Vector2() },
     level: { value: level }, runner: { value: runner },
+    hold: { value: new THREE.Vector3() },
   };
 
   const metal = [], light = [];
@@ -1260,5 +1268,6 @@ export function createInstrument(scene, { exterior = false } = {}) {
   const lens = { eye: [0, 2.36, 2.7], look: [0, 2.36, -1.6], fov: 19.5, span: 3.5 };
   // Mechanisms only. The feathers breathe for as long as the loop runs.
   const settled = () => hosts.every(item => item.motion.settled());
-  return { update, perches: perches(), settled, lens };
+  const hold = ({ claim, port, starboard }) => uniforms.hold.value.set(claim, port, starboard);
+  return { update, hold, perches: perches(), settled, lens };
 }
