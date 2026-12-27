@@ -11,7 +11,7 @@ const finishes = {
   steel: [0x505866, .72, .38, .38], dark: [0x18202c, .45, .5, .3], void: [0x030508, 0, .9],
   orange: [0xe4571a, .05, .34, 0, .3], tape: [0x5a2c18, .1, .3, .75], cream: [0xe9d8b4, 0, .6, 0, 0, .3],
   rubber: [0x171a20, 0, .82], strip: [0xff9a3e, 0, .4, 0, 0, 1.6], lens: [0xffd9a0, 0, .4, 0, 0, 1.7],
-  star: [0xffb765, 0, .4, 0, 0, 1.25], core: [0xffe2b4, 0, .4, 0, 0, 2.1], rust: [0xb5623c, .1, .5, .3], clay: [0xd99f6b, .1, .5, .3],
+  star: [0xffc47c, 0, .4, 0, 0, 2], core: [0xffe6c0, 0, .4, 0, 0, 2.8], rust: [0xb5623c, .1, .5, .3], clay: [0xd99f6b, .1, .5, .3],
   sea: [0x2f7ea6, .1, .34, .2], ice: [0xd8ecec, .05, .4, .2], sand: [0xe2bd84, .1, .45, .2], dusk: [0x9a6a4c, .1, .45, .2],
 };
 
@@ -392,9 +392,9 @@ function chart(sheet) {
 function laps({ ctx, cell }) {
   cell('laps', 0, 1204, 1024, 213, (w, h) => {
     ctx.lineCap = 'round';
-    for (const [width, colour] of [[46, '#8d97a20c'], [30, '#a7adb312'], [14, '#c9c4b814']]) {
+    ctx.strokeStyle = '#b4b6b407';
+    for (let width = 54; width > 4; width -= 5) {
       ctx.lineWidth = width;
-      ctx.strokeStyle = colour;
       ctx.beginPath();
       ctx.ellipse(w / 2, -4, 466, 172, 0, 0, PI);
       ctx.stroke();
