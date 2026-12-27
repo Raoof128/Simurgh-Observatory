@@ -266,11 +266,11 @@ function map() {
   if (!active()) return;
   if (lunarWorld) {
     openPanel('Lunar data centre', true, 'map');
-    renderLunarChart(content, { player, yaw, target, near, jump });
+    renderLunarChart(content, { player, yaw, target, near, jump, reduced });
     return;
   }
   openPanel('Deck map. ' + found.size + ' of 4 logs found', true, 'map');
-  renderChart(content, { player, yaw, target, near, found, breach, jump });
+  renderChart(content, { player, yaw, target, near, found, breach, jump, reduced });
 }
 function jump(id) {
   if (mode !== 'play' || !panel.open || shutdownUntil) return;
