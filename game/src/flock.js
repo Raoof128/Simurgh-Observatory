@@ -496,7 +496,9 @@ function lightGeometry(count) {
 
 const lightMaterial = () => new THREE.ShaderMaterial({
   transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true,
-  blending: THREE.AdditiveBlending,
+  // Add light but leave alpha alone. The window shafts read it as open sky.
+  blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneFactor,
+  blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
   vertexShader: /* glsl */`
     attribute vec3 shape;
     attribute vec3 along;

@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { Scene, Vector3, Matrix4, Quaternion } = require('three');
+const { Scene, Vector3, Matrix4, Quaternion, CustomBlending, OneFactor, ZeroFactor } = require('three');
 
 const STEP = 1 / 60;
 async function load() {
@@ -230,4 +230,15 @@ test('priming draws both materials once without showing anything', async () => {
   flock.prime(true);
   flock.prime(false);
   assert.ok(root.visible, 'priming never hides birds in flight');
+});
+
+test('the lights add colour and never close the open sky that the window shafts read', async () => {
+  const { createFlock, perches } = await load();
+  const scene = new Scene();
+  createFlock(scene, perches);
+  const { material } = scene.children[0].children[1];
+  assert.equal(material.blending, CustomBlending);
+  assert.equal(material.blendDst, OneFactor);
+  assert.equal(material.blendSrcAlpha, ZeroFactor);
+  assert.equal(material.blendDstAlpha, OneFactor);
 });
