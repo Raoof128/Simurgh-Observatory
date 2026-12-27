@@ -209,9 +209,17 @@ function* assemble(canvas, lowQuality) {
       terminals.update(state, lanes, targetId ?? null);
     }
 
+    function positionCamera(player, yaw, pitch) {
+      camera.position.set(player.x, 1.6, player.z);
+      camera.rotation.set(pitch, yaw, 0, 'YXZ');
+    }
+
     // Send the finger to the key. True means it will land, so a panel can wait
     // for it. Without a hand on the way, the console answers alone.
-    function interact(id, reduced) {
+    function interact(id, reduced, player, yaw, pitch) {
+      // A map jump and Use can both arrive before the next animation frame.
+      // Test the reach from the new station, not the last rendered position.
+      positionCamera(player, yaw, pitch);
       const landing = !reduced && hands.use(terminals.anchors[id]);
       return terminals.press(id, landing, reduced) && landing;
     }
@@ -251,8 +259,7 @@ function* assemble(canvas, lowQuality) {
     function render(time, dt, player, yaw, pitch, speed, talking, reduced) {
       if (disposed) return;
       const step = THREE.MathUtils.clamp(dt, 0, .1);
-      camera.position.set(player.x, 1.6, player.z);
-      camera.rotation.set(pitch, yaw, 0, 'YXZ');
+      positionCamera(player, yaw, pitch);
       const p = vega.root.position;
       const side = Math.sign((p.x - player.x) * Math.cos(yaw) - (p.z - player.z) * Math.sin(yaw)) || 1;
       const gait = follow(step, player, yaw + side * frame.lean, talking, Math.max(1, camera.aspect), frame.lead);

@@ -660,7 +660,7 @@ function use() {
     return;
   }
   // The panel opens at once for the keyboard, but stays clear until the key is down.
-  const landing = world.interact(near, reduced);
+  const landing = world.interact(near, reduced, player, yaw, pitch);
   panel.classList.toggle('pressed', landing);
   clearUntil = landing ? performance.now() + 420 : 0;
   previewed = false;

@@ -65,9 +65,18 @@ def exercise(page: Page, reduced: bool) -> None:
 
     def visit(station: str) -> None:
         page.keyboard.press("m")
-        panel.locator(f'[data-jump="{station}"]').click()
-        expect(page.locator("#use")).to_be_visible()
-        page.keyboard.press("e")
+        destination = panel.locator(f'[data-jump="{station}"]')
+        if station == "gate":
+            # Exercise a map jump and Use in one frame. A stale camera here
+            # would solve the reach from the rover, across the room.
+            destination.evaluate("""button => {
+                button.click();
+                window.dispatchEvent(new KeyboardEvent('keydown', {key: 'e', code: 'KeyE'}));
+            }""")
+        else:
+            destination.click()
+            expect(page.locator("#use")).to_be_visible()
+            page.keyboard.press("e")
         expect(panel).to_be_visible()
         if station in ("main", "gate", "archive"):
             # The panel waits for the finger, but never in reduced motion.
