@@ -191,7 +191,6 @@ function updatePrompt() {
     lunarWorld ? lunarStops[near].name : interaction(near, target, breach);
 }
 function updateMarker() {
-  if (lunarWorld) hud.moon(target, orders[tasks.phase()][0]);
   if (!hud.sight(player.x, player.z, yaw, pitch) || !target) return;
   const { fx, fz } = (lunarWorld ? lunarStops : stations)[target];
   if (lunarWorld) lunarWorld.project(fx, 1.5, fz, markerPoint);
@@ -550,7 +549,7 @@ function updateLunar() {
   target = phase === 'secure' ? null : phase;
   guideKey = null;
   const [stage, goal, detail] = orders[phase];
-  $('stage').textContent = stage;
+  hud.moon(target, stage);
   $('goal').textContent = goal;
   $('detail').textContent = detail;
   $('hud').classList.toggle('danger', incident());

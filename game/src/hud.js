@@ -2,6 +2,7 @@
 // slot, the objective and a plate for events. The first half is plain
 // arithmetic, so the tests can read it without a page.
 import { glyph } from './glyphs.js';
+import { report } from './report.js';
 import { available, stations } from './stations.js';
 import { lunarStops } from './lunar-motion.js';
 import { slotStatus, stationEvent } from './slot.js';
@@ -29,7 +30,7 @@ export function slotView(slot) {
   const { holder, status } = slot ?? {};
   if (!['A', 'B'].includes(holder) || !Object.hasOwn(seats, status)) return null;
   const by = status === 'spent' ? 'on ' : status === 'held' ? 'by ' : 'with ';
-  return { holder, status, word: seats[status], label: 'Last slot, ' + status + ' ' + by + holder };
+  return { holder, status, word: seats[status], label: 'Your last slot, ' + status + ' ' + by + holder };
 }
 
 const plates = {
@@ -49,10 +50,27 @@ export function eventView(words, place) {
 }
 
 // "04 / Gate overlook" counts the mission, but beside a map it reads like the
-// number of a place. Spell the count out and let the name stand alone.
+// number of a place. Spell the count out and let the name stand alone. A log or
+// a finished shift is not a step, so it gets no number.
+export const steps = { station: 8, moon: 3 };
 export function stepView(stage, total) {
-  const [, number, place] = /^(\d+)\s*\/\s*(.+)$/.exec(stage) ?? [];
-  return number ? { step: 'Step ' + Number(number) + ' of ' + total, place } : { step: '', place: stage };
+  const [, number, place] = /^(?:(\d+)|[^/]+?)\s*\/\s*(.+)$/.exec(stage) ?? [];
+  return { step: number ? 'Step ' + Number(number) + ' of ' + total : '', place: place ?? stage };
+}
+
+// Which arrangement fits. Sizes are in rem, so a larger interface scale moves
+// the display to a roomier arrangement in the same way as a smaller window.
+export function layout(width, height, touch) {
+  const narrow = width <= 47.5;
+  const low = height <= 34.4 && width > height || touch && !narrow;
+  return [
+    low ? 'low' : narrow ? 'tall' : 'desk',
+    (touch || narrow) && 'pad',
+    width <= 73.75 && 'mid',
+    low && width <= 50 && 'tight',
+    width <= 21.9 && 'slim',
+    height <= (low ? 23.5 : 42) && 'tiny',
+  ].filter(Boolean).join(' ');
 }
 
 // One plate at a time. A panel or a hidden display keeps the rest waiting.
@@ -219,11 +237,18 @@ export function createHud({ panel, reduced }, doc = document) {
   const $ = id => doc.getElementById(id);
   const root = $('hud'), tape = $('tape'), waypoint = $('waypoint'), marker = $('marker');
   const slab = $('slab'), seat = $('slot'), mark = $('mark');
-  const distance = doc.createTextNode('');
-  waypoint.lastElementChild.append(distance);
-  const scale = createScale({ tape, waypoint, distance });
+  // The scale carries the distance. The objective block has it too, and shows it
+  // when the player has turned the scale off.
+  const metres = doc.createTextNode(''), range = element('span', 'range', ' ');
+  waypoint.lastElementChild.append(metres);
+  const scale = createScale({ tape, waypoint, distance: {
+    set data(text) {
+      metres.data = text;
+      range.firstChild.data = ', ' + text;
+    },
+  } });
   const spot = new Float64Array(3).fill(NaN);
-  let deck, ids = [], nodes = [], goal, told, still, moonStage, resized = true;
+  let deck, ids = [], nodes = [], goal, told, still, fitted = '', resized = true;
 
   // The dialog and the flights only change an attribute, so listen to those.
   const events = createEvents(show, hide);
@@ -240,8 +265,9 @@ export function createHud({ panel, reduced }, doc = document) {
   const engrave = (host, place) => host.replaceChildren(...[glyph(place, doc)].filter(Boolean));
   function show({ words, text, token, tone, mark, status = '' }) {
     Object.assign(slab.dataset, { tone, status, holder: token });
-    const sign = element('span', token ? 'token' : 'sign', token);
-    if (mark) engrave(sign, mark);
+    const sign = element('span', 'sign');
+    if (token) sign.append(report(token, doc));
+    else engrave(sign, mark);
     slab.replaceChildren(sign, element('strong', '', text));
     slab.hidden = false;
     $('event').textContent = words;
@@ -277,25 +303,34 @@ export function createHud({ panel, reduced }, doc = document) {
   }
   function stage(text, total) {
     const { step, place } = stepView(text, total);
-    $('stage').replaceChildren(...(step ? [element('b', '', step), ', '] : []), place);
+    $('stage').replaceChildren(...(step ? [element('b', '', step), ', '] : []), place, range);
   }
 
-  // The scale's width follows the window. Whole pixels keep the cuts even.
-  new ResizeObserver(([{ contentRect: { width } }]) => {
-    if (!width) return;
+  // The window, the interface scale and the pointer decide the arrangement. The
+  // reticle is measured only because its size follows the interface scale.
+  const coarse = doc.defaultView.matchMedia('(pointer: coarse)');
+  function arrange() {
+    if (!root.clientWidth) return;
     const rem = parseFloat(getComputedStyle(doc.documentElement).fontSize);
+    const next = layout(root.clientWidth / rem, root.clientHeight / rem, coarse.matches);
+    if (next !== fitted) root.dataset.fit = fitted = next;
+    resized = true;
+    // Whole pixels keep the cuts on the scale even.
+    const width = tape.parentElement.clientWidth;
+    if (!width) return;
     const step = Math.max(1, Math.round(width / VIEW * 5)) / 5;
     tape.style.setProperty('--deg', step + 'px');
-    scale.fit(step, 1.55 * rem, (width / 2 - 1.3 * rem) / step);
-  }).observe(tape.parentElement);
-  new ResizeObserver(() => { resized = true; }).observe(root);
+    scale.fit(step, 1.95 * rem, (width / 2 - 1.3 * rem) / step);
+  }
+  const sizes = new ResizeObserver(arrange);
+  for (const el of [root, tape.parentElement, $('reticle')]) sizes.observe(el);
+  coarse.addEventListener('change', arrange);
 
   return {
     station(state, breach, found, place, text) {
       visit(stations);
       aim(place);
-      moonStage = undefined;
-      stage(text, 8);
+      stage(text, steps.station);
       nodes.forEach((node, i) => node.classList.toggle('sealed', !available(ids[i], breach)));
       const now = { state, breach, found: found.size };
       const slot = slotStatus(state, breach);
@@ -305,7 +340,7 @@ export function createHud({ panel, reduced }, doc = document) {
         seat.dataset.holder = view.holder;
         seat.dataset.status = view.status;
         seat.setAttribute('aria-label', view.label);
-        seat.querySelector('.token').textContent = view.holder;
+        seat.firstElementChild.replaceChildren(report(view.holder, doc));
         seat.querySelector('strong').textContent = view.word;
       }
       // A fresh shift has no news, and a slot that is held again has no result.
@@ -315,11 +350,9 @@ export function createHud({ panel, reduced }, doc = document) {
       told = now;
     },
     moon(place, text) {
-      if (moonStage === text) return;
-      moonStage = text;
       visit(lunarStops);
       aim(place);
-      stage(text, 3);
+      stage(text, steps.moon);
       seat.hidden = true;
       told = undefined;
       events.clear();

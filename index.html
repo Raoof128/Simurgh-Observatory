@@ -71,7 +71,7 @@
         <button id="pause" aria-label="Pause and settings" aria-keyshortcuts="Escape">Pause <kbd>Esc</kbd></button>
       </nav>
     </div>
-    <div id="bearing" aria-hidden="true">
+    <div id="bearing" data-part="bearing" aria-hidden="true">
       <div class="glass"><div id="tape"></div></div>
       <div id="waypoint" hidden><span></span><b></b></div>
     </div>
@@ -85,23 +85,23 @@
     <div id="marker" aria-hidden="true" hidden></div>
     <p id="event" role="status"></p>
     <div class="field">
-      <div id="slab" aria-hidden="true" hidden></div>
+      <div id="slab" data-part="slab" aria-hidden="true" hidden></div>
       <div id="radio" class="radio" role="status" hidden></div>
       <div id="mission">
         <span id="mark" aria-hidden="true"></span>
         <div>
           <div id="stage"></div>
           <strong id="goal"></strong>
-          <span id="detail"></span>
+          <span id="detail" data-part="detail"></span>
         </div>
       </div>
       <div id="bottom">
         <button id="use" class="prime" aria-keyshortcuts="e" hidden><kbd>E</kbd> <span></span></button>
-        <div id="keys"><kbd>WASD</kbd> Move <i></i> Drag to look</div>
+        <div id="keys" data-part="keys"><kbd>WASD</kbd> Move <i></i> Drag to look</div>
       </div>
-      <div id="slot" role="img" hidden>
-        <span class="seat"><span class="token"></span></span>
-        <span class="reading"><small>Last slot</small><strong></strong></span>
+      <div id="slot" data-part="slot" role="img" hidden>
+        <span class="seat"></span>
+        <span class="reading"><small>Your <span>last </span>slot</small><strong></strong></span>
       </div>
       <div id="pad" aria-label="Touch movement">
         <button data-walk="KeyW" aria-label="Forward">↑</button>
