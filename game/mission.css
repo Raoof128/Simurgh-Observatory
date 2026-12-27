@@ -431,7 +431,7 @@
   .mission-row button { flex-grow: 1; }
 }
 @container (max-width: 31rem) {
-  .mission-console:not([data-scene="solved"]) .mission-pair:not(:has(.mission-lane)) { gap: .55em; grid-template-columns: 1fr; }
+  .mission-console:not([data-scene="solved"], [data-scene="outcome"]) .mission-pair:not(:has(.mission-lane)) { gap: .55em; grid-template-columns: 1fr; }
   .mission-console .mission-title { font-size: 1.6em; }
   .mission-label { letter-spacing: .11em; }
 }

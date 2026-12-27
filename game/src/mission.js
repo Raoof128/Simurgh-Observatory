@@ -221,10 +221,11 @@ export function renderMission(container, state, dispatch, archiveOK, figure, { c
     const filing = [label("Filed 2/2   /   Phase 21   /   Row 1"),
       speak("Left #5 blocked A but held its slot. No room for B at #6. Right #5 retired A’s reservation. At #6–9, A was suppressed and B was reserved, released and received.")];
     const recap = node("details", "history", node("summary", "", "Saved receipts · Left empty  /  Right B ×1"), records(state, true));
-    // After the handover its result comes first. The filing stays right below it.
-    if (!solved) add(...filing, recap);
+    // Once an order has run, its result comes first. The filing stays right below it.
+    const choosing = scene === "contain";
+    if (choosing) add(...filing, recap);
     add(label("Your dispatch · fictional rehearsal"));
-    if (scene === "contain") {
+    if (choosing) {
       add(title("Choose the order for VESPER"),
         note("A is cancelled but holds the last slot. B is approved. C is outside the assignment."),
         box("options", button("IGNORE", "Trust the credential"), button("SHUTDOWN", "Halt all deliveries"), button("ISOLATE", "Isolate C and recheck B")),
@@ -241,7 +242,7 @@ export function renderMission(container, state, dispatch, archiveOK, figure, { c
           "Vesper’s credential worked. A got through after Control cancelled it. Let’s try again."),
         ...(solved ? [] : [row(go("AGAIN", "Try again"), review())]));
     }
-    if (solved) add(...filing, recap);
+    if (!choosing) add(...filing, recap);
   }
   const log = history(state);
   log.open = !!previous?.querySelector("details.mission-history:last-child[open]");

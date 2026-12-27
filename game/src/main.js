@@ -39,7 +39,7 @@ small.addEventListener('change', () => {
   if (panel.open && state.scene === 'trace' && content.querySelector('.mission-console[data-scene="trace"]')) displayMission();
 });
 let focused = true;
-let time = 0, previous = 0, dirty = false, animating = false, locationCue = '', gestureUntil = 0;
+let time = 0, previous = 0, dirty = false, animating = false, locationCue = '', gestureUntil = 0, clearUntil = 0, previewed = false;
 $('intro').textContent = intro;
 
 const active = () => mode === 'play' && !panel.open;
@@ -205,6 +205,7 @@ function openPanel(name, wide = false) {
 function closePanel() {
   if (!panel.open) return;
   panel.close();
+  panel.classList.remove('pressed');
   audio.context(breach, false);
   content.replaceChildren();
   $('radio').setAttribute('aria-hidden', 'false');
@@ -513,7 +514,11 @@ function use() {
   if (!active()) return;
   updatePrompt();
   if (!near) return guide();
-  world.interact(near, reduced);
+  // The panel opens at once for the keyboard, but stays clear until the key is down.
+  const landing = world.interact(near, reduced);
+  panel.classList.toggle('pressed', landing);
+  clearUntil = landing ? performance.now() + 420 : 0;
+  previewed = false;
   gestureUntil = performance.now() + 950;
   dirty = true;
   audio.cue('press');
@@ -592,8 +597,15 @@ function draw(dt) {
     say('hangar');
   }
   audio.tick(dt, speed);
-  if (panel.open && cutaway.mounted && world.inspect) cutaway.draw(world, time, dt, reduced);
-  else {
+  const inspecting = panel.open && cutaway.mounted && world.inspect;
+  // Both views share one canvas. While the panel is still clear the room keeps
+  // it, after a single picture for the close-up.
+  const clear = performance.now() < clearUntil;
+  if (inspecting && !(clear && previewed)) {
+    cutaway.draw(world, time, clear ? 0 : dt, reduced);
+    previewed = true;
+  }
+  if (!inspecting || clear) {
     world.render(time, dt, player, yaw, pitch, speed, !$('radio').classList.contains('enemy') && audio.talking(), reduced);
     updateMarker();
   }
@@ -629,6 +641,19 @@ function unavailable() {
   $('watch').disabled = true;
   $('status').textContent = '3D is unavailable. Try the fixed-view edition or reload with WebGL 2 enabled.';
 }
+// Open the station behind the title, so Enter has little left to wait for.
+let opening;
+function open() {
+  return opening ??= (async () => {
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    world = createWorld(canvas, qualityLow);
+    await world.ready(mode === 'loading');
+  })().catch(error => {
+    world?.dispose();
+    world = opening = undefined;
+    throw error;
+  });
+}
 async function enter() {
   if (mode !== 'title' && mode !== 'film') return;
   movie.pause();
@@ -639,9 +664,13 @@ async function enter() {
   $('enter').disabled = $('watch').disabled = true;
   audio.mode('title');
   audio.enable(sound);
-  await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
   try {
-    world ??= createWorld(canvas, qualityLow);
+    const opened = open();
+    world?.ready(true);
+    await opened;
+    // The picture quality can change on the title screen after loading began.
+    await world.ready(true);
+    if (mode !== 'loading') return;
     player.x = yaw = pitch = time = gestureUntil = 0;
     player.z = 3.35;
     updateMission();
@@ -723,3 +752,5 @@ window.addEventListener('pagehide', event => {
   }
 });
 requestAnimationFrame(frame);
+// Let the title settle first. Enter reports a failure, if there is one.
+setTimeout(() => open().catch(() => {}), 350);

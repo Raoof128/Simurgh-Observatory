@@ -4,6 +4,31 @@
 
 ## 27 December 2026
 
+### Raouf: Visual edition, third integration
+
+Still in progress on `art/last-slot-edition`. The public build on `main` is unchanged.
+
+- Every device now belongs to one maker: satin graphite, thin brass, sunk lapis and one engraved band. This covers the three desks, the flight recorder, the orrery, the service rover, the fuel pumps, the twin receivers, Vega and the seal.
+- The Gate shows its answer as two upright gauges marked **Held** and **Spent**. A is always a square and B a circle, so neither depends on colour. On a phone the whole Gate screen is now in view.
+- The wings are ice blue glass and turn gold only after a good handover. The thirty birds open into a second, larger pair of wings before they land.
+- Daylight casts real shadows on the deck and shafts through the window. The dark floor mirrors the hall. Shadows that have not moved are kept, so a settled arrival view draws 36 calls and about 196,000 triangles, against 278 and 817,274 in the first release.
+- The cockpit and the inbound station are rebuilt for the flight.
+- The station opens behind the title and prepares its shaders together, so less is left to wait for after **Enter station**.
+- One invalid pixel could spread into a black square over a console. The glow now ignores such pixels, and the shading that could produce one is guarded.
+- OpenAI Codex found that a graphics card without floating-point colour lost its picture. That path draws directly now.
+- **Verification** · 172 automated tests passed. In Chromium the full mission passed at 1280 × 720 and 390 × 844 with the new desks and hangar, before the last finish on the wings and Vega and before the new cockpit. The takeover and practice tests last passed before the new desks. The landing test, Low quality, Firefox and WebKit have not been rerun on this revision.
+
+### Raouf: Visual edition, second integration
+
+Still in progress on `art/last-slot-edition`. The public build on `main` is unchanged.
+
+- Six rebuilt sections are in: the ribbed hall and dark stone deck, the Main, Gate and Archive consoles, the hangar bay and aircraft, the orbit with its clouds and city lights, the twin receivers, and the thirty birds of the good ending.
+- Using a console now presses it. The gloved finger lands on the star key, the key sinks and lights, and the panel appears once it is down. With reduced motion the panel opens at once.
+- Both endings keep their choices in reach. After a wrong order the result comes first and its filing notes follow. On phones the two result cards sit side by side.
+- OpenAI Codex added the receiver drills, the decisions journal, the takeover timeline and the slot counter. It also found and fixed the drill that closed on resize and the sky texture that was lost after a flight.
+- Test renders from every checkout now wait in one fair queue.
+- **Verification** · 135 automated tests passed. In Chromium the full mission passed at 1280 × 720, and the takeover test passed at 1280 × 720 with full motion and at 390 × 844 with reduced motion. The full mission on a phone, the landing test, Low quality, Firefox and WebKit have not been rerun on this revision.
+
 ### Raouf: Visual edition, first integration
 
 This is work in progress on the `art/last-slot-edition` branch. The public build on `main` is unchanged.
