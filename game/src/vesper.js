@@ -7,6 +7,6 @@ export const vesperLines = {
   trade: 'Bring your credential to the window rail. I’ll let you back through.',
   rail: 'Your sister wants to hear those footsteps again. So do you.',
   halt: 'An empty inbox. Exactly as you ordered.',
-  escaped: 'I sent A. You told the gate to trust me.',
+  escaped: 'I sent A. You told the gate to trust me. The station answers to me now.',
   end: 'B arrived. C is still here. I gave your sister my word.',
 };

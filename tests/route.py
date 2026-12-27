@@ -1,8 +1,8 @@
 """Exercise the bundled game offline through its public controls.
 
-After npm run build, install Python Playwright and its Chromium browser, then run
-python tests/route.py --screens /path/to/results
-python tests/route.py --width 390 --height 844 --screens /path/to/results
+Build the game and install Playwright with the desired engine first.
+Run python3 tests/route.py for Chromium. Use --engine firefox or --engine webkit
+to repeat the same route. Add --low to select Low detail through the game menu.
 """
 
 import argparse
@@ -24,7 +24,7 @@ ENTRY = Path(__file__).resolve().parents[1] / "index.html"
 TIMEOUT_MS = 20_000
 
 
-def exercise(page: Page, snapshot: Callable[[str], None]) -> None:
+def exercise(page: Page, snapshot: Callable[[str], None], *, low: bool = False) -> None:
     panel = page.locator("#panel")
     use = page.locator("#use")
     content = panel.locator("#content")
@@ -78,6 +78,22 @@ def exercise(page: Page, snapshot: Callable[[str], None]) -> None:
     page.locator("#enter").click()
     expect(page.locator("#map")).to_be_visible()
     expect(use).to_be_hidden()
+    if low:
+        # Select detail through the pilot's controls, including on a device
+        # which already started on Low. Never infer the setting from its size.
+        page.keyboard.press("Escape")
+        detail = panel.get_by_role("button", name=re.compile(r"^Detail · (High|Low)$"))
+        expect(detail).to_be_visible()
+        if detail.text_content() == "Detail · High":
+            detail.click()
+        expect(detail).to_have_text("Detail · Low")
+        panel.get_by_role("button", name="Resume", exact=True).click()
+        expect(panel).to_be_hidden()
+        # Verify the renderer changed too. CSS sizing hides the actual buffer.
+        width, height = page.locator("#world").evaluate("c => [c.width, c.height]")
+        if not (width > 0 and height > 0 and width * height <= 640_000):
+            raise AssertionError(f"Unexpected Low detail buffer {width} × {height}")
+        print(f"Low detail selected through Pause, buffer {width} × {height}", flush=True)
     snapshot("arrival")
     page.keyboard.press("l")
     expect(panel).to_contain_text("0 OF 4")
@@ -215,13 +231,18 @@ def run(args: argparse.Namespace) -> None:
         args.screens.mkdir(parents=True, exist_ok=True)
     expect.set_options(timeout=TIMEOUT_MS)
     with sync_playwright() as playwright:
-        browser = playwright.chromium.launch(
-            headless=True,
-            executable_path=args.browser,
-            args=["--use-angle=metal", "--enable-gpu"] if args.metal else [
-                "--enable-unsafe-swiftshader", "--use-angle=swiftshader"
-            ],
-        )
+        engine = {
+            "chromium": playwright.chromium,
+            "firefox": playwright.firefox,
+            "webkit": playwright.webkit,
+        }[args.engine]
+        flags = []
+        if args.engine == "chromium":
+            flags = (
+                ["--use-angle=metal", "--enable-gpu"] if args.metal
+                else ["--enable-unsafe-swiftshader", "--use-angle=swiftshader"]
+            )
+        browser = engine.launch(headless=True, executable_path=args.browser, args=flags)
         try:
             page = browser.new_page(
                 viewport={"width": args.width, "height": args.height},
@@ -248,7 +269,7 @@ def run(args: argparse.Namespace) -> None:
                     page.screenshot(path=args.screens / file)
 
             try:
-                exercise(page, snapshot)
+                exercise(page, snapshot, low=args.low)
                 if errors:
                     raise AssertionError("Check browser errors")
             except Exception:
@@ -260,7 +281,7 @@ def run(args: argparse.Namespace) -> None:
                     print(f"Screenshot failed. {error}", file=sys.stderr)
                 raise
             size = f"{args.width} × {args.height}"
-            print(f"Passed on Chromium {browser.version} at {size}")
+            print(f"Passed on {engine.name} {browser.version} at {size}")
         finally:
             browser.close()
 
@@ -270,9 +291,13 @@ if __name__ == "__main__":
     parser.add_argument("--width", type=int, default=1280)
     parser.add_argument("--height", type=int, default=720)
     parser.add_argument("--screens", type=Path, help="Optional screenshot directory")
-    parser.add_argument("--browser", type=Path, help="Optional Chromium executable")
+    parser.add_argument("--engine", choices=("chromium", "firefox", "webkit"), default="chromium")
+    parser.add_argument("--browser", type=Path, help="Optional executable for the selected engine")
+    parser.add_argument("--low", action="store_true", help="Select Low detail before walking")
     parser.add_argument("--metal", action="store_true", help="Use hardware Metal on macOS")
     options = parser.parse_args()
     if min(options.width, options.height) < 1:
         parser.error("Width and height must be positive")
+    if options.metal and options.engine != "chromium":
+        parser.error("--metal is a Chromium launch option")
     run(options)
