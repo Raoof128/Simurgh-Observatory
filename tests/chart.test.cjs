@@ -3,8 +3,8 @@ const assert = require('node:assert/strict');
 
 const deck = () => import('../game/src/chart.js');
 const moon = () => import('../game/src/lunar-chart.js');
-// The room left for the plan on a desk, a large desk, a phone and a phone on its side.
-const faces = [['wide', 1280, 612, 16], ['wide', 1920, 945, 20], ['tall', 390, 535, 16], ['short', 844, 328, 16]];
+// The room left for the plan on a desk, a large desk, a tablet, a phone and a phone on its side.
+const faces = [['wide', 1280, 612, 16], ['wide', 1920, 945, 20], ['wide', 1024, 660, 16], ['tall', 390, 535, 16], ['short', 844, 328, 16]];
 
 test('the lens keeps starboard to the right, the hangar below and height above', async () => {
   const { lens } = await deck();
@@ -31,6 +31,7 @@ test('the shape of the face follows the screen', async () => {
   assert.equal(shapeOf(1920, 945, 20), 'wide');
   assert.equal(shapeOf(390, 720), 'tall');
   assert.equal(shapeOf(844, 328), 'short');
+  assert.equal(shapeOf(853, 379), 'short');
   assert.equal(shapeOf(640, 272), 'short');
 });
 
@@ -116,6 +117,35 @@ test('a place says what is there, and seals exactly when the lock does', async (
   assert.equal(arrived.state, 'target');
   assert.equal(arrived.status, 'Objective, you are here');
   assert.equal(account('gate', { target: 'main', near: 'gate', found: new Set(), breach: '' }).state, 'here');
+});
+
+test('the last line offers travel only where it leads somewhere', async () => {
+  const { account, deckOrder } = await deck(), { lunarAccount, lunarOrder } = await moon();
+  const { available, objective } = await import('../game/src/stations.js');
+  const travel = 'Choose it to go there.', found = new Set();
+  for (const breach of ['', 'recorder', 'rover', 'rail']) for (const near of [null, ...deckOrder]) for (const id of deckOrder) {
+    const { go, status, kind, now } = account(id, { target: breach || 'main', near, found, breach });
+    if (!available(id, breach)) assert.match(go, /^The lab crossing is sealed, so you cannot go there yet\.$/);
+    else assert.equal(go, id === near ? 'You are here.' : travel);
+    // The label on the plan says where the pilot is. The detail area says it once, in its last line.
+    assert.ok(!/you are here/i.test(kind));
+    assert.equal(/you are here/i.test(status), id === near && available(id, breach));
+    // A lockdown repeats the order on the pilot's display and adds nothing to it.
+    if (breach && id === breach) assert.equal(now, objective('', breach, found)[2] + '.');
+  }
+  for (const near of [null, ...lunarOrder]) for (const id of lunarOrder) {
+    assert.equal(lunarAccount(id, { target: 'relay', near }).go, id === near ? 'You are here.' : travel);
+  }
+});
+
+test('no description gives away what a flight log says', async () => {
+  const { account } = await deck(), { logs } = await import('../game/src/logs.js');
+  const common = /^(the|a|an|and|of|to|in|it|is|its|on|with|under|your|you|here|along|by|was|at|for|have|has|log|flight|window|orrery|pumps|three|station)$/;
+  const words = text => text.toLowerCase().match(/[a-z]+/g).filter(word => !common.test(word));
+  for (const [id, { title, body }] of Object.entries(logs)) for (const found of [new Set(), new Set([id])]) {
+    const { what, now, status } = account(id, { target: 'main', near: null, found, breach: '' }), told = new Set(words(title + ' ' + body));
+    assert.deepEqual(words([what, now, status].join(' ')).filter(word => told.has(word)), [], `${id} repeats its own log`);
+  }
 });
 
 test('the lunar consoles read as one sequence', async () => {

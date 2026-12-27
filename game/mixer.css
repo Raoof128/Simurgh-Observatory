@@ -1,66 +1,21 @@
-.audio-mixer {
-  border-block: 1px solid #ba935c80;
-  padding-inline: .25rem;
-}
-.audio-mixer summary {
-  display: flex;
-  align-items: center;
-  min-height: 48px;
-  gap: .9rem;
-  cursor: pointer;
-  color: var(--gold);
-  font-weight: 550;
-  list-style: none;
-  touch-action: manipulation;
-}
-.audio-mixer summary::-webkit-details-marker {display: none}
-.audio-mixer summary::before {
-  content: '';
-  width: 1.2rem;
-  height: 1rem;
-  background:
-    linear-gradient(currentColor, currentColor) left center / 2px 40% no-repeat,
-    linear-gradient(currentColor, currentColor) 33% center / 2px 82% no-repeat,
-    linear-gradient(currentColor, currentColor) 66% center / 2px 56% no-repeat,
-    linear-gradient(currentColor, currentColor) right center / 2px 100% no-repeat;
-}
+.audio-mixer summary {display:flex; align-items:center; gap:.6rem; min-height:44px; font-size:var(--body); font-weight:500; line-height:1.25}
 .audio-mixer summary::after {
-  content: '';
-  margin: 0 .4rem .2rem auto;
-  width: .5rem;
-  height: .5rem;
-  border: solid currentColor;
-  border-width: 0 2px 2px 0;
-  transform: rotate(45deg);
+  content:""; margin:0 .4rem .2rem auto; width:.5rem; height:.5rem;
+  border:solid var(--gold); border-width:0 2px 2px 0; transform:rotate(45deg)
 }
-.audio-mixer[open] summary::after {transform: rotate(225deg); margin-block: .2rem 0}
-.audio-mixer summary:is(:hover, :focus-visible) {color: var(--ice)}
+.audio-mixer[open] summary::after {transform:rotate(225deg); margin-block:.2rem 0}
+.audio-mixer summary:hover {color:var(--ice)}
 .audio-mixer label {
-  display: grid;
-  grid-template-columns: 4.8em minmax(0, 1fr) 3em;
-  gap: clamp(.5rem, 2vw, 1rem);
-  align-items: center;
-  font-size: .96rem;
+  display:grid; grid-template-columns:5.4rem minmax(0,1fr) 3.2rem; gap:clamp(.5rem,2vw,1rem);
+  align-items:center; font-size:var(--body)
 }
-.audio-mixer label span {
-  color: var(--ice);
-  text-align: right;
-  font: .88rem var(--mono);
-}
-.audio-mixer button {
-  display: block;
-  margin: .5rem 0 .85rem auto;
-  min-height: 44px;
-  padding: .45rem 1rem;
-}
+.audio-mixer label span {color:var(--ice); text-align:right; font-variant-numeric:tabular-nums}
+/* Reset shares the line with the name of the levels it resets. */
+.audio-mixer {position:relative}
+.audio-mixer button {position:absolute; top:0; right:2.1rem; padding:.3rem .9rem; font-size:var(--note)}
 .audio-mixer input {
-  margin: 0;
-  min-width: 0;
-  width: 100%;
-  height: 44px;
-  cursor: pointer;
-  touch-action: pan-y;
-  accent-color: var(--gold);
+  margin:0; min-width:0; width:100%; height:44px; cursor:pointer;
+  touch-action:pan-y; accent-color:var(--gold)
 }
 
 /* Keep native high-contrast sliders. Elsewhere, align each graduation to
@@ -90,40 +45,4 @@
     border-radius: 3px;
     background: var(--handle);
   }
-}
-
-#transmissions {border-block: 1px solid #b9976166}
-#transmissions summary {
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  min-height: 48px;
-  color: var(--ice);
-  gap: .85rem;
-}
-#transmissions summary span {margin-left: auto; font: .88rem var(--mono)}
-#transmissions summary::after {content: '+'; color: var(--gold)}
-#transmissions[open] summary::after {content: '−'}
-#transmissions ol {margin: 0; padding: 0; list-style: none}
-#transmissions li {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  gap: .24rem .9rem;
-  align-items: center;
-  border-top: 1px solid #8ab2c337;
-  padding-block: .85rem;
-}
-#transmissions b {font-weight: 550; color: var(--ice)}
-#transmissions [aria-current] button {color: var(--gold); border-color: currentColor}
-#transmissions li:has([data-speaker="Vesper"]) b {color: #ffad80}
-#transmissions li p {margin: 0; line-height: 1.36}
-#transmissions button {
-  grid-area: 1/2/3/3;
-  min-height: 44px;
-  margin: 0;
-  padding: .52em .9em;
-}
-@media (max-width: 460px) {
-  #transmissions li p {grid-column: 1/-1}
-  #transmissions button {grid-area: 1/2}
 }

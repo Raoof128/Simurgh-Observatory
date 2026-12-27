@@ -24,6 +24,9 @@ import { intro, logs, epilogue } from './logs.js';
 import { captions } from './captions.js';
 import { createCutaway } from './cutaway.js';
 import { glyph } from './glyphs.js';
+import { createHud } from './hud.js';
+import { createPreferences, renderSettings } from './settings.js';
+import { discovery, lead, latest, rack, settle, tile } from './rack.js';
 
 const $ = id => document.getElementById(id);
 const model = globalThis.SimGame;
@@ -37,12 +40,15 @@ let replay, approach, dismissBrief, moonWindow, moonbase, lunarWorld;
 let shutdownUntil = 0;
 const tasks = createLunarTasks();
 const incident = () => lunarWorld ? tasks.phase() !== 'secure' : !!breach;
+const prefs = createPreferences();
 // Small touch devices can opt into the reflection and shadow passes in Settings.
-let qualityLow = matchMedia('(pointer:coarse)').matches && innerWidth < 900;
+let qualityLow = prefs.detail ? prefs.detail === 'low' : matchMedia('(pointer:coarse)').matches && innerWidth < 900;
 const motion = matchMedia('(prefers-reduced-motion: reduce)');
-let reduced = motion.matches, sound = true;
-motion.addEventListener('change', event => { reduced = event.matches; dirty = true; });
+// A saved Full never overrules a system that asks for less motion.
+let reduced = motion.matches || prefs.motion === 'reduced', sound = true;
+motion.addEventListener('change', event => { reduced = event.matches || prefs.get('motion') === 'reduced'; dirty = true; });
 const cutaway = createCutaway();
+const hud = createHud({ panel, reduced: () => reduced });
 // Phones in either orientation read the trace from the compact pair of gates.
 const small = matchMedia('(max-width: 760px), (max-height: 540px)');
 small.addEventListener('change', () => {
@@ -101,6 +107,7 @@ const audio = createAudio(movie, (name, text, key) => {
   $('radio').setAttribute('aria-hidden', String(panel.open));
 });
 const say = audio.say;
+for (const [key, level] of Object.entries(prefs.levels ?? {})) audio.setLevel(key, level);
 const circuit = createCircuit();
 const shift = createShift(model);
 const incursion = createIncursion(pose => {
@@ -124,6 +131,7 @@ const practice = createPractice({
 function toggleSound() {
   sound = !sound;
   audio.enable(sound);
+  prefs.set({ sound });
   for (const el of document.querySelectorAll('[data-sound]')) {
     el.textContent = sound ? 'Sound on' : 'Sound off';
     el.setAttribute('aria-pressed', String(sound));
@@ -133,6 +141,7 @@ for (const el of document.querySelectorAll('[data-sound]')) {
   el.setAttribute('aria-pressed', 'true');
   el.onclick = toggleSound;
 }
+if (prefs.sound === false) toggleSound();
 
 function updateMission() {
   const transfer = state.scene === 'solved' && !breach;
@@ -144,7 +153,7 @@ function updateMission() {
   guideKey = transfer ? (found.has('plane') ? null : 'plane') : key;
   audio.context(incident(), panel.open);
   $('hud').classList.toggle('danger', !!breach);
-  $('stage').textContent = stage;
+  hud.station(state, breach, found, target, stage);
   $('goal').textContent = goal;
   $('detail').textContent = detail;
   $('journal').classList.toggle('has-logs', found.size > 0);
@@ -156,19 +165,20 @@ function updateMission() {
   updatePrompt();
   $('use').querySelector('span').textContent = interaction(near, target, breach);
 }
+// A pilot who has not moved is still near the same console.
+const stood = new Float64Array(3).fill(NaN);
+let stoodBehind;
 function updatePrompt() {
-  if (lunarWorld) {
-    const next = nearOnMoon(player, yaw);
-    if (next !== near) {
-      near = next;
-      $('use').hidden = !near;
-      $('hud').classList.toggle('in-reach', !!near);
-      $('use').querySelector('span').textContent = near ? lunarStops[near].name : '';
-    }
-    return;
-  }
+  if (near !== undefined && stood[0] === player.x && stood[1] === player.z && stood[2] === yaw &&
+      stoodBehind === breach) return;
+  stood[0] = player.x;
+  stood[1] = player.z;
+  stood[2] = yaw;
+  stoodBehind = breach;
   let current = null, score = -Infinity;
-  for (const [id, spot] of entries) {
+  if (lunarWorld) current = nearOnMoon(player, yaw);
+  else for (let i = 0; i < entries.length; i++) {
+    const id = entries[i][0], spot = entries[i][1];
     // Only seal the return crossing after the player has stepped fully inside.
     if (!available(id, breach) || (spot.lab && player.z > -4.02)) continue;
     const distance = Math.hypot(spot.x - player.x, spot.z - player.z);
@@ -179,39 +189,22 @@ function updatePrompt() {
     const weight = alignment - distance * .5;
     if (weight > score) { current = id; score = weight; }
   }
-  if (near !== current) {
-    near = current;
-    if (near && near === target && mode === 'play') {
-      audio.arrive(guideKey);
-    }
-    $('use').hidden = !near;
-    $('hud').classList.toggle('in-reach', Boolean(near));
-    $('use').querySelector('span').textContent = interaction(near, target, breach);
-  }
+  if (near === current) return;
+  near = current;
+  if (!lunarWorld && near && near === target && mode === 'play') audio.arrive(guideKey);
+  $('use').hidden = !near;
+  $('hud').classList.toggle('in-reach', !!near);
+  $('use').querySelector('span').textContent = !near ? '' :
+    lunarWorld ? lunarStops[near].name : interaction(near, target, breach);
 }
 function updateMarker() {
-  const el = $('marker');
-  el.hidden = !target || target === near;
-  if (el.hidden) return;
-  const spot = lunarWorld ? lunarStops[target] : stations[target];
-  const dx = spot.fx - player.x, dz = spot.fz - player.z;
-  const distance = Math.hypot(dx, dz);
-  const side = dx * Math.cos(yaw) - dz * Math.sin(yaw);
-  const behind = dx * Math.sin(yaw) + dz * Math.cos(yaw) >= 0;
-  if (lunarWorld) lunarWorld.project(spot.fx, 1.5, spot.fz, markerPoint);
-  else markerPoint.set(spot.fx, target === 'main' ? 1.28 : 1.83, spot.fz).project(world.camera);
-  const x = behind ? (side >= 0 ? 2 : -2) : markerPoint.x;
-  const y = behind ? 0 : markerPoint.y;
-  const arrow = x < -.79 ? 'left' : x > .79 ? 'right' : y > .6 ? 'up' : y < -.52 ? 'down' : '';
-  const legend = distance.toFixed(1) + ' m';
-  const reading = el.lastElementChild;
-  if (reading.textContent !== legend) reading.textContent = legend;
-  if (el.dataset.bearing !== arrow) el.dataset.bearing = arrow;
-  // Keep the reticle legible when it crosses the objective directly.
-  el.classList.toggle('centered', !arrow && Math.abs(x) < .09 && Math.abs(y) < .26);
-  const margin = Math.min(62, innerWidth * .18);
-  el.style.left = Math.max(margin, Math.min(innerWidth - margin, (x + 1) * .5 * innerWidth)) + 'px';
-  el.style.top = Math.max(.25, Math.min(.73, .5 - .5 * y)) * innerHeight + 'px';
+  if (!hud.sight(player.x, player.z, yaw, pitch) || !target) return;
+  const { fx, fz } = (lunarWorld ? lunarStops : stations)[target];
+  if (lunarWorld) lunarWorld.project(fx, 1.5, fz, markerPoint);
+  else markerPoint.set(fx, target === 'main' ? 1.28 : 1.83, fz).project(world.camera);
+  // The projection mirrors a point behind the pilot, so ask the deck instead.
+  const behind = (fx - player.x) * Math.sin(yaw) + (fz - player.z) * Math.cos(yaw) >= 0;
+  hud.point(markerPoint.x, markerPoint.y, behind || target === near);
 }
 function openPanel(name, wide = false, face = '') {
   controls.reset();
@@ -301,10 +294,12 @@ function jump(id) {
   closePanel();
   audio.cue('shutter');
 }
-function showMemory(play = false) {
-  label('h3', epilogue.title);
-  label('p', epilogue.body);
-  button('Play the window recording', audio.memory);
+function showMemory(play = false, parent = content) {
+  const sheet = label('article', '', parent);
+  sheet.className = 'page memory';
+  label('h3', epilogue.title, sheet);
+  label('p', epilogue.body, sheet);
+  button('Play the window recording', audio.memory, sheet);
   if (play) audio.memory();
 }
 
@@ -323,61 +318,75 @@ function historyEntry({ name, text, key }) {
   replayLine.setAttribute('aria-label', 'Replay ' + name + ' · ' + text);
   return item;
 }
-function radioHistory() {
-  const log = label('details', '');
+function radioHistory(parent = content) {
+  const log = label('details', '', parent);
   log.id = 'transmissions';
+  // A phone keeps the recordings in view and opens the radio on request.
+  log.open = !small.matches;
   const header = label('summary', 'Radio history', log);
   label('span', String(transmissions.length), header);
   const list = label('ol', '', log);
   for (const line of transmissions) list.prepend(historyEntry(line));
+  settle(list);
 }
-function drills() {
-  button('Receiver drills', () => practice.visit(state.scene === 'solved')).dataset.drills = '';
+function drills(parent = content) {
+  button('Receiver drills', () => practice.visit(state.scene === 'solved'), parent).dataset.drills = '';
 }
 function appendDecisions(record, entries) {
   // While this panel is open the only new topic can be the aftermath.
   const displayed = record.querySelectorAll('p').length;
   for (const entry of entries.slice(displayed)) {
     const row = label('p', '', record);
-    label('strong', entry.title + ' · ', row);
+    label('strong', entry.title + ' ', row);
     row.append(entry.body);
   }
+  record.querySelector('summary span').textContent = String(entries.length);
 }
-function decisions() {
-  const { guidance, entries } = shift.summary();
-  if (guidance) label('p', guidance);
+function decisions(parent = content) {
+  const { entries } = shift.summary();
   if (!entries.length) return;
-  const record = label('details', '');
+  const record = label('details', '', parent);
   record.dataset.shift = '';
-  record.className = 'mission-history';
-  label('summary', 'Decisions this shift', record);
+  label('span', '', label('summary', 'Decisions this shift', record));
   appendDecisions(record, entries);
 }
 function journal() {
   if (!active()) return;
   openPanel('Engineer’s log', true, 'log');
-  content.classList.add('journal');
-  label('small', 'CURRENT ORDER');
-  label('h3', $('goal').textContent);
-  label('p', $('detail').textContent);
-  radioHistory();
-  if (lunarWorld && tasks.phase() === 'secure') button('Read the last message', endLunar);
-  decisions();
-  if (!lunarWorld) drills();
-  const header = label('small', 'FLIGHT RECORDINGS    /    ' + found.size + ' OF 4');
-  header.className = 'log-divider';
-  for (const [id, log] of Object.entries(logs)) {
-    const entry = label(found.has(id) ? 'details' : 'div', '');
-    entry.className = 'entry';
-    const title = label(found.has(id) ? 'summary' : 'span', '', entry);
-    label('b', stations[id].name, title);
-    label('span', found.has(id) ? log.title : 'Unrecovered', title);
-    if (found.has(id)) label('p', log.body, entry);
+  const screen = label('div', '');
+  screen.className = 'folio log';
+  const { words, actions } = lead(screen, {
+    place: target, title: $('goal').textContent, detail: $('detail').textContent,
+  });
+  const { guidance } = shift.summary();
+  if (guidance) label('p', guidance, words).className = 'hint';
+  const last = lunarWorld && tasks.phase() === 'secure';
+  if (last) button('Read the last message', endLunar, actions).className = 'prime';
+  const chart = button('Open deck map', () => { closePanel(); map(); }, actions);
+  if (!last) chart.className = 'prime';
+
+  const board = label('div', '', screen);
+  board.className = 'board';
+  const complete = found.size === 4 && state.scene === 'solved';
+  const shelf = rack(board, {
+    found, breach, away: !!lunarWorld, still: reduced, open: complete ? null : latest(found),
+    find(id) {
+      closePanel();
+      map();
+      content.querySelector(`[data-jump="${id}"]`)?.focus();
+    },
+  });
+  if (complete) showMemory(false, shelf);
+  const ledger = label('div', '', board);
+  ledger.className = 'ledger';
+  radioHistory(ledger);
+  decisions(ledger);
+  if (!lunarWorld) {
+    const practiceRow = label('div', '', ledger);
+    practiceRow.className = 'practice';
+    drills(practiceRow);
+    label('span', 'Try a dispatch and check what the crew receives.', practiceRow);
   }
-  if (found.size === 4 && state.scene === 'solved') {
-    showMemory();
-  }
-  button('Open deck map', () => { closePanel(); map(); }).className = 'prime';
 }
 function guide() {
   if (!active()) return;
@@ -396,37 +405,32 @@ function pause() {
   mode = 'paused';
   audio.stop();
   openPanel('Shift paused', true, 'settings');
-  label('h3', 'Engineer’s field guide');
-  label('p', 'Move with WASD and hold Shift to run. Drag or use the arrow keys to look. Press F for mouse look and Esc to release it. On touchscreens, hold the directional buttons and swipe the view.');
-  label('p', 'Press E to inspect a nearby station. M opens the map. V turns you toward your objective. L opens the log. Your progress lasts until you restart or reload.');
-  const actions = label('div', '');
-  actions.className = 'row';
-  button('Resume', closePanel, actions).className = 'prime';
-  const volume = button(sound ? 'Sound on' : 'Sound off', toggleSound, actions);
-  volume.dataset.sound = '';
-  volume.setAttribute('aria-pressed', String(sound));
-  button(qualityLow ? 'Detail · Low' : 'Detail · High', event => {
-    qualityLow = !qualityLow;
-    (lunarWorld || world).resize(qualityLow);
-    event.currentTarget.textContent = qualityLow ? 'Detail · Low' : 'Detail · High';
-  }, actions);
-  button(reduced ? 'Motion · Reduced' : 'Motion · Full', event => {
-    reduced = !reduced;
-    event.currentTarget.textContent = reduced ? 'Motion · Reduced' : 'Motion · Full';
-  }, actions);
-  button('Restart…', confirmReset, actions);
-  createMixer(content, audio);
-  label('small', 'Fictional incident. Vega and Vesper use scripted dialogue and synthetic voices. Vesper speaks aloud at the lunar base.');
+  renderSettings(content, {
+    prefs, audio, resume: closePanel, restart: confirmReset,
+    sound: { on: () => sound, toggle: toggleSound },
+    detail: {
+      low: () => qualityLow,
+      toggle() { qualityLow = !qualityLow; (lunarWorld || world).resize(qualityLow); },
+    },
+    motion: { reduced: () => reduced, toggle() { reduced = !reduced; } },
+    room: { canvas, draw: () => draw(0) },
+  });
 }
 function confirmReset() {
   mode = 'paused';
   audio.stop();
   openPanel('Restart shift?');
-  label('p', 'This clears the investigation and your flight logs.');
-  const row = label('div', '');
+  const screen = label('div', '');
+  screen.className = 'restart';
+  const held = label('div', '', screen);
+  held.className = 'held';
+  for (const id of Object.keys(logs)) held.append(tile(id, found.has(id)));
+  label('p', 'This clears the investigation and your flight logs.', screen);
+  label('p', 'Your settings stay as they are.', screen);
+  const row = label('div', '', screen);
   row.className = 'row';
-  button('Keep playing', closePanel, row);
-  button('Clear and return to title', resetShift, row);
+  button('Keep playing', closePanel, row).className = 'prime';
+  button('Clear and return to title', resetShift, row).className = 'clears';
 }
 
 function resetShift() {
@@ -456,7 +460,7 @@ function resetShift() {
 }
 function displayMission() {
   cutaway.describe(model.lanes(state), spentSlots(state));
-  renderMission(content, state, dispatch, archiveOK, cutaway.figure, { compact: small.matches, reduced });
+  renderMission(content, state, dispatch, archiveOK, cutaway.view(small.matches), { compact: small.matches, reduced });
   // Both consequences play out in the window, so their results move to the lower edge.
   panel.classList.toggle('vista', state.scene === 'solved' || (state.scene === 'outcome' && state.policy === 'IGNORE'));
   dirty = true;
@@ -504,7 +508,11 @@ function dispatch(action) {
   }
   displayMission();
   const samePanel = state.scene === prior.scene;
-  if (!samePanel) panel.scrollTop = 0;
+  if (!samePanel) {
+    panel.scrollTop = 0;
+    // A keyboard pilot on a short screen still sees where the focus went.
+    content.querySelector(':focus-visible')?.scrollIntoView({ block: 'nearest' });
+  }
   if (state.scene === 'proof' && state.feedback) {
     content.querySelector('[role=alert]')?.scrollIntoView({ block: 'nearest' });
     say(state.pick === 'BRIGHT' ? 'compare' : 'hint');
@@ -572,7 +580,7 @@ function updateLunar() {
   target = phase === 'secure' ? null : phase;
   guideKey = null;
   const [stage, goal, detail] = orders[phase];
-  $('stage').textContent = stage;
+  hud.moon(target, stage);
   $('goal').textContent = goal;
   $('detail').textContent = detail;
   $('hud').classList.toggle('danger', incident());
@@ -728,9 +736,7 @@ function use() {
     const fresh = !found.has(id);
     found.add(id);
     updateMission();
-    label('h3', logs[id].title);
-    label('p', logs[id].body);
-    label('small', 'Engineer’s journal  ·  ' + found.size + ' of 4 logs recovered');
+    discovery(content, { id, found, still: reduced });
     if (id === 'plane') {
       label('h3', 'Lunar transfer');
       if (state.scene === 'solved' && !breach) {
@@ -774,7 +780,7 @@ function draw(dt) {
   const speed = dt > 0 ? Math.hypot(player.x - x, player.z - z) / dt : 0;
   if (walking) {
     updatePrompt();
-    if (speed > .1) $('keys').hidden = true;
+    if (speed > .1 && !$('keys').hidden) $('keys').hidden = true;
   }
   if (!lunarWorld && walking && player.z > 5 && !locationCue && !breach && !audio.talking()) {
     locationCue = 'hangar';

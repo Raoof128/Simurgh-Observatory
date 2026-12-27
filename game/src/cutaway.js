@@ -4,14 +4,15 @@
 export function createCutaway() {
   const figure = document.createElement('figure');
   const canvas = document.createElement('canvas');
-  const caption = document.createElement('figcaption');
+  const words = document.createElement('p');
   const lines = [document.createElement('span'), document.createElement('span')];
   figure.className = 'mission-cutaway';
   figure.hidden = true;
   canvas.setAttribute('aria-hidden', 'true');
-  caption.setAttribute('role', 'status');
-  caption.append(...lines);
-  figure.append(canvas, caption);
+  words.className = 'mission-words';
+  words.setAttribute('role', 'status');
+  words.append(...lines);
+  figure.append(canvas, words);
   const context = canvas.getContext('2d', { alpha: false });
 
   function describe(lanes, spent) {
@@ -34,7 +35,13 @@ export function createCutaway() {
     const crop = world.inspect(time, dt, still, w / h);
     context.drawImage(world.renderer.domElement, crop.x, crop.y, crop.width, crop.height, 0, 0, w, h);
   }
-  return { figure, describe, draw, get mounted() { return figure.isConnected; } };
+  // A small screen has no room for the picture. A step is still read aloud there.
+  function view(small) {
+    if (small) return words;
+    if (!figure.contains?.(words)) figure.append(words);
+    return figure;
+  }
+  return { figure, view, describe, draw, get mounted() { return figure.isConnected; } };
 }
 
 export function reading(lane, side, spent = false) {
