@@ -296,6 +296,11 @@ function upholstery(uniforms) {
         uniform vec4 beacon;
         varying vec4 vFinish;
         varying vec4 vPlace;
+        // The shared room environment, fitted to its two softest levels. The cabin
+        // covers half the screen, where looking it up per pixel is the largest cost.
+        float room(vec3 d) {
+          return max(.35, 1.04 + .02 * d.x + .706 * d.y + .439 * d.z + .297 * d.y * d.y - .48 * d.x * d.x);
+        }
         // What polished parts see: a dark cabin behind the seat, and ahead a
         // black sky over the limb, warm to port where the Sun is.
         vec3 sunrise(vec3 r, float rough) {
@@ -311,13 +316,13 @@ function upholstery(uniforms) {
       .replace('#include <color_fragment>', /* glsl */`#include <color_fragment>
         float kind = floor(vFinish.z + .5);
         vec4 grain = texture2D(hide, vUv * .92);
-        vec4 broad = texture2D(hide, vUv * .52);
         float rise = 0., sheen = vFinish.y, metal = vFinish.x;
         if (kind == 1.) {
           rise = grain.r * .14;
           diffuseColor.rgb *= .84 + .2 * grain.r;
           sheen += .1 * (1. - grain.r);
         } else if (kind == 2.) {
+          vec4 broad = texture2D(hide, vUv * .52);
           rise = broad.g * .4 + grain.r * .05;
           diffuseColor.rgb *= mix(vec3(.52, .42, .35), vec3(1.), broad.g) * (.93 + .09 * grain.r);
           sheen += .22 * (1. - broad.g);
@@ -366,6 +371,11 @@ function upholstery(uniforms) {
           vec3 slope = sign(det) * (dFdx(rise) * across + dFdy(rise) * down);
           normal = normalize(abs(det) * normal - slope * 1.15);
         }`)
+      .replace('#include <lights_fragment_maps>', /* glsl */`
+        #ifdef USE_ENVMAP
+          iblIrradiance += PI * envMapIntensity * room(geometryNormal);
+          radiance += envMapIntensity * room(reflect(-geometryViewDir, geometryNormal));
+        #endif`)
       .replace('#include <aomap_fragment>', /* glsl */`
         // Daylight comes in over the glareshield, so faces turned towards the
         // seat stand in the shade of the cabin and the footwell is dark.
