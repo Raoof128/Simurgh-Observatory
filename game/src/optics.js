@@ -93,14 +93,15 @@ export function createOptics(renderer, scene) {
       gl_FragColor = vec4(sum, 1.);
     }`);
   // March from each point toward the Sun and count open sky near it. The
-  // second pass fills the gaps between the first pass's samples.
+  // second pass fills the gaps between the first pass's samples. `lens` turns
+  // screen distance into view angle, so a tall narrow view is not veiled.
   const shafts = pass({
-    src: { value: null }, sun: { value: new THREE.Vector2() }, aspect: { value: 1 }, refine: { value: false },
+    src: { value: null }, sun: { value: new THREE.Vector2() }, lens: { value: new THREE.Vector2() }, refine: { value: false },
   }, /* glsl */`
     varying vec2 st;
     uniform sampler2D src;
     uniform vec2 sun;
-    uniform float aspect;
+    uniform vec2 lens;
     uniform bool refine;
     void main() {
       vec2 path = sun - st;
@@ -112,10 +113,10 @@ export function createOptics(renderer, scene) {
       }
       for (int i = 0; i < 12; i++) {
         vec2 p = st + path * (float(i) + .5) / 12.;
-        vec2 d = (p - sun) * vec2(aspect, 1.);
-        sum += texture2D(src, p).a * exp(-60. * dot(d, d));
+        vec2 d = (p - sun) * lens;
+        sum += texture2D(src, p).a * exp(-44. * dot(d, d));
       }
-      gl_FragColor = vec4(vec3(sum / 12. * exp(-1.6 * length(path * vec2(aspect, 1.)))), 1.);
+      gl_FragColor = vec4(vec3(sum / 12. * exp(-1.7 * length(path * lens))), 1.);
     }`);
   const finish = pass({
     source: { value: null }, haze: { value: null }, rays: { value: null }, beam: { value: new THREE.Color() },
@@ -130,7 +131,7 @@ export function createOptics(renderer, scene) {
       vec4 scene = texture2D(source, st);
       vec3 lit = scene.rgb + .42 * texture2D(haze, st).rgb;
       // Air scatters inside the room. Keep the sky behind it nearly clean.
-      lit += beam * texture2D(rays, st).r * mix(.25, 1., min(scene.a, 1.));
+      lit += beam * texture2D(rays, st).r * mix(.14, 1., min(scene.a, 1.));
       gl_FragColor = vec4(lit * aperture, 1.);
       #include <tonemapping_fragment>
       // A gentle contrast and chroma lift that leaves black and white in place.
@@ -209,9 +210,10 @@ export function createOptics(renderer, scene) {
     extract.uniforms.texel.value.set(1 / size.x, 1 / size.y);
     run(extract, hdr, a);
     const strength = aim(camera, sun, look.shafts);
-    finish.uniforms.beam.value.setRGB(1, .5, .16).multiplyScalar(strength * .5);
+    finish.uniforms.beam.value.setRGB(1, .5, .16).multiplyScalar(strength * .46);
     if (strength > .002) {
-      shafts.uniforms.aspect.value = size.x / size.y;
+      const { elements } = camera.projectionMatrix;
+      shafts.uniforms.lens.value.set(2 / elements[0], 2 / elements[5]);
       shafts.uniforms.refine.value = false;
       run(shafts, a, b);
       shafts.uniforms.refine.value = true;

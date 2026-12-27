@@ -14,7 +14,7 @@ import { createExhibits } from './exhibits.js';
 import { createHands } from './hands.js';
 import { clear, createFollower } from './motion.js';
 import { createMood } from './mood.js';
-import { createDust, createLight, createShadows, createVisibility } from './light.js';
+import { createLight, createShadows, createVisibility } from './light.js';
 
 const EXPOSURE = 1.22;
 
@@ -66,12 +66,16 @@ export function framing(aspect, fov) {
 }
 
 export function createWorld(canvas, lowQuality = false) {
+  // A context cannot gain antialiasing later. Low and the flight trainer draw
+  // straight to it, so they must not depend on the quality at startup.
   const renderer = new THREE.WebGLRenderer({
-    canvas, antialias: !lowQuality, powerPreference: 'high-performance',
+    canvas, antialias: true, powerPreference: 'high-performance',
   });
   renderer.toneMapping = THREE.AgXToneMapping;
   renderer.toneMappingExposure = EXPOSURE;
-  renderer.shadowMap.type = THREE.PCFShadowMap;
+  // A low Sun stretches each shadow texel along the deck. This filter blends
+  // between them, where the plain one leaves steps.
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.shadowMap.enabled = true;
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(69, 1, .035, 48);
@@ -145,7 +149,6 @@ export function createWorld(canvas, lowQuality = false) {
     light.sun.castShadow = !lowQuality;
     optics = createOptics(renderer, scene);
     const visibility = createVisibility(scene);
-    const dust = createDust(scene, light.sun);
     shadows = createShadows(renderer, scene, light.sun);
     // Matrices are refreshed once for all the passes of a frame.
     scene.matrixWorldAutoUpdate = false;
@@ -214,7 +217,6 @@ export function createWorld(canvas, lowQuality = false) {
       scene.updateMatrixWorld();
       const frustum = visibility.update(camera, Boolean(optics) && !lowQuality);
       if (!lowQuality) shadows.draw(frustum);
-      dust(ambient, lowQuality ? 0 : look.shafts * 1.5, canvas.height, daylight);
       // The flight trainer borrows this renderer. Hand it back as it was.
       renderer.toneMappingExposure = look.exposure;
       if (optics) optics.draw(camera, lowQuality, look, daylight);

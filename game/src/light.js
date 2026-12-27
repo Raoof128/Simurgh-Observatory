@@ -11,17 +11,17 @@ const SWEEP = .002;
 // Each row holds linear values for Earth's shadow, the opening limb and the
 // full sunrise. The middle column is the approved look of the arrival shot.
 const keys = {
-  sun: [[.24, .43, 1], [1, .539, .223], [1, .56, .205]],
-  power: [.62, 2.15, 5.1],
-  elevation: [.42, .2892, .215],
-  sky: [[.16, .33, 1], [.497, .694, 1], [1, .74, .47]],
-  ground: [[.03, .06, .15], [.188, .087, .037], [.6, .29, .1]],
-  fill: [.5, .57, .92],
-  mirror: [.2, .32, .42],
+  sun: [[.24, .43, 1], [1, .539, .223], [1, .42, .09]],
+  power: [.62, 2.15, 8.2],
+  elevation: [.42, .2892, .19],
+  sky: [[.16, .33, 1], [.497, .694, 1], [1, .54, .22]],
+  ground: [[.03, .06, .15], [.188, .087, .037], [.9, .38, .1]],
+  fill: [.5, .57, 1.35],
+  mirror: [.2, .32, .48],
   desk: [9, 13, 9],
   beacon: [15, 12, 6],
   bay: [30, 42, 48],
-  exposure: [1.18, 1.22, 1.28],
+  exposure: [1.18, 1.22, 1.34],
   shafts: [0, .5, 1],
 };
 
@@ -62,7 +62,7 @@ export function lookFor(dawn, alert, out = createLook()) {
 // `facing` to the view. It reaches zero before the Sun passes behind the eye.
 export function shaftFade(x, y, facing) {
   const ramp = (a, b, v) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
-  return ramp(.12, .5, facing) * (1 - ramp(1, 1.9, Math.max(Math.abs(x), Math.abs(y))));
+  return ramp(.12, .5, facing) * (1 - ramp(1, 1.5, Math.max(Math.abs(x), Math.abs(y))));
 }
 
 export function createLight(scene) {
@@ -381,77 +381,4 @@ export function createShadows(renderer, scene, sun) {
     for (const item of [depth, copy, quad.geometry]) item.dispose();
   }
   return { draw, free, dispose };
-}
-
-// Fine dust in the gallery. A mote is visible only where the shadow map says
-// daylight reaches it, so the beam keeps its real edges as the player walks.
-export function createDust(scene, sun) {
-  const count = 260, seeds = new Float32Array(count * 3), sizes = new Float32Array(count);
-  let seed = 9173;
-  const random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
-  for (let i = 0; i < count; i++) {
-    seeds[3 * i] = random() * 14.4 - 7.2;
-    seeds[3 * i + 1] = .25 + random() * 4.9;
-    seeds[3 * i + 2] = random() * 13.6 - 7.2;
-    sizes[i] = .0022 + .0034 * random() ** 3;
-  }
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute('position', new THREE.BufferAttribute(seeds, 3));
-  geometry.setAttribute('size', new THREE.BufferAttribute(sizes, 1));
-  const uniforms = {
-    clock: { value: 0 }, level: { value: 0 }, height: { value: 1 },
-    shade: { value: null }, toShade: { value: sun.shadow.matrix }, toward: { value: new THREE.Vector3() },
-  };
-  const material = new THREE.ShaderMaterial({
-    uniforms, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, premultipliedAlpha: true,
-    vertexShader: `
-      #include <packing>
-      uniform float clock, level, height;
-      uniform sampler2D shade;
-      uniform mat4 toShade;
-      uniform vec3 toward;
-      attribute float size;
-      varying float power;
-      float lit(vec3 p) {
-        vec3 s = (toShade * vec4(p, 1.)).xyz;
-        return step(s.z - .0015, unpackRGBAToDepth(texture2D(shade, s.xy)));
-      }
-      void main() {
-        vec3 k = position * vec3(3.1, 5.7, 4.3);
-        vec3 p = position + vec3(.19, .13, .17) * sin(clock * vec3(.11, .083, .097) + k.yzx);
-        // Four readings around the mote soften its crossing of a shadow edge.
-        float day = .25 * (lit(p + vec3(.07, .05, 0.)) + lit(p + vec3(-.07, -.05, 0.))
-          + lit(p + vec3(.06, -.06, .05)) + lit(p + vec3(-.06, .06, -.05)));
-        vec4 mv = viewMatrix * vec4(p, 1.);
-        gl_Position = projectionMatrix * mv;
-        float range = length(mv.xyz);
-        float pixels = size * height * projectionMatrix[1].y / max(-mv.z, .05);
-        gl_PointSize = clamp(pixels, 1.6, 9.);
-        // Dust scatters forward, so it is brightest against the light.
-        float glance = max(dot(normalize(p - cameraPosition), toward), 0.);
-        float share = min(1., pixels / 1.6);
-        power = level * day * share * share * (.1 + .9 * pow(glance, 5.))
-          * smoothstep(.45, 1.1, range) * (1. - smoothstep(8., 12., range));
-      }`,
-    fragmentShader: `
-      varying float power;
-      void main() {
-        vec2 d = gl_PointCoord * 2. - 1.;
-        float disc = max(0., 1. - dot(d, d));
-        gl_FragColor = vec4(vec3(1., .66, .34) * power * disc * disc, 0.);
-      }`,
-  });
-  const points = new THREE.Points(geometry, material);
-  points.name = 'Sunlit dust';
-  points.frustumCulled = false;
-  points.renderOrder = 5;
-  scene.add(points);
-  return function update(time, level, height, toward) {
-    points.visible = level > .01 && Boolean(sun.shadow.map);
-    uniforms.clock.value = time;
-    uniforms.level.value = level;
-    uniforms.height.value = height;
-    uniforms.toward.value.copy(toward);
-    uniforms.shade.value = sun.shadow.map?.texture ?? null;
-  };
 }
