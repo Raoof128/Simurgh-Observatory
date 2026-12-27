@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const load = () => import('../game/src/sky.js');
 
 // The limb lies where a direction makes this cosine with straight down.
-const down = [0, -.970143, -.242536], limb = .1743;
+const down = [0, -.90166, -.43244], limb = .33909;
 const above = sun => limb - (sun.x * down[0] + sun.y * down[1] + sun.z * down[2]);
 
 test('the Sun rests on the limb for the opening shot and climbs on one bearing', async () => {
