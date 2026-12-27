@@ -153,21 +153,40 @@ test('a panel holds the news until it closes, and only the latest word on a subj
   assert.deepEqual(t.log.map(([, words]) => words), ['Log recovered', '', 'Slot spent · B', '']);
 });
 
-test('a panel that opens over a fresh plate brings it back later, but not one already read', () => {
+test('a plate that a panel cuts short comes back once, but not one already read', () => {
   const t = clock(), events = createEvents(t.show, t.hide, t.options);
+  const words = () => t.log.map(([, text]) => text).filter(Boolean);
+  const cut = ms => { t.pass(ms); events.block(true); t.pass(3000); events.block(false); };
   events.block(false);
   events.push(plate('Lab powered'));
-  t.pass(100);
-  events.block(true);
+  cut(100);
+  cut(300);
   t.pass(3000);
+  assert.deepEqual(words(), ['Lab powered', 'Lab powered']);
+  events.push(plate('Return sealed'));
+  cut(500);
+  t.pass(3000);
+  assert.deepEqual(words().slice(2), ['Return sealed']);
+});
+
+test('old news never queues up behind a pilot who keeps opening panels', () => {
+  const t = clock(), events = createEvents(t.show, t.hide, t.options);
   events.block(false);
-  t.pass(700);
-  assert.deepEqual(t.log.map(([, words]) => words), ['Lab powered', '', 'Lab powered']);
-  events.block(true);
+  for (const words of ['Lab sealed', 'Order recovered', 'Lab powered', 'Return sealed']) {
+    events.push(plate(words));
+    t.pass(100);
+    events.block(true);
+    t.pass(2000);
+    events.push(plate('Slot frozen · A'));
+    events.retract('Slot');
+    events.block(false);
+    t.pass(1);
+  }
+  events.push(plate('Slot spent · B'));
   t.pass(3000);
-  events.block(false);
-  t.pass(3000);
-  assert.equal(t.log.filter(([, words]) => words).length, 2);
+  const words = t.log.map(([, text]) => text).filter(Boolean);
+  assert.equal(words.at(-1), 'Slot spent · B');
+  assert.equal(new Set(words).size, words.length);
 });
 
 test('a withdrawn result and a new shift leave nothing behind', () => {

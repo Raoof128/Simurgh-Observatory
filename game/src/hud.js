@@ -86,8 +86,9 @@ export function createEvents(show, hide, {
     retract,
     push(event) {
       if (!event) return;
-      // A newer word on the same subject replaces one that nobody has read.
-      for (let i = waiting.length; i--;) if (topic(waiting[i]) === topic(event)) waiting.splice(i, 1);
+      // A newer word on the same subject replaces one that nobody has read, and
+      // any news at all replaces a plate that has already had its first showing.
+      for (let i = waiting.length; i--;) if (waiting[i].again || topic(waiting[i]) === topic(event)) waiting.splice(i, 1);
       waiting.push(event);
       if (!current && timer === null) next();
     },
@@ -98,7 +99,11 @@ export function createEvents(show, hide, {
         // Give the room a moment to reappear before the plate lands on it.
         if (!current && timer === null && waiting.length) timer = later(next, rest);
       } else if (current) {
-        if (now() - since < read) waiting.unshift(current);
+        // A plate that was cut short comes back once, unless there is newer news.
+        if (now() - since < read && !current.again && !waiting.length) {
+          current.again = true;
+          waiting.push(current);
+        }
         finish();
       }
     },
