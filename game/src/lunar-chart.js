@@ -49,7 +49,7 @@ const drop = .8;
 
 function moonSky({ at, w, h }) {
   const [cx, limb] = at(0, ridge), r = max(1.5 * w, 1.35 * h), size = min(92, max(30, h * .1));
-  const ex = w < h * 1.1 ? w * .83 : w * .87, fall = (ex - cx) ** 2 / 2 / r, ey = max(size + 14, limb + fall - size * 1.5);
+  const ex = w < h * 1.1 ? w * .83 : w * .82, fall = (ex - cx) ** 2 / 2 / r, ey = max(size + 14, limb + fall - size * 1.5);
   const sx = w < h * 1.1 ? w * .14 : w * .2, sy = max(18, limb * .42);
   // Weather in thin bands along the parallels of a globe that leans to starboard.
   const band = (lat, from, to, thick) => {
@@ -86,11 +86,12 @@ function moonSky({ at, w, h }) {
     </g>`;
 }
 
-// Craters, domes, tanks and masts as they stand around the deck.
+// The wide craters, the inner domes and the tanks lie where the base has them.
+// The outer domes are drawn nearer and the masts shorter, to stay on the face.
 const craters = [[15, -24, 5.7], [-28, -4, 6.3], [32, 8, 10], [6, 33, 11], [-23, 24, 5], [-23, -16, 2.6], [25, -9, 2.1], [23, 17, 2.4], [-19, 14.5, 1.5], [18.5, -5, 1.2], [-34, 9, 4]];
 
 function moonGround(now) {
-  const { at, w, h } = now, { line, arc, block } = pen(at);
+  const { at, w, h } = now, { line, arc } = pen(at);
   const [cx, limb] = at(0, ridge), r = max(1.5 * w, 1.35 * h), cy = limb + r;
   // A crescent of a disc that faces the bearing. `k` sets where its inner edge crosses.
   const crescent = (x, z, size, bearing, k) => {
@@ -143,7 +144,7 @@ function moonGround(now) {
       <path class="rib" d="${[4.6, 6.2, 7.8, 9.4].map(z => line(hoop(z))).join('')}"/>
       <path class="cap" d="${line(hoop(11, .001), true)}"/><path class="rib" d="${line(Array.from({ length: 25 }, (_, i) => i * TAU / 24).map(a => [x + .8 * cos(a), 11, 2.16 + .8 * sin(a)]), true)}"/>`;
   };
-  const domes = [[-26, -20, 4.5], [20, -20, 4.5], [-20, -20, 4.1], [27, -21, 3.7]];
+  const domes = [[-20, -20, 4.5], [20, -20, 4.5], [-28.8, -17.5, 4.1], [28.8, -17.5, 4.1]];
   const masts = [[-12, -23, 5], [-14, -24, 3.6]];
   const fins = [-24, 24].flatMap(x => [-7, -4.4, -1.8].map(z => [x, z]));
   const shadows = domes.map(([x, z, s]) => cast(x, z, s, s * 1.1, s * .5)).join('') + masts.map(([x, z, s]) => cast(x, z, .12, s, .05)).join('') +
