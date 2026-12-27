@@ -29,6 +29,11 @@ const motion = matchMedia('(prefers-reduced-motion: reduce)');
 let reduced = motion.matches, sound = true;
 motion.addEventListener('change', event => { reduced = event.matches; dirty = true; });
 const cutaway = createCutaway();
+// Phones in either orientation read the trace from the compact pair of gates.
+const small = matchMedia('(max-width: 760px), (max-height: 540px)');
+small.addEventListener('change', () => {
+  if (panel.open && state.scene === 'trace' && content.querySelector('.mission-console')) displayMission();
+});
 let time = 0, previous = 0, dirty = false, animating = false, locationCue = '', gestureUntil = 0;
 $('intro').textContent = intro;
 
@@ -327,7 +332,7 @@ function confirmReset() {
 }
 function displayMission() {
   cutaway.describe(model.lanes(state), spentSlots(state));
-  renderMission(content, state, dispatch, archiveOK, cutaway.figure);
+  renderMission(content, state, dispatch, archiveOK, cutaway.figure, { compact: small.matches, reduced });
   // Leave the wings in view when the shift ends. The panel moves to the lower edge.
   panel.classList.toggle('vista', state.scene === 'solved');
   dirty = true;

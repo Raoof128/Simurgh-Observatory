@@ -1,4 +1,5 @@
 import evidence from "../../plan/evidence/last-slot.json";
+import { renderDetent } from "./detent.js";
 
 const timings = [
   ["EARLY", "Early", "Before reservation"],
@@ -40,7 +41,7 @@ export function spentSlots(state) {
     visible(state, lane, side).some(event => event.kind === "released"));
 }
 
-function renderLane(state, lane, side, filed) {
+function renderLane(state, lane, side, filed, view) {
   const policy = policies[side];
   const source = evidence.cases[state.row][policy];
   const events = visible(state, lane, side);
@@ -64,6 +65,13 @@ function renderLane(state, lane, side, filed) {
     box("wing", label(side ? "Right" : "Left"), policy + " · " + source.policy),
     box("meters", slot, receipt), log);
   wing.dataset.side = side ? "right" : "left";
+  if (view) {
+    const last = view.previous?.querySelector('.detent[data-side="' + wing.dataset.side + '"]');
+    // A short lane can finish before its neighbour. Replacing the DOM must
+    // never send a second impulse to a host whose cursor did not advance.
+    renderDetent(wing, lane, side, events, view.animated && Number(last?.dataset.seq) + 1 === lane.seq);
+    wing.querySelector("details").open = !!last?.querySelector("details[open]");
+  }
   return wing;
 }
 
@@ -79,10 +87,10 @@ function sources(state) {
   return lines.length ? [node("details", "history mission-sources", node("summary", "", "Receiver fields"), ...lines)] : [];
 }
 
-function records(state, filed = false, figure = null) {
+function records(state, filed = false, figure = null, view = null) {
   const lanes = globalThis.SimGame.lanes(state);
-  const [left, right] = lanes.map((lane, side) => renderLane(state, lane, side, filed));
-  return figure ? box("bench", left, figure, right) : pair(left, right);
+  const [left, right] = lanes.map((lane, side) => renderLane(state, lane, side, filed, view));
+  return figure && !view ? box("bench", left, figure, right) : pair(left, right);
 }
 
 function history(state) {
@@ -99,7 +107,9 @@ function history(state) {
   return details;
 }
 
-export function renderMission(container, state, dispatch, archiveOK, figure) {
+// One mechanism per view. Wide screens show the station's own instrument between
+// the records. Small screens draw a compact gate inside each record instead.
+export function renderMission(container, state, dispatch, archiveOK, figure, { compact = false, reduced = false } = {}) {
   const { scene, index, choice, prediction, feedback, reason, pick, policy } = state;
   const previous = container.querySelector(".mission-console");
   const focused = previous?.contains(document.activeElement) && document.activeElement.dataset.action;
@@ -165,11 +175,17 @@ export function renderMission(container, state, dispatch, archiveOK, figure) {
   } else if (scene === "trace") {
     const end = globalThis.SimGame.last(state.row);
     const finished = end === index;
+    let view = null;
+    if (compact) {
+      view = { previous, animated: !reduced && Number(previous?.dataset.row) === state.row &&
+        Number(previous?.dataset.index) + 1 === index };
+      Object.assign(panel.dataset, { detent: "", row: state.row, index });
+    }
     add(label("Phase 21   /   Row " + state.row + "   /   " + timings[state.row][2]),
       row(...timings.map(([action, name], i) => button(action, name, "button", state.row === i))),
       note("Step advances each unfinished record by one event. Pick a timing to restart." +
         (prediction ? " Your prediction\u00a0·\u00a0" + prediction : "")),
-      records(state, false, figure),
+      records(state, false, figure, view),
       box("steps", button("BACK", "Back", "button", undefined, index === 0),
         label("Step " + index + " / " + end),
         finished ? button("STEP", "Step", "button", undefined, true) : go("STEP", "Step"),
