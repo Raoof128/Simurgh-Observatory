@@ -35,9 +35,9 @@ function surface(cols, rows, sample, reverse = false, density = 1) {
 export function createDock(scene) {
   const material = createWare();
   const { gaze, lamp } = material.ware;
-  const gold = finish(0xe8a648, .22, 1, 3), polished = finish(0xf8c46c, .16, 1, 3);
-  const bronze = finish(0x92522a, .34, 1, 3), ink = finish(0x04080e, .4);
-  const lapis = finish(0x08205a, .1, 0, 1), ivory = finish(0xf0dcb8, .16, 0, 2);
+  const gold = finish(0xf0b45e, .3, 1, 3), polished = finish(0xf0b45e, .22, 1, 3);
+  const graphite = finish(0x081624, .5), ink = finish(0x010204, .9);
+  const lapis = finish(0x0e2940, .24, 0, 1), ivory = finish(0xd8ccb2, .3, 0, 2);
   const ember = finish(0xffffff, .5, 0, 5), lens = finish(0xffffff, .1, 0, 6);
   // All machining dimensions below are in millimetres.
   const pieces = [];
@@ -53,14 +53,14 @@ export function createDock(scene) {
     add(mat, new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points), steps, thickness, 5));
   }
 
-  // A turned socket cups the breast. The charging ring glows in its groove.
-  plinth(ink, [[156, 0], [156, 6], [148, 10]]);
-  plinth(gold, [[153, 4], [157, 8], [157, 15], [152, 20], [143, 22]]);
-  plinth(bronze, [[144, 20], [139, 31], [128, 36]]);
-  plinth(gold, [[131, 34], [129, 40], [122, 43], [115, 41], [113, 35]]);
-  plinth(ink, [[114, 37], [112, 32], [84, 32]]);
-  plinth(ember, [[109, 32], [108, 37], [104, 39], [94, 39], [90, 37], [89, 32]]);
-  plinth(gold, [[86, 31], [85, 44], [80, 50], [70, 54], [60, 52], [40, 46]]);
+  // A machined socket cups the breast. The charging ring sits in its gap.
+  plinth(ink, [[138, 0], [138, 3]]);
+  plinth(graphite, [[146, 3], [146, 18]]);
+  plinth(gold, [[146, 18], [142, 22]]);
+  plinth(graphite, [[142, 22], [116, 34], [112, 34], [112, 24]]);
+  plinth(ink, [[112, 26], [84, 26]]);
+  plinth(ember, [[105, 26], [104, 30], [98, 30], [97, 26]]);
+  plinth(graphite, [[86, 26], [86, 58], [83, 62], [79, 62], [66, 46]]);
 
   // The body follows a drooping spine from the round brow to a pointed tail.
   const spine = s => 172 - 84 * s ** 1.4;
@@ -92,7 +92,7 @@ export function createDock(scene) {
     add(ivory, surface(9, 18, (u, t) => vane(t, 2 * u - 1, 8 * Math.sqrt(Math.max(0, 1 - (2 * u - 1) ** 2)) * (1 - .5 * t)), side > 0));
     add(ivory, surface(2, 10, (u, t) => vane(t, 2 * u - 1, -2.5), side < 0));
     for (const edge of [-1, 1]) piping(t => vane(t, edge), 1.9, 18);
-    piping(t => vane(.05 + .85 * t, .1 - .25 * t, 7.6 * (1 - .5 * t)), .75, 10, bronze);
+    piping(t => vane(.05 + .85 * t, .1 - .25 * t, 7.6 * (1 - .5 * t)), .75, 10, gold);
   }
   for (const side of [-1, 1]) {
     const flip = side > 0;
@@ -112,15 +112,17 @@ export function createDock(scene) {
     }
   }
 
-  // Deep eye: rolled bezel, dark throat and a single lens drawn in depth.
-  barrel(bronze, [[68, 88], [69, 108], [66, 114]]);
-  barrel(gold, [[68, 106], [71, 111], [71, 118], [67, 124], [61, 126], [56, 123], [54, 117], [53, 109]]);
+  // Deep eye: a flat machined bezel, dark throat and a lens drawn in depth.
+  barrel(graphite, [[70, 88], [70, 119]]);
+  barrel(gold, [[70, 119], [66, 123]]);
+  barrel(graphite, [[66, 123], [57, 123]]);
+  barrel(gold, [[57, 123], [54, 119], [54, 109]]);
   barrel(ink, [[54, 114], [52, 110], [49, 110]]);
   barrel(polished, [[50.5, 108], [50, 111.5], [47.5, 111.5], [46.5, 108]]);
   for (let i = 0; i < 12; i++) {
     const long = i % 3 === 0;
-    const mark = new THREE.BoxGeometry(long ? 2.6 : 1.6, long ? 7 : 4, 2).translate(0, 63.5, 124.6);
-    add(ink, mark.rotateZ(i * TAU / 12).translate(0, EYE, 0));
+    const mark = new THREE.BoxGeometry(long ? 2 : 1.4, long ? 7 : 4, 2).translate(0, 61.5, 122.6);
+    add(gold, mark.rotateZ(i * TAU / 12).translate(0, EYE, 0));
   }
   const glass = turned([[47.5, 108.5], [38, 111], [25, 113], [12, 114], [0, 114.3]], 40).translate(0, EYE, 0);
   for (let i = 0; i < glass.attributes.uv.count; i++) {
