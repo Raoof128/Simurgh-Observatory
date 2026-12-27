@@ -126,6 +126,7 @@ summary::-webkit-details-marker {display:none}
 .vista .mission-title {font-size:min(var(--signal),2.2rem)}
 /* A low result panel keeps its choices in reach while the text scrolls. */
 .vista .mission-console {gap:.9rem}
+.vista .mission-result {padding-block:.45rem}
 .vista .mission-console > .mission-row {position:sticky; bottom:0; z-index:2; padding-block:.3rem max(.9rem,env(safe-area-inset-bottom)); background:linear-gradient(transparent,#061422 .3rem)}
 
 @container (max-width:41rem) {
