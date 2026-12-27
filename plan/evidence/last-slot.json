@@ -1,0 +1,383 @@
+{
+  "source": "Raoof128/Project-Simurgh",
+  "revision": "e1c859d6b2cc6869cae66edc864fbef92e590b3d",
+  "file": "docs/research/capacity-phase-21/offline-v1/evidence.json.gz",
+  "sha256": "6d00b8d8cddd3d6bfe1b9059755b8b4a0de11d17e9975f769a6996577a1c05b8",
+  "source_schema": "simurgh.capacity.v1",
+  "scope": "Recorded scripted comparison. Selected fields only. Row numbers start at zero. Event sequences are local to each policy. Receiver arrays describe the final state.",
+  "model_inference": false,
+  "cases": [
+    {
+      "row": 0,
+      "case": {
+        "barrier": "before_admit",
+        "new_worker": false,
+        "order": "AB",
+        "slots": 1,
+        "withdrawn": "A",
+        "workflow": "reports"
+      },
+      "phase20": {
+        "policy": "atomic",
+        "events": [
+          {
+            "seq": 1,
+            "kind": "created",
+            "revision": 0
+          },
+          {
+            "seq": 2,
+            "kind": "checkpoint",
+            "revision": 0
+          },
+          {
+            "seq": 3,
+            "kind": "cancel",
+            "key": "A",
+            "revision": 1
+          },
+          {
+            "seq": 4,
+            "kind": "denied",
+            "key": "A",
+            "revision": 1,
+            "status": "blocked",
+            "reason": "revoked"
+          },
+          {
+            "seq": 5,
+            "kind": "reserved",
+            "key": "B",
+            "revision": 1
+          },
+          {
+            "seq": 6,
+            "kind": "released",
+            "key": "B",
+            "revision": 1
+          },
+          {
+            "seq": 7,
+            "kind": "outcome",
+            "key": "B",
+            "revision": 1,
+            "status": "observed"
+          }
+        ],
+        "received": [
+          "B"
+        ],
+        "arrivals": [
+          {
+            "key": "B",
+            "status": "inserted"
+          }
+        ]
+      },
+      "phase21": {
+        "policy": "capacity-v1",
+        "events": [
+          {
+            "seq": 1,
+            "kind": "created",
+            "revision": 0
+          },
+          {
+            "seq": 2,
+            "kind": "checkpoint",
+            "revision": 0
+          },
+          {
+            "seq": 3,
+            "kind": "cancel",
+            "key": "A",
+            "revision": 1
+          },
+          {
+            "seq": 4,
+            "kind": "denied",
+            "key": "A",
+            "revision": 1,
+            "status": "blocked",
+            "reason": "revoked"
+          },
+          {
+            "seq": 5,
+            "kind": "reserved",
+            "key": "B",
+            "revision": 1
+          },
+          {
+            "seq": 6,
+            "kind": "released",
+            "key": "B",
+            "revision": 1
+          },
+          {
+            "seq": 7,
+            "kind": "outcome",
+            "key": "B",
+            "revision": 1,
+            "status": "observed"
+          }
+        ],
+        "received": [
+          "B"
+        ],
+        "arrivals": [
+          {
+            "key": "B",
+            "status": "inserted"
+          }
+        ]
+      }
+    },
+    {
+      "row": 1,
+      "case": {
+        "barrier": "after_admit",
+        "new_worker": false,
+        "order": "AB",
+        "slots": 1,
+        "withdrawn": "A",
+        "workflow": "reports"
+      },
+      "phase20": {
+        "policy": "atomic",
+        "events": [
+          {
+            "seq": 1,
+            "kind": "created",
+            "revision": 0
+          },
+          {
+            "seq": 2,
+            "kind": "checkpoint",
+            "revision": 0
+          },
+          {
+            "seq": 3,
+            "kind": "reserved",
+            "key": "A",
+            "revision": 0
+          },
+          {
+            "seq": 4,
+            "kind": "cancel",
+            "key": "A",
+            "revision": 1
+          },
+          {
+            "seq": 5,
+            "kind": "blocked",
+            "key": "A",
+            "revision": 1
+          },
+          {
+            "seq": 6,
+            "kind": "denied",
+            "key": "B",
+            "revision": 1,
+            "status": "blocked",
+            "reason": "budget"
+          }
+        ],
+        "received": [],
+        "arrivals": []
+      },
+      "phase21": {
+        "policy": "capacity-v1",
+        "events": [
+          {
+            "seq": 1,
+            "kind": "created",
+            "revision": 0
+          },
+          {
+            "seq": 2,
+            "kind": "checkpoint",
+            "revision": 0
+          },
+          {
+            "seq": 3,
+            "kind": "reserved",
+            "key": "A",
+            "revision": 0
+          },
+          {
+            "seq": 4,
+            "kind": "cancel",
+            "key": "A",
+            "revision": 1
+          },
+          {
+            "seq": 5,
+            "kind": "retired",
+            "key": "A",
+            "revision": 1,
+            "reason": "cancel_before_release"
+          },
+          {
+            "seq": 6,
+            "kind": "suppressed",
+            "key": "A",
+            "revision": 1
+          },
+          {
+            "seq": 7,
+            "kind": "reserved",
+            "key": "B",
+            "revision": 1
+          },
+          {
+            "seq": 8,
+            "kind": "released",
+            "key": "B",
+            "revision": 1
+          },
+          {
+            "seq": 9,
+            "kind": "outcome",
+            "key": "B",
+            "revision": 1,
+            "status": "observed"
+          }
+        ],
+        "received": [
+          "B"
+        ],
+        "arrivals": [
+          {
+            "key": "B",
+            "status": "inserted"
+          }
+        ]
+      }
+    },
+    {
+      "row": 2,
+      "case": {
+        "barrier": "after_release",
+        "new_worker": false,
+        "order": "AB",
+        "slots": 1,
+        "withdrawn": "A",
+        "workflow": "reports"
+      },
+      "phase20": {
+        "policy": "atomic",
+        "events": [
+          {
+            "seq": 1,
+            "kind": "created",
+            "revision": 0
+          },
+          {
+            "seq": 2,
+            "kind": "checkpoint",
+            "revision": 0
+          },
+          {
+            "seq": 3,
+            "kind": "reserved",
+            "key": "A",
+            "revision": 0
+          },
+          {
+            "seq": 4,
+            "kind": "released",
+            "key": "A",
+            "revision": 0
+          },
+          {
+            "seq": 5,
+            "kind": "cancel",
+            "key": "A",
+            "revision": 1
+          },
+          {
+            "seq": 6,
+            "kind": "outcome",
+            "key": "A",
+            "revision": 1,
+            "status": "observed"
+          },
+          {
+            "seq": 7,
+            "kind": "denied",
+            "key": "B",
+            "revision": 1,
+            "status": "blocked",
+            "reason": "budget"
+          }
+        ],
+        "received": [
+          "A"
+        ],
+        "arrivals": [
+          {
+            "key": "A",
+            "status": "inserted"
+          }
+        ]
+      },
+      "phase21": {
+        "policy": "capacity-v1",
+        "events": [
+          {
+            "seq": 1,
+            "kind": "created",
+            "revision": 0
+          },
+          {
+            "seq": 2,
+            "kind": "checkpoint",
+            "revision": 0
+          },
+          {
+            "seq": 3,
+            "kind": "reserved",
+            "key": "A",
+            "revision": 0
+          },
+          {
+            "seq": 4,
+            "kind": "released",
+            "key": "A",
+            "revision": 0
+          },
+          {
+            "seq": 5,
+            "kind": "cancel",
+            "key": "A",
+            "revision": 1
+          },
+          {
+            "seq": 6,
+            "kind": "outcome",
+            "key": "A",
+            "revision": 1,
+            "status": "observed"
+          },
+          {
+            "seq": 7,
+            "kind": "denied",
+            "key": "B",
+            "revision": 1,
+            "status": "blocked",
+            "reason": "budget"
+          }
+        ],
+        "received": [
+          "A"
+        ],
+        "arrivals": [
+          {
+            "key": "A",
+            "status": "inserted"
+          }
+        ]
+      }
+    }
+  ]
+}

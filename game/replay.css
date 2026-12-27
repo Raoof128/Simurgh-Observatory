@@ -1,0 +1,132 @@
+#replay {
+  --bezel:#c89154;
+  --glass:#041321ed;
+  --edge:max(2.2vw, 12px);
+  position:fixed;
+  inset:0;
+  z-index:4;
+  outline:none;
+  user-select:none;
+  -webkit-user-select:none;
+  touch-action:none;
+  background:linear-gradient(#01061366,transparent 23%,transparent 78%,#01061366)
+}
+#replay button {min-height:44px}
+.flight-exit,.flight-meter {position:absolute; top:var(--safe)}
+.flight-exit {right:max(var(--edge), env(safe-area-inset-right))}
+.flight-meter {
+  left:max(var(--edge), env(safe-area-inset-left));
+  display:grid;
+  grid-template-columns:8.5em 8em;
+  align-items:center;
+  padding:.5em;
+  background:linear-gradient(130deg,#0b2236f2,var(--glass));
+  color:var(--gold);
+  font:600 clamp(11px,1.8vh,14px)/1.4 var(--mono);
+  border:1px solid #966a43;
+  border-top:2px solid var(--bezel);
+  border-radius:3px
+}
+.flight-data {display:grid; padding-left:1em; gap:.1em; color:#c4dce7; border-left:1px solid #866446}
+.flight-data span {text-transform:uppercase; font-size:.85em; letter-spacing:.08em}
+.flight-data strong {color:#fff5e2; font-size:1.12em; font-weight:500}
+.flight-data strong:first-of-type {margin-bottom:.3em}
+.flight-dial,.flight-ring {display:grid; place-items:center}
+.flight-dial {
+  height:6.8em;
+  background:linear-gradient(#94b5bb56 1px,transparent 1px) center / 85% 1px no-repeat,
+             linear-gradient(90deg,#94b5bb56 1px,transparent 1px) center / 1px 92% no-repeat
+}
+.flight-ring {
+  width:2em;
+  height:2em;
+  border-radius:50%;
+  box-shadow:0 0 0 1.5px var(--ice),0 0 0 4px #89dcd91c
+}
+.flight-wings {
+  width:1em;
+  height:1em;
+  position:relative;
+  background:radial-gradient(circle,currentColor 0 27%,transparent 32%)
+}
+.flight-wings::before,.flight-wings::after {
+  content:"";
+  position:absolute;
+  bottom:48%;
+  width:.57em;
+  height:.32em;
+  border-bottom:2px solid;
+  border-radius:0 0 100% 0;
+  left:71%;
+  transform:rotate(-10deg)
+}
+.flight-wings::after {left:auto; right:71%; transform:scaleX(-1) rotate(-10deg)}
+.flight-course,.flight-brake {padding-top:.44em; text-align:center; white-space:nowrap}
+.flight-brake {color:#d6e2eb}
+.aligned .flight-wings,.aligned .flight-course {color:var(--ice)}
+.on-runway .flight-brake {color:var(--gold)}
+.flight-panel,.flight-keys {
+  position:absolute;
+  bottom:max(3vh,env(safe-area-inset-bottom));
+  left:50%;
+  transform:translateX(-50%);
+  background:var(--glass);
+  border-top:1px solid var(--bezel)
+}
+.flight-panel {
+  width:min(94vw,42rem);
+  padding:1rem 1.2rem;
+  display:flex;
+  align-items:center;
+  gap:1.2rem;
+  border-bottom:1px solid #8c633d;
+  max-height:60%;
+  overflow:auto
+}
+.flight-panel h2 {margin:0 0 .25em; color:var(--gold); font:500 1.45rem/1.15 Georgia,serif}
+.flight-panel p {margin:0; font-size:.95rem; text-wrap:pretty}
+.flight-panel button {flex:none}
+.flight-keys {padding:.7em 1.2em; white-space:pre; font:500 .83rem var(--mono)}
+.flight-pad,[data-fly] {display:none}
+@media (any-pointer:coarse),(max-width:760px) {
+  .flight-keys,.flight-exit kbd {display:none}
+  .flight-pad,[data-fly=brake] {
+    display:grid;
+    position:absolute;
+    bottom:max(3vh,env(safe-area-inset-bottom))
+  }
+  .flight-pad {left:max(var(--edge),env(safe-area-inset-left)); grid-template-columns:repeat(3,1fr); gap:4px}
+  [data-fly] {
+    display:block;
+    width:clamp(44px,13vw,62px);
+    height:clamp(44px,13vw,62px);
+    touch-action:none;
+    background:#071523dc;
+    border-color:#b08d67;
+    padding:0;
+    font-size:1.35rem
+  }
+  [data-fly=up] {grid-column:2}
+  [data-fly=left] {grid-column:1}
+  [data-fly=brake] {
+    width:clamp(92px,27vw,122px);
+    right:max(var(--edge),env(safe-area-inset-right));
+    font-size:1rem;
+    color:var(--gold)
+  }
+  #replay [data-fly].held {background:var(--gold); color:#091321}
+}
+@media (max-width:600px),(max-height:500px) {
+  .flight-exit {font-size:.8rem; padding:.44em .66em}
+  .flight-panel {padding:.7rem .9rem; gap:.7rem; font-size:.84rem}
+  .flight-panel h2 {font-size:1.15rem}
+  .flight-panel p {font-size:inherit}
+  .flight-meter {font-size:10.5px}
+}
+@media (max-width:490px) {
+  .flight-panel {flex-direction:column; text-align:center}
+}
+@media (max-width:330px) {
+  #replay {--edge:6px}
+  .flight-exit {width:6.5em}
+}

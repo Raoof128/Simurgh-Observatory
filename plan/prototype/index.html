@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' file:; script-src 'self' file:; style-src 'self' file:; media-src 'self' file:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Simurgh · The Last Slot</title>
+<link rel="stylesheet" href="deck.css">
+<script src="model.js" defer></script>
+<script src="../evidence/record.js" defer></script>
+<script src="archive.js" defer></script>
+<script src="sound.js" defer></script>
+<script src="desk.js" defer></script>
+</head>
+<body>
+<main>
+<header>
+ <div class="wordmark"><span class="compass" aria-hidden="true">✴</span> SIMURGH <b>The Last Slot</b></div>
+ <nav aria-label="Mission controls"><button id="sound" aria-label="Sound" aria-pressed="false">Sound off</button><button id="log">Log <kbd>L</kbd></button><button id="pause">Pause <kbd>Esc</kbd></button></nav>
+</header>
+<div id="reticle" hidden></div>
+<div id="frame" aria-hidden="true">
+ <img id="world" src="../intro/Title.jpg" alt="">
+ <div id="trays"></div>
+</div>
+<section id="hud" aria-labelledby="goal">
+ <div id="intro"><p id="source">THE OBSERVATORY</p><h1 id="goal" tabindex="-1">A courier has gone rogue.</h1>
+ <p id="copy">Open this storyboard in a browser with JavaScript enabled to investigate the courier.</p><p id="soundHint"></p></div>
+ <div id="data"></div><div id="actions"></div>
+</section>
+</main>
+<section id="cinema" hidden aria-label="Narrated flight">
+ <video playsinline preload="none" id="movie" poster="../intro/Title.jpg"></video>
+ <div id="filmbar"><span>Autopilot</span><button id="filmToggle">Pause</button><button id="cc" aria-pressed="true">CC on</button><button id="mute">Unmute</button><button id="skip">Skip to deck</button></div>
+ <p id="filmError" role="alert"></p>
+ <div id="sub"></div>
+</section>
+<dialog id="modal" aria-labelledby="heading"><div id="sheet"></div><button id="resume">Resume</button></dialog>
+<audio id="voice" preload="none"></audio>
+<div id="update" class="sr" role="status" aria-atomic="true"></div>
+<div id="radio" role="status"></div>
+<p id="notice" role="status"></p>
+</body></html>

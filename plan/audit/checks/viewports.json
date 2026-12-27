@@ -1,0 +1,203 @@
+{
+  "tablet": {
+    "viewport": [
+      768,
+      1024
+    ],
+    "reducedMotionTitle": "A courier agent has gone rogue.",
+    "receipt": "B",
+    "stampVisibleInLayout": true,
+    "stampCenterY": 263.03,
+    "expectedYAt22Percent": 95.04,
+    "deltaY": 167.99,
+    "documentHeight": 1024,
+    "result": "Welcome home, pilot.",
+    "requests": [
+      "01-twin-wings.png",
+      "02-gate.png",
+      "21-solar-window.png",
+      "22-at-the-glass.png",
+      "27-guide.png",
+      "28-perch.png",
+      "29-wake.png",
+      "32-unloaded.png",
+      "Title.jpg",
+      "deck.css",
+      "desk.js",
+      "index.html",
+      "model.js"
+    ],
+    "errors": []
+  },
+  "wide": {
+    "viewport": [
+      1440,
+      900
+    ],
+    "reducedMotionTitle": "A courier agent has gone rogue.",
+    "receipt": "B",
+    "stampVisibleInLayout": true,
+    "stampCenterY": 148.48,
+    "expectedYAt22Percent": 148.5,
+    "deltaY": -0.02,
+    "documentHeight": 900,
+    "result": "Welcome home, pilot.",
+    "requests": [
+      "01-twin-wings.png",
+      "02-gate.png",
+      "21-solar-window.png",
+      "22-at-the-glass.png",
+      "27-guide.png",
+      "28-perch.png",
+      "29-wake.png",
+      "32-unloaded.png",
+      "Title.jpg",
+      "deck.css",
+      "desk.js",
+      "index.html",
+      "model.js"
+    ],
+    "errors": []
+  },
+  "square": {
+    "viewport": [
+      1024,
+      900
+    ],
+    "reducedMotionTitle": "A courier agent has gone rogue.",
+    "receipt": "B",
+    "stampVisibleInLayout": true,
+    "stampCenterY": 176.22,
+    "expectedYAt22Percent": 126.72,
+    "deltaY": 49.5,
+    "documentHeight": 900,
+    "result": "Welcome home, pilot.",
+    "requests": [
+      "01-twin-wings.png",
+      "02-gate.png",
+      "21-solar-window.png",
+      "22-at-the-glass.png",
+      "27-guide.png",
+      "28-perch.png",
+      "29-wake.png",
+      "32-unloaded.png",
+      "Title.jpg",
+      "deck.css",
+      "desk.js",
+      "index.html",
+      "model.js"
+    ],
+    "errors": []
+  },
+  "small": {
+    "viewport": [
+      844,
+      390
+    ],
+    "reducedMotionTitle": "A courier agent has gone rogue.",
+    "receipt": "B",
+    "stampVisibleInLayout": false,
+    "documentHeight": 436,
+    "result": "Welcome home, pilot.",
+    "requests": [
+      "01-twin-wings.png",
+      "02-gate.png",
+      "21-solar-window.png",
+      "22-at-the-glass.png",
+      "27-guide.png",
+      "28-perch.png",
+      "29-wake.png",
+      "32-unloaded.png",
+      "Title.jpg",
+      "deck.css",
+      "desk.js",
+      "index.html",
+      "model.js"
+    ],
+    "errors": []
+  },
+  "phone": {
+    "viewport": [
+      390,
+      844
+    ],
+    "reducedMotionTitle": "A courier agent has gone rogue.",
+    "receipt": "B",
+    "stampVisibleInLayout": true,
+    "documentHeight": 844,
+    "result": "Welcome home, pilot.",
+    "requests": [
+      "01-twin-wings.png",
+      "02-gate.png",
+      "21-solar-window.png",
+      "22-at-the-glass.png",
+      "27-guide.png",
+      "28-perch.png",
+      "29-wake.png",
+      "32-unloaded.png",
+      "Title.jpg",
+      "deck.css",
+      "desk.js",
+      "index.html",
+      "model.js"
+    ],
+    "errors": []
+  },
+  "tiny": {
+    "viewport": [
+      320,
+      640
+    ],
+    "reducedMotionTitle": "A courier agent has gone rogue.",
+    "receipt": "B",
+    "stampVisibleInLayout": true,
+    "documentHeight": 746,
+    "result": "Welcome home, pilot.",
+    "requests": [
+      "01-twin-wings.png",
+      "02-gate.png",
+      "21-solar-window.png",
+      "22-at-the-glass.png",
+      "27-guide.png",
+      "28-perch.png",
+      "29-wake.png",
+      "32-unloaded.png",
+      "Title.jpg",
+      "deck.css",
+      "desk.js",
+      "index.html",
+      "model.js"
+    ],
+    "errors": []
+  },
+  "detached": {
+    "viewport": [
+      1280,
+      720
+    ],
+    "reducedMotionTitle": "A courier agent has gone rogue.",
+    "receipt": "B",
+    "stampVisibleInLayout": true,
+    "stampCenterY": 118.78,
+    "expectedYAt22Percent": 118.8,
+    "deltaY": -0.02,
+    "documentHeight": 720,
+    "result": "Welcome home, pilot.",
+    "requests": [
+      "01-twin-wings.png",
+      "02-gate.png",
+      "21-solar-window.png",
+      "22-at-the-glass.png",
+      "27-guide.png",
+      "28-perch.png",
+      "29-wake.png",
+      "32-unloaded.png",
+      "Title.jpg",
+      "deck.css",
+      "desk.js",
+      "index.html",
+      "model.js"
+    ],
+    "errors": []
+  }
+}

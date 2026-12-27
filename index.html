@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#071422">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' file:; style-src 'self' file:; img-src 'self' file: data:; media-src 'self' file:; base-uri 'none'; form-action 'none'">
+  <title>Simurgh · The Last Slot</title>
+  <link rel="stylesheet" href="game/style.css">
+  <link rel="stylesheet" href="game/mission.css">
+  <link rel="stylesheet" href="game/breach.css">
+  <link rel="stylesheet" href="game/replay.css">
+  <script defer src="plan/prototype/model.js"></script>
+  <script defer src="plan/evidence/record.js"></script>
+  <script defer src="plan/prototype/archive.js"></script>
+  <script defer src="plan/prototype/sound.js"></script>
+  <script defer src="game/dist/game.js"></script>
+</head>
+<body>
+  <canvas id="world" aria-label="First-person view of the observatory. Walk with WASD. Drag to look or use arrow keys." tabindex="0"></canvas>
+  <main id="title">
+    <div class="title-art"></div>
+    <div class="title-body">
+      <div class="kicker">The Observatory &ensp; / &ensp; Orbital shift 07</div>
+      <h1>SIMURGH</h1>
+      <div class="subtitle">The Last Slot</div>
+      <p id="intro">Dispatch is frozen. One slot remains. Get the next shift’s report home.</p>
+      <div class="row">
+        <button id="enter" class="prime">Enter station &nbsp; →</button>
+        <button id="watch">▷ &nbsp; Arrival film &nbsp; 1:50</button>
+      </div>
+      <div class="row meta">
+        <button data-sound>Sound on</button>
+        <a href="plan/prototype/index.html">Fixed-view edition ↗</a>
+      </div>
+      <div id="status" role="status"></div>
+      <noscript>Enable JavaScript to enter the observatory.</noscript>
+    </div>
+  </main>
+  <section id="cinema" aria-label="Arrival film" hidden>
+    <video id="movie" preload="none" playsinline src="plan/intro/Flight.mp4" poster="plan/intro/Title.jpg"></video>
+    <div id="cc" aria-live="off"></div>
+    <div class="row"><button id="hold">Pause</button><button data-sound>Sound on</button><button id="skip">Skip to station →</button></div>
+  </section>
+  <section id="replay" hidden aria-label="Final approach simulator"></section>
+  <section id="hud" aria-label="Flight controls" hidden>
+    <div id="mission">
+      <div class="kicker" id="stage"></div>
+      <strong id="goal"></strong>
+    </div>
+    <div class="row" id="tools">
+      <button id="map" aria-keyshortcuts="m">Map <kbd>M</kbd></button>
+      <button id="guide" aria-keyshortcuts="v">Vega <kbd>V</kbd></button>
+      <button id="pause" aria-label="Pause and settings" aria-keyshortcuts="Escape">Ⅱ</button>
+    </div>
+    <div id="reticle"></div>
+    <div id="marker"></div>
+    <div id="radio" class="radio" role="status" hidden></div>
+    <div id="bottom">
+      <button id="use" class="prime" aria-keyshortcuts="e" hidden></button>
+      <div id="keys"><kbd>WASD</kbd> Move &ensp; Drag or arrows to look &ensp; <kbd>E</kbd> Interact &ensp; <kbd>F</kbd> Mouse look</div>
+    </div>
+    <div id="pad" aria-label="Touch movement">
+      <button data-walk="KeyW" aria-label="Forward">↑</button>
+      <button data-walk="KeyA" aria-label="Left">←</button>
+      <button data-walk="KeyS" aria-label="Back">↓</button>
+      <button data-walk="KeyD" aria-label="Right">→</button>
+    </div>
+  </section>
+  <dialog id="panel" aria-labelledby="heading">
+    <header><h2 id="heading" tabindex="-1"></h2><button id="close" aria-label="Close panel">✕</button></header>
+    <div id="comms" class="radio" role="status" hidden></div>
+    <div id="content"></div>
+  </dialog>
+</body>
+</html>

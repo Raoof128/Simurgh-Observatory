@@ -1,0 +1,116 @@
+:root {
+  color-scheme:dark;
+  --ice:#9cf0ed; --white:#f3f4ee; --gold:#ffd496; --night:#06121e;
+  --mono:ui-monospace,Menlo,Consolas,monospace;
+  --safe:max(18px,env(safe-area-inset-top));
+  font:16px/1.45 system-ui,sans-serif;
+  color:var(--white); background:var(--night)
+}
+* {box-sizing:border-box}
+[hidden] {display:none!important}
+body {margin:0; overflow:hidden}
+main,#hud,#cinema,#world {position:fixed; inset:0; width:100%; height:100%}
+#world,#pad button {touch-action:none; outline-offset:-3px}
+#world:focus {outline:none}
+button,a {font:inherit; color:inherit; touch-action:manipulation}
+a {text-underline-offset:4px}
+button {
+  border:1px solid #57737f; border-radius:3px; cursor:pointer; background:#061725eb;
+  padding:.73em 1.1em; font-size:.94rem; font-weight:540; min-height:42px
+}
+button:disabled {cursor:default; opacity:.52}
+button.prime {color:#1a1510; background:var(--gold); border-color:#ffdba1; font-weight:690}
+button:enabled:hover {border-color:var(--ice); background:#113344; color:var(--white)}
+:focus-visible {outline:3px solid var(--ice); outline-offset:3px}
+.row {display:flex; justify-content:center; align-items:center; gap:10px; flex-wrap:wrap}
+.kicker,.subtitle,#keys,#heading,.radio b,#marker {font:600 .76rem/1.45 var(--mono); text-transform:uppercase; letter-spacing:.12em}
+#title {text-align:center; overflow:auto; background:#040d17}
+.title-art {position:fixed; inset:0; background:linear-gradient(180deg,#020a1400 24%,#020c1899 46%,#030c17fa 74%,#030c17),url('../plan/art/28-perch.png') center top / cover no-repeat}
+.title-body {position:relative; min-height:100%; padding:38svh 1.3rem 3svh; display:flex; flex-direction:column; align-items:center; justify-content:center; text-shadow:0 2px 14px #000}
+.kicker {color:var(--ice)}
+h1 {margin:.07em 0 .07em .17em; font:500 clamp(2.2rem,min(9.3vw,12vh),8rem)/1.1 Georgia,serif; letter-spacing:.17em; color:#fff3d8}
+.subtitle {display:flex; align-items:center; gap:1.2em; font-size:clamp(.84rem,1.6vw,1.2rem); letter-spacing:.32em; color:var(--gold)}
+.subtitle:before,.subtitle:after {content:""; height:1px; width:clamp(1.4rem,8vw,8rem); background:#b88a58}
+#intro {max-width:34em; margin:2.5vh 0 3vh; text-wrap:balance}
+#title .row:not(.meta) button {min-width:13rem}
+.meta {margin-top:1.3vh; gap:1.3rem; color:#bfd3dd; font-size:.85rem}
+.meta button {font-size:inherit; padding:.35rem; border:none; background:transparent; text-decoration:underline; text-underline-offset:4px}
+#status {min-height:1.5em; color:var(--gold); font:500 .88rem/1.5 var(--mono)}
+#cinema {background:black}
+video {width:100%; height:100%; object-fit:contain}
+#cinema .row {position:absolute; width:100%; bottom:max(12px,env(safe-area-inset-bottom))}
+#cc {position:absolute; bottom:21%; left:50%; transform:translateX(-50%); width:max-content; max-width:93%; background:#030910e8; white-space:pre-line; text-align:center; font-size:clamp(16px,2vw,26px); padding:.3em .85em}
+#cc:empty {display:none}
+#hud {pointer-events:none; user-select:none; background:linear-gradient(#01081075,transparent 17%,transparent 79%,#01081099)}
+#hud button {pointer-events:auto}
+#mission,#tools {position:absolute; top:var(--safe)}
+#mission {left:2.2%; max-width:57%; padding:.6em 1.05em; border-left:3px solid var(--gold); background:linear-gradient(90deg,#06101ef5,#06101eb8)}
+#mission strong {display:block; margin-top:.2em; font-size:clamp(.94rem,1.6vw,1.16rem); line-height:1.24; font-weight:540}
+#hud.danger #mission {border-color:#ff7857}
+#hud.danger .kicker {color:#ffab88}
+#tools {right:2.2%; gap:.45em}
+#tools button {padding:.6em .86em}
+kbd {font:500 .85em var(--mono); letter-spacing:.03em; padding:.2em .32em; border:1px solid #acbdc999; border-radius:3px}
+#reticle {position:absolute; top:50%; left:50%; width:5px; height:5px; transform:translate(-50%,-50%); background:white; box-shadow:0 0 0 1px #091620; border-radius:50%}
+#marker {position:absolute; transform:translate(-50%,-50%); max-width:40vw; text-align:center; background:#04101adc; padding:.36em .7em; color:var(--gold); letter-spacing:.025em; border-bottom:1px solid #d6ad7f; white-space:nowrap}
+#bottom,#radio {position:absolute; width:max-content; max-width:94vw; left:50%; transform:translateX(-50%); text-align:center}
+#bottom {bottom:max(3%,env(safe-area-inset-bottom))}
+#use {margin-bottom:1rem}
+#keys {color:#e3eaed; background:#04101bd4; padding:.45em 1em; letter-spacing:.045em; text-transform:none; font-weight:450}
+.radio {display:flex; align-items:center; gap:.95rem; padding:.72em 1em; background:#071725f5; color:white; border-left:2px solid var(--ice); font-size:clamp(.91rem,1.3vw,1.06rem)}
+.radio b {color:var(--ice)}
+.radio.enemy {border-color:#ff855d}
+.radio.enemy b {color:#ffab88}
+#radio {bottom:max(8rem,16%); max-width:min(94vw,44rem)}
+#pad {display:none}
+dialog {width:min(94%,59rem); max-height:93dvh; padding:0; overflow:auto; border:1px solid #43616e; border-top:2px solid #bc935e; border-radius:4px; background:linear-gradient(125deg,#0d2633,#04101b 56%); color:var(--white); box-shadow:0 20px 55px #02060a88}
+dialog::backdrop {background:#01071185}
+dialog.compact {width:min(94%,42rem)}
+header {position:sticky; top:0; z-index:3; display:flex; align-items:center; justify-content:space-between; gap:.7rem; padding:.65em 1.3rem; background:#071623; border-bottom:1px solid #324a56}
+#heading {margin:0; font-size:.89rem; color:var(--gold); outline:none}
+#close {min-height:36px; padding:.4em .85em}
+#content {padding:clamp(.82rem,2vw,1.55rem)}
+#content>h3 {margin:.6rem 0; font-size:1.3rem}
+#content>p {margin:.4rem 0 1rem; text-wrap:pretty}
+#content>small {display:block; color:#a9c8d5; margin-top:1rem}
+.grid {display:grid; grid-template-columns:repeat(3,1fr); gap:.45rem; margin-block:1rem}
+.grid button {display:grid; text-align:left; gap:.3em; align-content:center; min-height:5rem; font-weight:600; padding:.8rem}
+.grid small {color:#aac9d6; font:500 .74rem var(--mono)}
+.grid .target {color:var(--gold); border-color:currentColor; background:#342717}
+.grid .target small {color:var(--gold)}
+.grid .here {box-shadow:inset 0 -3px var(--ice)}
+@media(pointer:coarse),(max-width:760px) {
+  #pad {display:grid; position:absolute; left:3vw; bottom:4vh; grid-template-columns:repeat(3,min(13vw,56px)); gap:3px}
+  #pad button {padding:0; font-size:1.26rem; height:min(13vw,56px); background:#061725b0}
+  #pad button:first-child {grid-column:2}
+  #pad button:nth-child(2) {grid-column:1}
+  #keys,#tools kbd {display:none}
+  #bottom {left:auto; transform:none; right:3vw; bottom:4vh; max-width:49%}
+  #use {margin:0}
+  #radio {bottom:calc(min(26vw,112px) + 7vh)}
+}
+@media(max-width:670px),(max-height:500px) {
+  :root {--safe:max(9px,env(safe-area-inset-top))}
+  #tools {gap:.2rem}
+  #tools button {padding:.5em .64em; min-height:40px; font-size:.82rem}
+  #mission {padding:.46em .65em; max-width:calc(96% - 155px)}
+  .kicker,#marker {font-size:.66rem; letter-spacing:.035em}
+  #mission strong {font-size:.86rem}
+  .radio {padding:.52em .7em; gap:.6rem}
+  #title .row:not(.meta) button {min-width:11.8rem}
+  .title-body {padding-top:32svh}
+  .title-art {background-size:auto 72vh; background-color:#030c17}
+  #intro {margin:1em auto; max-width:25em; font-size:.93rem}
+  .grid {gap:.28em}
+  .grid button {padding:.5rem; font-size:.85rem; word-break:normal}
+  .grid small {font-size:.68rem}
+  header {padding:.45em .8rem}
+  #cinema button {font-size:.82rem; padding:.6em}
+}
+@media(max-height:500px) {
+  .title-body {padding:1rem; background:#030d19a8}
+  h1 {font-size:clamp(2rem,12vh,4rem)}
+  #cc {bottom:24%}
+  #radio {bottom:28%; max-width:55vw}
+  #keys {display:none}
+}

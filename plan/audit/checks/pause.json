@@ -1,0 +1,74 @@
+[
+  {
+    "skipped": true,
+    "notice": "The film could not play. The mission is ready on deck.",
+    "paused": true,
+    "delayAfterClickMs": 0
+  },
+  {
+    "skipped": true,
+    "notice": "The film could not play. The mission is ready on deck.",
+    "paused": true,
+    "delayAfterClickMs": 0
+  },
+  {
+    "skipped": true,
+    "notice": "The film could not play. The mission is ready on deck.",
+    "paused": true,
+    "delayAfterClickMs": 0
+  },
+  {
+    "skipped": true,
+    "notice": "The film could not play. The mission is ready on deck.",
+    "paused": true,
+    "delayAfterClickMs": 0
+  },
+  {
+    "skipped": true,
+    "notice": "The film could not play. The mission is ready on deck.",
+    "paused": true,
+    "delayAfterClickMs": 15
+  },
+  {
+    "skipped": true,
+    "notice": "The film could not play. The mission is ready on deck.",
+    "paused": true,
+    "delayAfterClickMs": 15
+  },
+  {
+    "skipped": true,
+    "notice": "The film could not play. The mission is ready on deck.",
+    "paused": true,
+    "delayAfterClickMs": 15
+  },
+  {
+    "skipped": true,
+    "notice": "The film could not play. The mission is ready on deck.",
+    "paused": true,
+    "delayAfterClickMs": 15
+  },
+  {
+    "skipped": false,
+    "notice": "",
+    "paused": true,
+    "delayAfterClickMs": 150
+  },
+  {
+    "skipped": false,
+    "notice": "",
+    "paused": true,
+    "delayAfterClickMs": 150
+  },
+  {
+    "skipped": false,
+    "notice": "",
+    "paused": true,
+    "delayAfterClickMs": 150
+  },
+  {
+    "skipped": false,
+    "notice": "",
+    "paused": true,
+    "delayAfterClickMs": 150
+  }
+]

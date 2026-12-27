@@ -1,0 +1,12 @@
+{
+  "name": "simurgh-observatory",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The Last Slot, a first-person investigation aboard an orbital observatory",
+  "scripts": {
+    "build": "esbuild game/src/main.js --bundle --format=iife --target=es2020 --minify --legal-comments=linked --outfile=game/dist/game.js",
+    "test": "node --test plan/prototype/model.test.cjs tests/*.test.cjs"
+  },
+  "dependencies": {"three":"0.180.0"},
+  "devDependencies": {"esbuild":"0.25.12"}
+}

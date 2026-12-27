@@ -1,0 +1,186 @@
+{
+  "size": [
+    1280,
+    720
+  ],
+  "method": "Seek while paused, skip, compare visible HUD copy, world source, tray count, cinema visibility, movie paused and active element to direct skip after 90 ms",
+  "reference": [
+    "Inspect the two reports",
+    "01 / MAIN CONSOLE\n\nInspect the two reports\n\nFirst rehearse the courier’s orders. A and B were assigned. C never was. Then investigate the two saved runs.\n\n[E] Use console",
+    "../art/28-perch.png",
+    0,
+    true,
+    true,
+    "goal"
+  ],
+  "results": [
+    {
+      "seconds": 0.1,
+      "via": "Esc",
+      "same": true,
+      "hidden_caption": ""
+    },
+    {
+      "seconds": 0.744,
+      "via": "button",
+      "same": true,
+      "hidden_caption": "[Switches click. The turbine winds up.]"
+    },
+    {
+      "seconds": 2.266,
+      "via": "Esc",
+      "same": true,
+      "hidden_caption": "[Switches click. The turbine winds up.]"
+    },
+    {
+      "seconds": 7.2,
+      "via": "button",
+      "same": true,
+      "hidden_caption": ""
+    },
+    {
+      "seconds": 14.28,
+      "via": "Esc",
+      "same": true,
+      "hidden_caption": ""
+    },
+    {
+      "seconds": 21.2,
+      "via": "button",
+      "same": true,
+      "hidden_caption": ""
+    },
+    {
+      "seconds": 29.43,
+      "via": "Esc",
+      "same": true,
+      "hidden_caption": ""
+    },
+    {
+      "seconds": 37.39,
+      "via": "button",
+      "same": true,
+      "hidden_caption": ""
+    },
+    {
+      "seconds": 45.6,
+      "via": "Esc",
+      "same": true,
+      "hidden_caption": ""
+    },
+    {
+      "seconds": 52.96,
+      "via": "button",
+      "same": true,
+      "hidden_caption": ""
+    },
+    {
+      "seconds": 53.12,
+      "via": "Esc",
+      "same": true,
+      "hidden_caption": "[The base appears at sunrise.]"
+    },
+    {
+      "seconds": 60.1,
+      "via": "button",
+      "same": true,
+      "hidden_caption": ""
+    },
+    {
+      "seconds": 66.6,
+      "via": "Esc",
+      "same": true,
+      "hidden_caption": ""
+    },
+    {
+      "seconds": 70.12,
+      "via": "button",
+      "same": true,
+      "hidden_caption": "Hold for the ground crew."
+    },
+    {
+      "seconds": 76.05,
+      "via": "Esc",
+      "same": true,
+      "hidden_caption": "[The rover locks onto the plane.]"
+    },
+    {
+      "seconds": 76.125,
+      "via": "button",
+      "same": true,
+      "hidden_caption": "[The rover locks onto the plane.]"
+    },
+    {
+      "seconds": 79.1,
+      "via": "Esc",
+      "same": true,
+      "hidden_caption": "Cabin pressure equal."
+    },
+    {
+      "seconds": 81.01,
+      "via": "button",
+      "same": true,
+      "hidden_caption": "You’re clear to open up."
+    },
+    {
+      "seconds": 82.65,
+      "via": "Esc",
+      "same": true,
+      "hidden_caption": "[The door lifts with a hiss.]"
+    },
+    {
+      "seconds": 86.25,
+      "via": "button",
+      "same": true,
+      "hidden_caption": "[Boots on metal steps. A guide hovers.]"
+    },
+    {
+      "seconds": 90.833,
+      "via": "Esc",
+      "same": true,
+      "hidden_caption": "Follow the guide to the console."
+    },
+    {
+      "seconds": 91.1,
+      "via": "button",
+      "same": true,
+      "hidden_caption": "Follow the guide to the console."
+    },
+    {
+      "seconds": 94.67,
+      "via": "Esc",
+      "same": true,
+      "hidden_caption": "Those wings hold two records\nof the same job."
+    },
+    {
+      "seconds": 97.7,
+      "via": "button",
+      "same": true,
+      "hidden_caption": "Those wings hold two records\nof the same job."
+    },
+    {
+      "seconds": 99.1,
+      "via": "Esc",
+      "same": true,
+      "hidden_caption": "One receiver got B."
+    },
+    {
+      "seconds": 104.99,
+      "via": "button",
+      "same": true,
+      "hidden_caption": ""
+    },
+    {
+      "seconds": 106.55,
+      "via": "Esc",
+      "same": true,
+      "hidden_caption": "Pilot, show me where the two runs split."
+    },
+    {
+      "seconds": 109.9,
+      "via": "button",
+      "same": true,
+      "hidden_caption": ""
+    }
+  ]
+}

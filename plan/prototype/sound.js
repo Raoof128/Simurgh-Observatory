@@ -1,0 +1,159 @@
+(function install(root) {
+  "use strict";
+
+  // This fixed list is the only source of media paths, even for public cue calls.
+  const levels = Object.freeze({
+    music: 0.8, room: 0.8, press: 0.45, step: 0.55, deny: 0.7,
+    free: 0.8, reserve: 0.75, send: 0.75, receive: 0.9, seal: 0.8,
+    error: 0.65, success: 0.8, guide: 0.7, shutter: 0.7,
+  });
+  const loops = ["music", "room"];
+
+  function traceSounds(before, after) {
+    if (before.scene !== "trace" || after.scene !== "trace" ||
+        before.row !== after.row || after.index !== before.index + 1) return [];
+    const previous = root.SimGame.lanes(before);
+    const sounds = new Set();
+    root.SimGame.lanes(after).forEach(({ seq, label, receipt }, i) => {
+      const old = previous[i];
+      if (seq !== old.seq + 1) return; // A finished lane stays put.
+      if (/ denied| blocked| suppressed/.test(label)) sounds.add("deny");
+      if (label.endsWith(" reservation retired")) sounds.add("free");
+      if (label.endsWith(" reserved")) sounds.add("reserve");
+      if (label.endsWith(" released")) sounds.add("send");
+      // Late A is observed before the final receiver record is visible.
+      if (old.receipt === "Pending" && (receipt === "A" || receipt === "B")) {
+        sounds.add("receive");
+      }
+    });
+    // Identical simultaneous events in the two wings share one sound.
+    return sounds.size ? [...sounds] : ["step"];
+  }
+
+  function decisions(before, action, after) {
+    switch (action) {
+      case "STEP": return traceSounds(before, after);
+      case "USE": return ["guide"];
+      case "PAIR": return ["receive"];
+      case "EXTRA": case "WITHDRAW": return ["deny"];
+      case "QUEUE": return ["reserve"];
+      case "RELEASE": return ["send"];
+      case "ARCHIVE": case "CHECK": return ["shutter"];
+      case "FILE": return [after.scene === "contain" ? "seal" : "error"];
+      case "IGNORE": case "SHUTDOWN": return ["error"];
+      case "ISOLATE": return ["success"];
+      case "LEFT": case "RIGHT": case "UNSURE":
+      case "ALEFT": case "BRIGHT": case "BOTH":
+      case "DENIED": case "REVOKED": case "LOST":
+      case "RETRY": case "AGAIN": return ["press"];
+      default: return []; // Review, timing changes, back, reset and seeking.
+    }
+  }
+
+  function create({ movie, voice }) {
+    const tracks = new Map();
+    const effects = new Set();
+    let enabled = false;
+    let mode = "title";
+    let blurred = false;
+
+    function active() {
+      return enabled && !blurred && !root.document.hidden &&
+        (mode === "title" || mode === "deck");
+    }
+
+    function track(name) {
+      if (!tracks.has(name)) {
+        try {
+          const audio = new root.Audio();
+          audio.loop = loops.includes(name);
+          audio.src = "../audio/" + name + ".mp3";
+          tracks.set(name, audio);
+        } catch {
+          // An unavailable decoder must never block the text game.
+          tracks.set(name, null);
+        }
+      }
+      return tracks.get(name);
+    }
+
+    function play(audio) {
+      try {
+        audio.play()?.catch(() => {}); // Blocked playback is optional, never queued.
+      } catch { /* Media playback can also fail synchronously. */ }
+    }
+
+    function stopEffects() {
+      for (const audio of effects) {
+        audio.pause();
+        try { audio.currentTime = 0; } catch { /* No seekable data yet. */ }
+      }
+      effects.clear();
+    }
+
+    function duck() {
+      const speaking = !voice.paused && !voice.ended && !voice.muted;
+      for (const name of loops) {
+        const audio = tracks.get(name);
+        if (audio) audio.volume = speaking ? 0.3 : levels[name];
+      }
+    }
+
+    function sync() {
+      stopEffects();
+      if (!active()) {
+        for (const name of loops) tracks.get(name)?.pause();
+        return;
+      }
+      for (const name of loops) track(name);
+      duck();
+      for (const name of loops) {
+        const audio = tracks.get(name);
+        if (audio?.paused) play(audio);
+      }
+    }
+
+    function setEnabled(value) {
+      enabled = value === true;
+      movie.muted = voice.muted = !enabled;
+      sync();
+    }
+
+    function setMode(next) {
+      if (next === mode) return;
+      mode = next;
+      sync();
+    }
+
+    // At most two distinct effects per action. A new view cancels pending
+    // play requests as well as audible tails. There is no delayed cue queue.
+    function perform(names) {
+      stopEffects();
+      if (!active()) return;
+      for (const name of names.slice(0, 2)) {
+        if (typeof name !== "string" || !Object.hasOwn(levels, name) || loops.includes(name)) continue;
+        const audio = track(name);
+        if (!audio) continue;
+        audio.volume = levels[name];
+        effects.add(audio);
+        play(audio);
+      }
+    }
+
+    function transition(before, action, after) {
+      if (before === after && action !== "RESET") return;
+      perform(active() && mode === "deck" ? decisions(before, action, after) : []);
+    }
+
+    for (const event of ["play", "pause", "ended", "error", "volumechange"]) {
+      voice.addEventListener(event, duck);
+    }
+    root.addEventListener("blur", () => { blurred = true; sync(); });
+    root.addEventListener("focus", () => { blurred = false; sync(); });
+    root.document.addEventListener("visibilitychange", sync);
+    setEnabled(false);
+    return Object.freeze({ setEnabled, setMode, transition, cue: name => perform([name]) });
+  }
+
+  root.SimSound = Object.freeze({ create, decisions });
+})(globalThis);

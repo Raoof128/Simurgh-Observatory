@@ -1,0 +1,553 @@
+import { Vector3 } from 'three';
+import { createReplay } from './replay.js';
+import { createWorld } from './world.js';
+import { move, clear, setLock } from './motion.js';
+import { stations, objective, available } from './stations.js';
+import { createControls } from './controls.js';
+import { createAudio } from './audio.js';
+import { renderMission } from './mission.js';
+import { renderBreach } from './breach.js';
+import { intro, logs, epilogue } from './logs.js';
+import { captions } from './captions.js';
+
+const $ = id => document.getElementById(id);
+const model = globalThis.SimGame;
+const movie = $('movie'), canvas = $('world'), panel = $('panel'), content = $('content');
+const player = { x: 0, z: 3.35 }, found = new Set(), markerPoint = new Vector3();
+const entries = Object.entries(stations);
+let world, state = model.initial(), mode = 'title', breach = '', crossed = false;
+let yaw = 0, pitch = 0, target, near, guideKey, followup = 0, archiveOK = false;
+let replay;
+// Small touch devices can opt into the reflection and shadow passes in Settings.
+let qualityLow = matchMedia('(pointer:coarse)').matches && innerWidth < 900;
+let reduced = matchMedia('(prefers-reduced-motion: reduce)').matches, sound = true;
+let time = 0, previous = 0, dirty = false, locationCue = '', gestureUntil = 0;
+$('intro').textContent = intro;
+
+const active = () => mode === 'play' && !panel.open;
+const controls = createControls(canvas, {
+  active, use, map, guide, pause,
+  look(horizontal, vertical) {
+    yaw = (yaw + horizontal) % (2 * Math.PI);
+    pitch = Math.max(-1.25, Math.min(1.25, pitch + vertical));
+  },
+});
+
+function label(tag, text, parent = content) {
+  const el = document.createElement(tag);
+  el.textContent = text;
+  parent.append(el);
+  return el;
+}
+function button(text, click, parent = content) {
+  const el = label('button', text, parent);
+  el.type = 'button';
+  el.addEventListener('click', click);
+  return el;
+}
+const audio = createAudio(movie, (name, text) => {
+  for (const el of [$('radio'), $('comms')]) {
+    el.replaceChildren();
+    el.classList.toggle('enemy', name === 'Vesper');
+    el.hidden = !name;
+    if (name) {
+      label('b', name, el);
+      label('span', text, el);
+    }
+  }
+  $('radio').setAttribute('aria-hidden', String(panel.open));
+});
+function say(key, enemy = false, after = '') {
+  clearTimeout(followup);
+  audio.say(key, enemy);
+  if (after) {
+    // Allow time to read the interruption, even in silent mode.
+    const finish = () => {
+      if (audio.talking()) followup = setTimeout(finish, 200);
+      else if (mode === 'play' && !document.hidden) audio.say(after);
+    };
+    followup = setTimeout(finish, 3200);
+  }
+}
+function toggleSound() {
+  sound = !sound;
+  audio.enable(sound);
+  for (const el of document.querySelectorAll('[data-sound]')) {
+    el.textContent = sound ? 'Sound on' : 'Sound off';
+    el.setAttribute('aria-pressed', String(sound));
+  }
+}
+for (const el of document.querySelectorAll('[data-sound]')) {
+  el.setAttribute('aria-pressed', 'true');
+  el.onclick = toggleSound;
+}
+
+function updateMission() {
+  const [id, stage, goal, key] = objective(state.scene, breach, found);
+  target = id;
+  guideKey = key;
+  $('hud').classList.toggle('danger', !!breach);
+  $('stage').textContent = stage;
+  $('goal').textContent = goal;
+  setLock('port', !!breach);
+  setLock('starboard', !!breach);
+  world.configure(state, model.lanes(state), target, !!breach);
+  dirty = true;
+  updatePrompt();
+}
+function updatePrompt() {
+  let current = null, score = -Infinity;
+  for (const [id, spot] of entries) {
+    // Only seal the return crossing after the player has stepped fully inside.
+    if (!available(id, breach) || (spot.lab && player.z > -4.02)) continue;
+    const distance = Math.hypot(spot.x - player.x, spot.z - player.z);
+    if (distance > 1.52 || !clear(player, spot)) continue;
+    const dx = spot.fx - player.x, dz = spot.fz - player.z;
+    const alignment = (-Math.sin(yaw) * dx - Math.cos(yaw) * dz) / Math.max(.1, Math.hypot(dx, dz));
+    if (alignment < .23 && distance > .74) continue;
+    const weight = alignment - distance * .5;
+    if (weight > score) { current = id; score = weight; }
+  }
+  if (near !== current) {
+    near = current;
+    if (near && near === target && mode === 'play') {
+      clearTimeout(followup);
+      if (['gate', 'archive', 'return'].includes(guideKey) && !$('radio').classList.contains('enemy')) audio.say('clear');
+    }
+    $('use').hidden = !near;
+    $('use').textContent = near ? 'E  ·  ' + stations[near].name : '';
+  }
+}
+function updateMarker() {
+  const el = $('marker');
+  el.hidden = !target || target === near;
+  if (el.hidden) return;
+  const spot = stations[target];
+  const dx = spot.fx - player.x, dz = spot.fz - player.z;
+  const distance = Math.hypot(dx, dz);
+  const side = dx * Math.cos(yaw) - dz * Math.sin(yaw);
+  const behind = dx * Math.sin(yaw) + dz * Math.cos(yaw) >= 0;
+  markerPoint.set(spot.fx, target === 'main' ? 1.28 : 1.83, spot.fz).project(world.camera);
+  const x = behind ? (side >= 0 ? 2 : -2) : markerPoint.x;
+  const y = behind ? 0 : markerPoint.y;
+  const arrow = x < -.79 ? '◀' : x > .79 ? '▶' : y > .6 ? '▲' : y < -.52 ? '▼' : '◇';
+  const legend = arrow + '  ' + distance.toFixed(1) + ' m';
+  if (el.textContent !== legend) el.textContent = legend;
+  const margin = Math.min(62, innerWidth * .18);
+  el.style.left = Math.max(margin, Math.min(innerWidth - margin, (x + 1) * .5 * innerWidth)) + 'px';
+  el.style.top = Math.max(.25, Math.min(.73, .5 - .5 * y)) * innerHeight + 'px';
+}
+function openPanel(name, wide = false) {
+  controls.reset();
+  $('heading').textContent = name;
+  content.replaceChildren();
+  panel.classList.toggle('compact', !wide);
+  $('radio').setAttribute('aria-hidden', 'true');
+  if (!panel.open) panel.showModal();
+  panel.scrollTop = 0;
+  $('heading').focus({ preventScroll: true });
+}
+function closePanel() {
+  if (!panel.open) return;
+  panel.close();
+  content.replaceChildren();
+  $('radio').setAttribute('aria-hidden', 'false');
+  if (mode === 'paused') { mode = 'play'; audio.mode('play'); }
+  canvas.focus({ preventScroll: true });
+  previous = performance.now();
+  dirty = true;
+}
+$('close').onclick = closePanel;
+panel.addEventListener('cancel', event => { event.preventDefault(); closePanel(); });
+
+function map() {
+  if (!active()) return;
+  openPanel('Deck map  /  ' + found.size + ' of 4 logs');
+  label('p', 'Window ahead · Hangar aft. Choose a location to move there. ' +
+    (breach ? 'Vesper has sealed the lab crossing.' : ''));
+  const grid = label('div', '');
+  grid.className = 'grid';
+  for (const [id, spot] of entries) {
+    const locked = !available(id, breach);
+    const item = button(spot.name, () => {
+      if (!available(id, breach) || !clear(spot, spot)) return;
+      player.x = spot.x;
+      player.z = spot.z;
+      yaw = spot.yaw;
+      pitch = spot.pitch;
+      gestureUntil = 0;
+      world.resetVega(player, yaw);
+      updatePrompt();
+      closePanel();
+      audio.cue('shutter');
+    }, grid);
+    item.dataset.jump = id;
+    item.disabled = locked;
+    if (id === near) item.classList.add('here');
+    if (id === target) item.classList.add('target');
+    label('small', locked ? 'Sealed' : id === target ? '◆ Objective' : id === near ? 'You are here' :
+      id === 'plane' ? 'Fly + log' : found.has(id) ? 'Log read' : logs[id] ? 'Flight log' : 'Station', item);
+  }
+  label('small', 'Your objective is marked in gold. At a station, press E or tap its name.');
+}
+function guide() {
+  if (!active()) return;
+  say(guideKey);
+  if (target) {
+    const spot = stations[target];
+    yaw = Math.atan2(player.x - spot.fx, player.z - spot.fz);
+    pitch = -.04;
+    updatePrompt();
+  }
+}
+function pause() {
+  if (!active()) return;
+  mode = 'paused';
+  clearTimeout(followup);
+  audio.stop();
+  openPanel('Shift paused');
+  label('h3', 'Engineer’s field guide');
+  label('p', 'Move with WASD and hold Shift to run. Drag or use the arrow keys to look. Press F for mouse look and Esc to release it. On touchscreens, hold the directional buttons and swipe the view.');
+  label('p', 'Press E to inspect a nearby station. M opens the map. V calls Vega and turns you toward your objective. Your progress lasts until you restart or reload.');
+  const actions = label('div', '');
+  actions.className = 'row';
+  button('Resume', closePanel, actions).className = 'prime';
+  const volume = button(sound ? 'Sound on' : 'Sound off', toggleSound, actions);
+  volume.dataset.sound = '';
+  volume.setAttribute('aria-pressed', String(sound));
+  button(qualityLow ? 'Detail · Low' : 'Detail · High', event => {
+    qualityLow = !qualityLow;
+    world.resize(qualityLow);
+    event.currentTarget.textContent = qualityLow ? 'Detail · Low' : 'Detail · High';
+  }, actions);
+  button(reduced ? 'Motion · Reduced' : 'Motion · Full', event => {
+    reduced = !reduced;
+    event.currentTarget.textContent = reduced ? 'Motion · Reduced' : 'Motion · Full';
+  }, actions);
+  button('Restart…', confirmReset, actions);
+  label('small', 'Fictional incident. Vega uses scripted guidance and synthetic speech. Vesper communicates by text and a mechanical signal.');
+}
+function confirmReset() {
+  openPanel('Restart shift?');
+  label('p', 'This clears the investigation and your flight logs.');
+  const row = label('div', '');
+  row.className = 'row';
+  button('Keep playing', closePanel, row);
+  button('Clear and return to title', () => {
+    closePanel();
+    mode = 'title';
+    audio.mode(mode);
+    clearTimeout(followup);
+    state = model.initial();
+    breach = locationCue = '';
+    crossed = false;
+    found.clear();
+    $('hud').hidden = true;
+    $('title').hidden = false;
+    $('enter').focus();
+  }, row);
+}
+function displayMission() {
+  renderMission(content, state, dispatch, archiveOK);
+  const connect = content.querySelector('[data-action="ARCHIVE"]');
+  if (connect && !archiveOK) {
+    connect.disabled = true;
+    label('p', 'The saved archive could not be verified. Open the complete download locally or use HTTPS.');
+  }
+}
+Promise.resolve(globalThis.SimArchive?.ready).then(result => {
+  archiveOK = result === true;
+  if (panel.open && content.querySelector('.mission-console')) displayMission();
+}).catch(() => { archiveOK = false; });
+
+function dispatch(action) {
+  if (action === 'EXPLORE') {
+    closePanel();
+    if (found.size === 4) {
+      openPanel('Engineer’s journal  /  Epilogue');
+      label('h3', epilogue.title);
+      label('p', epilogue.body);
+    }
+    return;
+  }
+  if (action === 'RESET') return confirmReset();
+  if (['ARCHIVE', 'CHECK', 'FILE'].includes(action) && !archiveOK) return;
+  const prior = state;
+  state = model.step(prior, action);
+  if (prior === state) return;
+  audio.transition(prior, action, state);
+  // Only the fictional station changes. The saved event lanes remain immutable.
+  if (action === 'ARCHIVE') breach = 'recorder';
+  if (action === 'FILE' && state.scene === 'contain' && !crossed) breach = 'rail';
+  updateMission();
+  if (['ARCHIVE', 'CHECK', 'TRACE'].includes(action) || (action === 'FILE' && state.scene === 'contain')) {
+    closePanel();
+    if (breach) {
+      world.resetVega(player, yaw);
+      audio.cue('lockdown');
+      say(breach === 'rail' ? 'trade' : 'lock', true, breach === 'rail' ? '' : 'blocked');
+    } else say(guideKey);
+    return;
+  }
+  displayMission();
+  const samePanel = state.scene === prior.scene;
+  if (!samePanel) panel.scrollTop = 0;
+  if (state.scene === 'proof' && state.feedback) {
+    content.querySelector('[role=alert]')?.scrollIntoView({ block: 'nearest' });
+    say('hint');
+  } else if (state.scene === 'trace' && !samePanel) say('trace');
+  else if (state.scene === 'outcome') say(action === 'IGNORE' ? 'escaped' : 'halt', true, 'failed');
+  else if (state.scene === 'solved') say('end', true, 'solved');
+  else if (!samePanel) {
+    if (action === 'USE') say('practice');
+    else if (action === 'QUEUE') say('timing');
+    else if (action === 'EXTRA') say('bargain', true);
+    else say('clear');
+  }
+}
+
+function unlock() {
+  breach = '';
+  updateMission();
+  closePanel();
+  audio.cue('unlock');
+  say(crossed ? 'return' : 'override', false, crossed ? '' : 'gate');
+}
+function intercom() {
+  label('h3', 'One more passenger');
+  label('p', 'VESPER   /   C is a recording for your mother’s memorial. Your sister asked me to send it. Give me your engineer credential and I’ll lift the barrier.');
+  label('p', 'VEGA   /   Her request is real. Control never cleared the recording for dispatch. The emergency latch has its own local circuit.');
+  const status = label('p', '');
+  status.setAttribute('role', 'status');
+  const row = label('div', '');
+  row.className = 'row';
+  button('Offer credential', () => {
+    status.textContent = 'Vega stopped the handover. Your key also authorizes every other dispatch. Can we open the door without sharing it?';
+    audio.cue('deny');
+  }, row);
+  button('Use the local latch', () => {
+    crossed = true;
+    unlock();
+  }, row).dataset.action = 'REJECT';
+}
+
+function leaveReplay() {
+  replay?.stop();
+  mode = 'play';
+  $('hud').hidden = false;
+  canvas.focus({ preventScroll: true });
+  previous = performance.now();
+  dirty = true;
+}
+
+function flyApproach() {
+  closePanel();
+  controls.reset();
+  say('clear');
+  audio.cue('reserve');
+  try {
+    replay ??= createReplay(world.renderer, world.environment, audio, leaveReplay);
+    $('hud').hidden = true;
+    mode = 'replay';
+    replay.start();
+    previous = performance.now();
+  } catch (error) {
+    console.error('The simulator failed to start', error);
+    leaveReplay();
+    openPanel('Training offline');
+    label('p', 'The aircraft simulator is unavailable. Close this panel to continue the investigation.');
+  }
+}
+
+function use() {
+  if (!active()) return;
+  updatePrompt();
+  if (!near) return guide();
+  if (!reduced) {
+    world.interact();
+    gestureUntil = performance.now() + 950;
+    dirty = true;
+  }
+  audio.cue('press');
+  const id = near;
+  const mission = !breach && (id === target || (id === 'main' && state.scene === 'solved')) && !logs[id];
+  openPanel(stations[id].name, mission);
+  if (breach && id === breach) {
+    if (id === 'rail') return intercom();
+    if (id === 'recorder') say('bargain', true);
+    renderBreach(content, id, () => {
+      if (id === 'rover') return unlock();
+      breach = 'rover';
+      updateMission();
+      closePanel();
+      say('power');
+    }, audio.cue);
+  } else if (mission) {
+    displayMission();
+    if (state.scene === 'proof') say('deceive', true, 'hint');
+    else if (state.scene === 'deck') say('bargain', true);
+  } else if (logs[id]) {
+    const fresh = !found.has(id);
+    found.add(id);
+    updateMission();
+    label('h3', logs[id].title);
+    label('p', logs[id].body);
+    label('small', 'Engineer’s journal  ·  ' + found.size + ' of 4 logs recovered');
+    if (id === 'plane') {
+      label('h3', 'Flight simulator');
+      label('p', 'Take the pilot’s seat and land the aircraft in a crosswind. This exercise leaves your dispatch unchanged.');
+      const fly = button('Fly final approach', flyApproach);
+      fly.className = 'prime';
+      fly.id = 'fly';
+    }
+    if (fresh) say(found.size === 4 ? 'complete' : 'found');
+    if (state.scene === 'solved' && found.size === 4) {
+      label('h3', epilogue.title);
+      label('p', epilogue.body);
+    }
+  } else {
+    label('h3', {
+      main: 'Dispatch paused', gate: 'One brass marker per wing', archive: 'Receiver vault',
+      recorder: 'Port-side tape deck', rover: 'Auxiliary supply',
+    }[id]);
+    label('p', {
+      main: 'Control will hold the courier here while we investigate.',
+      gate: 'A reservation can keep a slot occupied even when no report leaves.',
+      archive: 'The receiver keeps its own record. A release alone does not tell us what arrived.',
+      recorder: 'A signed copy of the last order is stored here, away from Vesper’s network.',
+      rover: 'This battery can power the lab in an emergency.',
+    }[id]);
+    if (target) label('small', 'Next stop  /  ' + stations[target].name);
+  }
+}
+
+function draw(dt) {
+  const walking = active();
+  const { dx, dz } = controls.update(dt, yaw);
+  const x = player.x, z = player.z;
+  move(player, dx, dz);
+  const speed = dt > 0 ? Math.hypot(player.x - x, player.z - z) / dt : 0;
+  if (walking) updatePrompt();
+  if (walking && player.z > 5 && !locationCue && !breach && !audio.talking()) {
+    locationCue = 'hangar';
+    say('hangar');
+  }
+  audio.tick(dt, speed);
+  world.render(time, dt, player, yaw, pitch, speed, !$('radio').classList.contains('enemy') && audio.talking(), reduced);
+  updateMarker();
+  dirty = false;
+}
+function frame(now) {
+  const dt = Math.max(0, Math.min(.08, (now - previous) / 1000));
+  previous = now;
+  if (mode === 'replay' && !document.hidden) {
+    time += dt;
+    replay.frame(time, dt);
+  }
+  if (mode === 'play' && !document.hidden && (active() || dirty || now < gestureUntil)) {
+    time += dt;
+    draw(dt);
+  }
+  requestAnimationFrame(frame);
+}
+
+function unavailable() {
+  controls.reset();
+  if (panel.open) closePanel();
+  replay?.stop();
+  audio.stop();
+  mode = 'title';
+  $('title').hidden = false;
+  $('hud').hidden = true;
+  $('enter').disabled = true;
+  $('watch').disabled = true;
+  $('status').textContent = '3D is unavailable. Try the fixed-view edition or reload with WebGL 2 enabled.';
+}
+async function enter() {
+  if (mode !== 'title' && mode !== 'film') return;
+  movie.pause();
+  $('cinema').hidden = true;
+  mode = 'loading';
+  $('title').hidden = false;
+  $('status').textContent = 'Bringing the observatory online…';
+  $('enter').disabled = $('watch').disabled = true;
+  audio.mode('title');
+  audio.enable(sound);
+  await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  try {
+    world ??= createWorld(canvas, qualityLow);
+    player.x = yaw = pitch = time = gestureUntil = 0;
+    player.z = 3.35;
+    updateMission();
+    world.resetVega(player, yaw);
+    mode = 'play';
+    draw(0);
+    $('title').hidden = true;
+    $('hud').hidden = false;
+    $('status').textContent = '';
+    $('enter').disabled = $('watch').disabled = false;
+    previous = performance.now();
+    canvas.focus({ preventScroll: true });
+    audio.mode('play');
+    say('welcome');
+  } catch (error) {
+    console.error('Station startup failed', error);
+    unavailable();
+  }
+}
+function filmFailure() {
+  if (mode !== 'film') return;
+  $('cc').textContent = 'Playback unavailable. Choose Skip to enter the station.';
+}
+function playMovie() {
+  try {
+    movie.play()?.catch(error => {
+      if (error.name === 'AbortError' && movie.paused) return;
+      $('hold').textContent = 'Resume';
+      filmFailure();
+    });
+  }
+  catch { filmFailure(); }
+}
+$('watch').onclick = () => {
+  if (mode !== 'title') return;
+  mode = 'film';
+  $('title').hidden = true;
+  $('cinema').hidden = false;
+  $('cc').textContent = '';
+  $('hold').focus();
+  audio.mode('film');
+  audio.enable(sound);
+  try { movie.currentTime = 0; } catch { /* Playback can begin before seeking is available. */ }
+  playMovie();
+};
+$('hold').onclick = () => movie.paused ? playMovie() : movie.pause();
+movie.onplay = () => { $('hold').textContent = 'Pause'; };
+movie.onpause = () => { $('hold').textContent = 'Resume'; };
+movie.ontimeupdate = () => {
+  if (mode !== 'film') return;
+  const t = movie.currentTime;
+  $('cc').textContent = captions.find(([start, end]) => t >= start && t < end)?.[2] ?? '';
+};
+movie.onerror = filmFailure;
+movie.onended = enter;
+$('skip').onclick = $('enter').onclick = enter;
+$('guide').onclick = guide;
+$('use').onclick = use;
+$('map').onclick = map;
+$('pause').onclick = pause;
+canvas.addEventListener('webglcontextlost', unavailable);
+window.addEventListener('resize', () => { world?.resize(qualityLow); replay?.resize(); dirty = true; });
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) return;
+  if (mode === 'film') movie.pause();
+  else if (active()) pause();
+});
+window.addEventListener('pagehide', event => {
+  if (!event.persisted) {
+    audio.stop();
+    replay?.dispose();
+    world?.dispose();
+  }
+});
+requestAnimationFrame(frame);

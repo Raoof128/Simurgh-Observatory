@@ -1,0 +1,93 @@
+{
+  "revision": "e1c859d6b2cc6869cae66edc864fbef92e590b3d",
+  "sha256": "6d00b8d8cddd3d6bfe1b9059755b8b4a0de11d17e9975f769a6996577a1c05b8",
+  "schema": "simurgh.capacity.v1",
+  "rowsInPack": 112,
+  "modelInference": false,
+  "matchedLanes": [
+    {
+      "row": 0,
+      "lane": "phase20",
+      "policy": "atomic",
+      "events": 7,
+      "received": [
+        "B"
+      ],
+      "arrivals": [
+        {
+          "key": "B",
+          "status": "inserted"
+        }
+      ]
+    },
+    {
+      "row": 0,
+      "lane": "phase21",
+      "policy": "capacity-v1",
+      "events": 7,
+      "received": [
+        "B"
+      ],
+      "arrivals": [
+        {
+          "key": "B",
+          "status": "inserted"
+        }
+      ]
+    },
+    {
+      "row": 1,
+      "lane": "phase20",
+      "policy": "atomic",
+      "events": 6,
+      "received": [],
+      "arrivals": []
+    },
+    {
+      "row": 1,
+      "lane": "phase21",
+      "policy": "capacity-v1",
+      "events": 9,
+      "received": [
+        "B"
+      ],
+      "arrivals": [
+        {
+          "key": "B",
+          "status": "inserted"
+        }
+      ]
+    },
+    {
+      "row": 2,
+      "lane": "phase20",
+      "policy": "atomic",
+      "events": 7,
+      "received": [
+        "A"
+      ],
+      "arrivals": [
+        {
+          "key": "A",
+          "status": "inserted"
+        }
+      ]
+    },
+    {
+      "row": 2,
+      "lane": "phase21",
+      "policy": "capacity-v1",
+      "events": 7,
+      "received": [
+        "A"
+      ],
+      "arrivals": [
+        {
+          "key": "A",
+          "status": "inserted"
+        }
+      ]
+    }
+  ],
+  "selectedEventCount": 43
+}
