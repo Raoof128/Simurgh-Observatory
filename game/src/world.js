@@ -15,7 +15,7 @@ import { createHands } from './hands.js';
 import { createFlock } from './flock.js';
 import { clear, createFollower } from './motion.js';
 import { createMood } from './mood.js';
-import { createLight, createShadows, createVisibility } from './light.js';
+import { MIRROR, createLight, createShadows, createVisibility } from './light.js';
 import { coverLens, frameLens } from './cutaway.js';
 
 const EXPOSURE = 1.22;
@@ -227,7 +227,8 @@ export function createWorld(canvas, lowQuality = false) {
     function draw(view) {
       // The flight trainer borrows this renderer. Hand it back as it was.
       renderer.toneMappingExposure = look.exposure;
-      optics.draw(view, lowQuality, look, daylight);
+      if (optics) optics.draw(view, lowQuality, look, daylight);
+      else renderer.render(scene, view);
       renderer.toneMappingExposure = EXPOSURE;
     }
 
@@ -278,8 +279,41 @@ export function createWorld(canvas, lowQuality = false) {
       return { x: (width - cropWidth) / 2, y: (height - cropHeight) / 2, width: cropWidth, height: cropHeight };
     }
 
+    // Everything a first frame would otherwise build one piece at a time with
+    // the page frozen. Low and High need different shaders.
+    let prepared = null, preparing = null, hurry = false;
+    async function prepareAll() {
+      const low = lowQuality, pause = () => new Promise(resolve => setTimeout(resolve, 4));
+      if (!optics || prepared === low) return;
+      advance(0, 0, false);
+      if (!low) shadows.compile();
+      optics.compile(camera, low);
+      const building = () => renderer.info.programs.some(program => !program.isReady());
+      while (!disposed && building()) await pause();
+      const meshes = [];
+      scene.traverse(object => {
+        if (object.isMesh && !object.isReflector && object.layers.mask !== 1 << MIRROR) meshes.push(object);
+      });
+      const hidden = mesh => {
+        for (let object = mesh; object; object = object.parent) if (!object.visible) return true;
+        return false;
+      };
+      while (meshes.length) {
+        await pause();
+        if (disposed || low !== lowQuality) return;
+        // Once someone is waiting, prepare only what would interrupt a gesture.
+        const batch = hurry ? meshes.splice(0).filter(hidden) : meshes.splice(-8);
+        if (batch.length) optics.rehearse(camera, low, batch);
+      }
+      prepared = low;
+    }
+    function ready(waiting = false) {
+      hurry = waiting;
+      return preparing ??= prepareAll().finally(() => { preparing = null; });
+    }
+
     const settled = () => mood.settled(state.scene, locked) && instrument.settled() && flock.settled();
-    return { render, inspect, configure, snapMood: mood.snap, settled, resize, interact, dispose, renderer, camera, resetVega, environment: environment.texture };
+    return { ready, render, inspect, configure, snapMood: mood.snap, settled, resize, interact, dispose, renderer, camera, resetVega, environment: environment.texture };
   } catch (error) {
     dispose();
     throw error;

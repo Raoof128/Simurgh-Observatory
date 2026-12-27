@@ -641,6 +641,19 @@ function unavailable() {
   $('watch').disabled = true;
   $('status').textContent = '3D is unavailable. Try the fixed-view edition or reload with WebGL 2 enabled.';
 }
+// Open the station behind the title, so Enter has little left to wait for.
+let opening;
+function open() {
+  return opening ??= (async () => {
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    world = createWorld(canvas, qualityLow);
+    await world.ready(mode === 'loading');
+  })().catch(error => {
+    world?.dispose();
+    world = opening = undefined;
+    throw error;
+  });
+}
 async function enter() {
   if (mode !== 'title' && mode !== 'film') return;
   movie.pause();
@@ -651,9 +664,13 @@ async function enter() {
   $('enter').disabled = $('watch').disabled = true;
   audio.mode('title');
   audio.enable(sound);
-  await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
   try {
-    world ??= createWorld(canvas, qualityLow);
+    const opened = open();
+    world?.ready(true);
+    await opened;
+    // The picture quality can change on the title screen after loading began.
+    await world.ready(true);
+    if (mode !== 'loading') return;
     player.x = yaw = pitch = time = gestureUntil = 0;
     player.z = 3.35;
     updateMission();
@@ -735,3 +752,5 @@ window.addEventListener('pagehide', event => {
   }
 });
 requestAnimationFrame(frame);
+// Let the title settle first. Enter reports a failure, if there is one.
+setTimeout(() => open().catch(() => {}), 350);

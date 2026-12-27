@@ -3,7 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 // Layer 0 is the player's view. The deck mirror and the two halves of the
 // shadow map select their own objects, so no pass redraws another's detail.
-export const MIRROR = 1, FIXED = 2, MOVING = 3;
+export const MIRROR = 1, FIXED = 2, MOVING = 3, WARM = 4;
 const HORIZON = new THREE.Vector3(-.555, .049, -1).normalize();
 // Shadows sweep in steps of about two centimetres at the far end of the deck.
 const SWEEP = .002;
@@ -371,6 +371,18 @@ export function createShadows(renderer, scene, sun) {
     renderer.setClearColor(clear, alpha);
     renderer.autoClear = autoClear;
   }
+  // Start this pass's shaders beside the room's. Instances need their own.
+  function compile() {
+    const parts = new THREE.Group(), color = new THREE.InstancedMesh(quad.geometry, depth, 1);
+    color.setColorAt(0, white);
+    parts.add(new THREE.Mesh(quad.geometry, depth), new THREE.InstancedMesh(quad.geometry, depth, 1), color);
+    const scratch = new THREE.WebGLRenderTarget(1, 1);
+    renderer.setRenderTarget(scratch);
+    renderer.compile(parts, shadow.camera, scene);
+    renderer.compile(quad, flat);
+    renderer.setRenderTarget(null);
+    scratch.dispose();
+  }
   function free() {
     base?.dispose();
     map?.dispose();
@@ -380,5 +392,5 @@ export function createShadows(renderer, scene, sun) {
     free();
     for (const item of [depth, copy, quad.geometry]) item.dispose();
   }
-  return { draw, free, dispose };
+  return { draw, compile, free, dispose };
 }

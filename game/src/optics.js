@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { Reflector } from 'three/addons/objects/Reflector.js';
-import { MIRROR, shaftFade } from './light.js';
+import { MIRROR, WARM, shaftFade } from './light.js';
 
 // A small reflection buffer preserves the direction of lights on the deck.
 // Its mipmaps supply the brushed scatter, longer along the grain than across.
@@ -231,11 +231,59 @@ export function createOptics(renderer, scene) {
     renderer.setRenderTarget(null);
     renderer.render(quad, view);
   }
+  // Start every shader of a frame at once. The browser builds them together.
+  function compile(camera, low) {
+    if (low) return renderer.compile(scene, camera);
+    if (!targets) allocate();
+    renderer.setRenderTarget(targets.hdr);
+    renderer.compile(scene, camera);
+    for (const material of [extract, blur, shafts]) {
+      quad.material = material;
+      renderer.compile(quad, view);
+    }
+    renderer.setRenderTarget(null);
+    quad.material = finish;
+    renderer.compile(quad, view);
+  }
+  // Draw a few meshes into one pixel, whether or not they are in view. Their
+  // geometry, textures and pipeline are then ready before anyone looks there.
+  function rehearse(camera, low, meshes) {
+    const { mask } = camera.layers, hidden = [], corner = new THREE.Vector4();
+    for (const mesh of meshes) {
+      for (let object = mesh; object; object = object.parent) {
+        if (!object.visible) hidden.push(object);
+        object.visible = true;
+      }
+      mesh.layers.enable(WARM);
+    }
+    const culled = meshes.map(mesh => mesh.frustumCulled);
+    for (const mesh of meshes) mesh.frustumCulled = false;
+    camera.layers.set(WARM);
+    const target = low ? null : targets.hdr;
+    if (target) {
+      corner.copy(target.viewport);
+      target.viewport.set(0, 0, 1, 1);
+    } else {
+      renderer.getViewport(corner);
+      renderer.setViewport(0, 0, 1, 1);
+    }
+    renderer.setRenderTarget(target);
+    renderer.render(scene, camera);
+    renderer.setRenderTarget(null);
+    if (target) target.viewport.copy(corner);
+    else renderer.setViewport(corner);
+    camera.layers.mask = mask;
+    meshes.forEach((mesh, i) => {
+      mesh.layers.disable(WARM);
+      mesh.frustumCulled = culled[i];
+    });
+    for (const object of hidden) object.visible = false;
+  }
   function dispose() {
     release();
     mirror.removeFromParent();
     mirror.dispose();
     for (const item of [mirror.geometry, quad.geometry, extract, blur, shafts, finish]) item.dispose();
   }
-  return { draw, resize, release, dispose };
+  return { draw, compile, rehearse, resize, release, dispose };
 }
