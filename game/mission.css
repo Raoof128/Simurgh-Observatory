@@ -124,7 +124,8 @@
 .mission-filing {display:grid; gap:.7rem; padding:1rem 1.2rem}
 .mission-filing .mission-history {border:0}
 
-.mission-alert {padding:.7em 1em; color:#ffe2c2; background:#4a2718; border:1px solid var(--copper); border-inline-start-width:6px; border-radius:3px; font-weight:480}
+/* The hint scrolls into view together with the button that asked for it. */
+.mission-alert {scroll-margin-bottom:9rem; padding:.7em 1em; color:#ffe2c2; background:#4a2718; border:1px solid var(--copper); border-inline-start-width:6px; border-radius:3px; font-weight:480}
 .mission-history {border-top:1px solid var(--line); color:#c3d3db}
 .mission-console summary,.mission-history summary {display:flex; align-items:center; gap:.7em; min-height:44px; cursor:pointer; list-style:none; font-size:var(--note); scroll-margin-top:5rem}
 summary::-webkit-details-marker {display:none}
