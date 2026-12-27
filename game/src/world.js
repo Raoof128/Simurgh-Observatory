@@ -212,7 +212,7 @@ export function createWorld(canvas, lowQuality = false) {
       hangar.update(ambient, tone);
       exhibits.update(ambient, tone);
       instrument.update(time, state, lanes, tone, reduced);
-      flock.update(time, step, tone, reduced);
+      flock.update(time, step, tone, reduced, Math.tan(camera.fov * Math.PI / 360) * camera.aspect);
       lock.update(ambient, reduced ? 1 : step, locked, tone);
       daylight = sky.sun ?? light.horizon;
       look = light.update(tone, daylight);

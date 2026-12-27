@@ -715,16 +715,14 @@ function ivoryFeather(index) {
 }
 
 // Fifteen landing points on the leading edges of each wing, in world space.
-// They follow the same curves as the feathers they rest on.
+// They follow the same curves as the feathers they rest on. From the Main
+// console every one clears the receivers, and five a side fit an upright phone.
+const stands = [[.74, .94], [.58, .76, .94], [.54, .74, .94], [.56, .94], [.56, .76, .94], [.74, .94]];
 function perches() {
   const points = [];
   for (const sign of [-1, 1]) {
     profiles.forEach(([span, crest], index) => {
-      const count = index < 3 ? 3 : 2;
-      // The top feather passes behind the receivers, so its birds sit past them.
-      const first = index ? .5 : .7;
-      for (let i = 0; i < count; i++) {
-        const t = first + (.94 - first) * i / (count - 1);
+      for (const t of stands[index]) {
         points.push({ x: sign * cubic(span, t), y: cubic(crest, t), z: sweep(index, t) - 1.6, sign, feather: index, t });
       }
     });
