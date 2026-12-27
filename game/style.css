@@ -48,6 +48,20 @@ button:enabled:hover {border-color:var(--ice); background:#113344; color:var(--w
 .row {display:flex; justify-content:center; align-items:center; gap:10px; flex-wrap:wrap}
 .insignia,#tools,#tools button,#keys,#use,dialog header,#close {display:flex; align-items:center}
 .insignia svg {width:2em; height:2em; color:var(--gold); margin-right:.95em}
+/* A is square, B is round, C is a hatched diamond. The letter stays real text. */
+.report {
+  position:relative; isolation:isolate; display:inline-grid; place-items:center; vertical-align:baseline;
+  width:1.5em; height:1.5em; color:#10181f; font:700 1em/1 Outfit,system-ui,sans-serif; forced-color-adjust:none
+}
+.report::before {
+  content:""; position:absolute; inset:0; z-index:-1; border-radius:.16em; background:var(--gold);
+  box-shadow:inset 0 0 0 .07em #fff0c4,0 .06em .14em #000a
+}
+.report[data-report="B"]::before {border-radius:50%; background:var(--ice); box-shadow:inset 0 0 0 .07em #e8fffd,0 .06em .14em #000a}
+.report[data-report="C"]::before {
+  inset:.18em; border-radius:.1em; transform:rotate(45deg); box-shadow:inset 0 0 0 .07em #ffd9c4;
+  background:radial-gradient(circle closest-side,var(--copper) 90%,transparent 92%),repeating-linear-gradient(90deg,var(--copper) 0 .1em,#5b2a17 .1em .2em)
+}
 .glyph {display:block; width:1.5em; height:1.5em; flex:none; fill:none; stroke:currentColor; stroke-width:1.5; stroke-linejoin:round; stroke-linecap:round}
 .glyph .inlay {fill:currentColor; stroke:none}
 #tools button,#close {
@@ -80,6 +94,8 @@ dialog.compact {width:min(94%,44rem)}
 dialog:has([data-scene="trace"]) {width:min(96%,82rem)}
 /* The successful handover plays out above this panel. */
 dialog.vista {margin-block:auto max(1rem,env(safe-area-inset-bottom)); max-height:46dvh; width:min(94%,62rem); background:#061422f0}
+/* On its side a phone is too low for 46%. The result needs the extra lines. */
+@media (max-height:540px) {dialog.vista {max-height:66dvh}}
 dialog.vista::backdrop {background:linear-gradient(transparent 45%,#01071199)}
 dialog header {
   position:sticky; top:0; z-index:3; gap:.9rem; min-height:3.9rem;
@@ -97,6 +113,8 @@ dialog[data-view] {
   background:radial-gradient(ellipse 90% 70% at 50% 0,#17405a5c,transparent),linear-gradient(#05111cf2,#030b13fa)
 }
 dialog[data-view]::backdrop {background:none}
+/* The old objective must not show through a full screen face. */
+body:has(dialog[data-view][open]) #hud {visibility:hidden}
 dialog[data-view] header {padding-inline:var(--inset); padding-top:max(.55rem,env(safe-area-inset-top)); background:#040f19f2}
 dialog[data-view] :is(#place,#heading) {position:absolute; clip-path:inset(50%); width:1px; height:1px; overflow:hidden; white-space:nowrap}
 dialog[data-view] #views {display:flex; align-items:stretch; gap:clamp(.4rem,1.6vw,1.8rem); margin-block:-.55rem; align-self:stretch}

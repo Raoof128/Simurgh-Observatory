@@ -1,163 +1,641 @@
 import { stations, available } from './stations.js';
 import { logs } from './logs.js';
+import { glyph } from './glyphs.js';
 
-// SVG coordinates are deck metres, with the window at negative Z. The side and
-// height only place the callout. Each pin uses the station's actual facing point.
-const labels = [
-  ['rail', -1, -6.9],
-  ['gate', -1, -2.45],
-  ['archive', 1, -4.9],
-  ['recorder', -1, 2],
-  ['main', 1, 4],
-  ['orrery', 1, -.45],
-  ['fuel', -1, 6.45],
-  ['plane', -1, 10.9],
-  ['rover', 1, 8.45],
+const { PI, sin, cos, hypot, min, max, round } = Math;
+const TAU = 2 * PI;
+
+// A long lens over a tilted plate. Points are world metres: x to starboard, z
+// toward the hangar, y up. The lens never turns, so the window stays at the top
+// and a step to the right on the deck is a step to the right on the map.
+export function lens(tilt, pivot = 0, distance = 64) {
+  const s = sin(tilt * PI / 180), c = cos(tilt * PI / 180);
+  return (x, z, y = 0) => {
+    const d = z - pivot, k = distance / (distance - d * c - y * s);
+    return [x * k, (d * s - y * c) * k];
+  };
+}
+
+// Scale a lens until the given points fill a box on the screen, in pixels.
+export function fit(project, points, { x, y, w, h }) {
+  const seen = points.map(point => project(...point));
+  const us = seen.map(p => p[0]), vs = seen.map(p => p[1]);
+  const l = min(...us), r = max(...us), t = min(...vs), b = max(...vs);
+  const scale = min(w / (r - l), h / (b - t));
+  const left = x + (w - scale * (l + r)) / 2, top = y + (h - scale * (t + b)) / 2;
+  const at = (...point) => {
+    const [u, v] = project(...point);
+    return [left + scale * u, top + scale * v];
+  };
+  at.scale = scale;
+  return at;
+}
+
+// The closest place in the direction of an arrow key. Straying sideways costs
+// more than distance, so Up from Main finds the window and never the Gate.
+export function neighbour(places, from, dx, dy) {
+  let best = null, least = Infinity;
+  for (const place of places) {
+    const x = place.x - from.x, y = place.y - from.y;
+    const along = x * dx + y * dy, across = Math.abs(x * dy - y * dx);
+    const cost = along + 1.7 * across;
+    if (along > 6 && across < 3.2 * along && cost < least) { best = place; least = cost; }
+  }
+  return best;
+}
+
+// Path strings for one view. Every number comes from fixed geometry.
+export function pen(at) {
+  const spot = point => at(...point).map(n => n.toFixed(1)).join(' ');
+  const line = (points, close) => 'M' + points.map(spot).join('L') + (close ? 'Z' : '');
+  const flip = points => points.map(([x, z, y]) => [-x, z, y]);
+  const twin = (points, close) => line(points, close) + line(flip(points), close);
+  const arc = (r, x, z, y = 0, from = 0, to = TAU, n = 72) =>
+    Array.from({ length: n + 1 }, (_, i) => from + (to - from) * i / n).map(a => [x + r * cos(a), z + r * sin(a), y]);
+  // Joined cubics. The lens is nearly parallel, so control points may pass through it.
+  const curve = points => 'M' + spot(points[0]) + points.slice(1).map((p, i) => (i % 3 ? ' ' : 'C') + spot(p)).join('');
+  // The lens looks straight along the deck: a block shows its lid and its face.
+  const block = (l, r, back, front, high, low = 0) =>
+    `<path class="lid" d="${line([[l, back, high], [r, back, high], [r, front, high], [l, front, high]], true)}"/>` +
+    `<path class="face" d="${line([[l, front, high], [r, front, high], [r, front, low], [l, front, low]], true)}"/>`;
+  return { spot, line, flip, twin, arc, curve, block };
+}
+
+// The curves of a real astrolabe plate, cut for the latitude of Isfahan. The
+// sky is projected from the south pole onto the equator, so every circle of
+// altitude and azimuth stays a circle. `equator` is its radius in metres.
+export function astrolabe(equator, latitude = 32.65) {
+  const rad = PI / 180, up = sin(latitude * rad), flat = cos(latitude * rad);
+  const rim = equator * Math.tan((90 + 23.44) / 2 * rad);
+  const altitude = a => ({ y: equator * flat / (up + sin(a * rad)), r: equator * cos(a * rad) / (up + sin(a * rad)) });
+  const zenith = equator * Math.tan((90 - latitude) / 2 * rad), nadir = -equator * Math.tan((90 + latitude) / 2 * rad);
+  const azimuth = a => ({ x: (zenith - nadir) / 2 / Math.tan(a * rad), y: (zenith + nadir) / 2, r: (zenith - nadir) / 2 / sin(a * rad) });
+  return { rim, zenith, nadir, altitude, azimuth };
+}
+
+const sheet = (w, h, body) =>
+  `<svg viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" aria-hidden="true" focusable="false">${body}</svg>`;
+
+// Keep the runs of a polyline that satisfy a test, as separate strokes.
+function runs(points, keep, line) {
+  let path = '', run = [];
+  for (const point of [...points, null]) {
+    if (point && keep(point)) { run.push(point); continue; }
+    if (run.length > 1) path += line(run);
+    run = [];
+  }
+  return path;
+}
+
+// The engraved plate that carries a plan: its web of altitude and azimuth, and
+// a graduated limb with one mark for each degree.
+export function limbPlate(at, { x = 0, z = 0, equator }) {
+  const { line, arc } = pen(at), { rim, altitude, azimuth } = astrolabe(equator);
+  const inside = ([u, v]) => hypot(u - x, v - z) < rim;
+  const horizon = altitude(0), above = ([u, v]) => inside([u, v]) && hypot(u - x, z - v - horizon.y) < horizon.r;
+  let web = '', ticks = '', long = '';
+  for (let a = 0; a < 85; a += 7.5) {
+    const c = altitude(a);
+    web += runs(arc(c.r, x, z - c.y, 0, 0, TAU, 240), inside, line);
+  }
+  for (let a = 15; a < 180; a += 15) {
+    const c = azimuth(a);
+    web += runs(arc(Math.abs(c.r), x + c.x, z - c.y, 0, 0, TAU, 300), above, line);
+  }
+  const inner = rim * 1.03, outer = rim * 1.105;
+  for (let i = 0; i < 360; i++) {
+    const a = i * TAU / 360, size = i % 15 ? i % 5 ? .28 : .6 : 1;
+    const mark = line([[x + inner * cos(a), z + inner * sin(a)], [x + (inner + (outer - inner) * size) * cos(a), z + (inner + (outer - inner) * size) * sin(a)]]);
+    if (i % 15) ticks += mark; else long += mark;
+  }
+  const far = at(x, z - outer)[1], near = at(x, z + outer)[1];
+  return `<defs><linearGradient id="chart-ground" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="${far}" y2="${near}">
+      <stop offset=".22" stop-color="#04101b" stop-opacity="0"/><stop offset=".5" stop-color="#04101b" stop-opacity=".62"/>
+    </linearGradient></defs>
+    <path class="ground" fill="url(#chart-ground)" d="${line(arc(outer, x, z, 0, 0, TAU, 120), true)}"/>
+    <path class="web" d="${web}"/>
+    <path class="tick" d="${ticks}"/><path class="tick long" d="${long}"/>
+    <path class="limb" d="${line(arc(rim, x, z, 0, 0, TAU, 160), true)}${line(arc(outer, x, z, 0, 0, TAU, 160), true)}"/>
+    <path class="limb thin" d="${line(arc(inner, x, z, 0, 0, TAU, 160), true)}"/>`;
+}
+
+// Fixed stars. The seed keeps the sky the same on every visit.
+export function stars(w, top, count, seed = 7) {
+  const next = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  let small = '', bright = '';
+  for (let i = 0; i < count; i++) {
+    const x = next() * w, y = next() * top, r = .5 + 1.1 * next() ** 3;
+    if (i % 11) small += `M${(x - r).toFixed(1)} ${y.toFixed(1)}a${r.toFixed(2)} ${r.toFixed(2)} 0 1 0 ${(2 * r).toFixed(2)} 0a${r.toFixed(2)} ${r.toFixed(2)} 0 1 0 ${(-2 * r).toFixed(2)} 0`;
+    else bright += spark(x, y, 3 + 3 * r, .16);
+  }
+  return `<path class="star" d="${small}"/><path class="star bright" d="${bright}"/>`;
+}
+// A four point glint. `waist` sets how sharply it is cut.
+export function spark(x, y, r, waist) {
+  const points = Array.from({ length: 8 }, (_, i) => {
+    const a = i * PI / 4, k = i % 2 ? r * waist : r;
+    return (x + k * sin(a)).toFixed(1) + ' ' + (y - k * cos(a)).toFixed(1);
+  });
+  return 'M' + points.join('L') + 'Z';
+}
+
+// ---- The Observatory. Metres, taken from the room, the floor and the hangar.
+
+const hull = [[7, -7.35], [8, -6.35], [8, 3.6], [7.75, 4.2], [7.75, 12.9], [6.9, 13.75]];
+const beam = z => z < -6.35 ? z + 14.35 : z < 3.6 ? 8 : z < 4.2 ? 8 - (z - 3.6) / 2.4 : z < 12.9 ? 7.75 : 20.65 - z;
+const seam = -3.72, dais = -1.6;
+
+// Each feather of the starboard wing is a pair of joined cubics: its reach,
+// its leading edge and its trailing edge.
+const feathers = [
+  [[.79, .91, 1.13, 1.42, 1.74, 2.02, 2.145], [2.12, 2.17, 2.61, 2.77, 2.94, 2.98, 3.19], [2.06, 2.12, 2.37, 2.48, 2.61, 2.68, 3.188]],
+  [[.61, .83, 1.04, 1.41, 1.77, 2, 2.125], [2.01, 2.12, 2.43, 2.55, 2.65, 2.62, 2.84], [1.95, 2.04, 2.28, 2.33, 2.39, 2.4, 2.838]],
+  [[.36, .68, .96, 1.36, 1.71, 1.93, 2.038], [1.94, 2.05, 2.34, 2.37, 2.41, 2.35, 2.55], [1.87, 2.02, 2.17, 2.19, 2.21, 2.24, 2.548]],
+  [[.15, .56, .82, 1.24, 1.57, 1.78, 1.868], [1.84, 2.12, 2.19, 2.19, 2.16, 2.1, 2.285], [1.74, 2.03, 2.1, 2.03, 1.982, 1.97, 2.283]],
+  [[.075, .38, .72, 1.04, 1.29, 1.47, 1.555], [1.67, 1.98, 2.14, 2.045, 1.966, 1.934, 2.044], [1.536, 1.93, 2.004, 1.892, 1.823, 1.84, 2.042]],
+  [[.018, .22, .406, .693, .932, 1.103, 1.259], [1.305, 1.78, 1.992, 1.933, 1.882, 1.781, 1.853], [1.224, 1.59, 1.734, 1.746, 1.767, 1.674, 1.851]],
 ];
+// The aircraft: half-width and height along the hull, then the upper wing.
+const fuselage = [[.012, 6.63, 1.26], [.172, 7.05, 1.3], [.365, 7.55, 1.36], [.555, 8.05, 1.43], [.735, 8.55, 1.5], [.885, 9.05, 1.58],
+  [.965, 9.6, 1.64], [.955, 10.3, 1.7], [.86, 11.1, 1.77], [.68, 11.9, 1.86], [.44, 12.6, 1.97], [.03, 13.28, 2.1]];
+const wing = [[.36, 1.4, 7.5, 12.55], [.86, 1.7, 8.5, 12.3], [1.3, 1.79, 8.9, 12.2], [1.72, 1.85, 9.16, 12.12], [2.82, 1.95, 9.63, 12.04], [3.94, 2.08, 10.1, 11.93],
+  [4.4, 2.22, 10.37, 11.83], [4.74, 2.42, 10.68, 11.7], [4.985, 2.83, 11.36, 11.44]];
 
-// Only fixed drawing instructions enter this template. All game-state labels
-// are created as text nodes, and the native buttons own all travel actions.
-const engraving = `
-  <svg viewBox="-20 -9 40 24" aria-hidden="true" fill="none"
-       stroke-linejoin="round" stroke-linecap="round" stroke-width=".055">
-    <defs>
-      <pattern id="deck-grid" patternUnits="userSpaceOnUse" width="1" height="1">
-        <path d="M0 1V0H1" stroke="#4085a5" stroke-opacity=".24"/>
-      </pattern>
-      <pattern id="deck-hatch" patternUnits="userSpaceOnUse" width=".45" height=".45">
-        <path d="M0 .45 .45 0" stroke="#f27455" stroke-width=".19"/>
-      </pattern>
-      <g id="deck-side">
-        <path d="M0-7.72H6.95L8.36-6.31V3.6L8.1 4.1V13L7 14.1H0" stroke="#94744b"/>
-        <path d="M0-7.35H7L8-6.35V3.6L7.75 4.2V12.9L6.9 13.75H0" stroke="#e6b66d" stroke-width=".1"/>
-        <path d="M8-5.7H7.7V-3.7H8M7.75 4.85H7.5V12.6L6.6 13.5H3" stroke="#4086ab"/>
-        <path d="M.85-7.34H6.92" stroke="#88ecff" stroke-width=".15"/>
-        <path d="M1.2-7.1H6.8L7.75-6.15M1.2-6.96H6.68" stroke="#5b99ae"/>
-        <path d="M3.1-5.56H4.9V-5H3.1ZM4.5 3.6H8V4.2H4.5Z" fill="#30516a" stroke="#a5c5ce"/>
-        <path d="M4.8 3.91H7.65M5.8 3.6V4.2M6.7 3.6V4.2" stroke="#9a815e"/>
-        <path d="M7.6-2.5H7L6.8-2.3V.3L7 .5H7.6Z" stroke="#ad9264" fill="#183242"/>
-        <path d="M7.1-2.23H7.35V.23H7.1ZM7-1.96H7.55M7-.05H7.55" stroke="#75a6b9"/>
-        <path d="M1.65-1.6H4.95L5.65-.9V1.2L4.92 1.93H3L2.45 2.48V4.6L1.7 5.35V8.55
-          M4.95-1.6V-3.6L5.7-4.35V-6M2.1 10H6V12.72H3.7" stroke="#578499" opacity=".55"/>
-        <path d="M-0 8.65C1.9 8.34 4.97 10.13 5 11.17Q4.98 12.15 .45 12.21Z"
-              stroke="#c5b593" fill="#1c425d"/>
-        <path d="M1 9C2.5 9.65 4.62 10.14 4.75 11.25Q4 11.9 1 11.95
-          M1 10.98Q3.6 11.7 4.51 11.25M2.8 9.78V11.98M1.58 9.45V12" stroke="#8eb3c2"/>
-        <path d="M1.5 12H2.76M4.74 11.1H4.94" stroke="#ffd288" stroke-width=".11"/>
-      </g>
+// Where each mark stands: x, z and height in metres. It floats over its device
+// to leave the pilot's own arrow clear. The hangar is approached from the window
+// side, so there the marks stand in front of the machines instead.
+const flags = {
+  rail: [0, -7.35, 2.9], gate: [-4, -5.28, 2.1], archive: [4, -5.28, 2.1],
+  recorder: [-7.4, -1, 2], main: [0, -.4, .35], orrery: [7.4, -1, 2],
+  fuel: [-6, 7.7, .6], plane: [0, 10.9, 2], rover: [4.6, 7.7, .6],
+};
+// The height of the device under a raised mark, where its pin is set.
+const seats = { rail: .99, gate: 1.05, archive: 1.05, recorder: .95, orrery: .95 };
+// Names stand beside the hull on a wide face. On a tall one they keep to the
+// side of the mark where the pilot never stands.
+const sides = {
+  wide: {}, short: { rail: 'above', plane: 'below' },
+  tall: { main: 'starboard', fuel: 'below', plane: 'below', rover: 'below' },
+};
+// A deck laid down or stood up brings its rows together, so the back rows stand higher.
+const lift = {
+  wide: {}, tall: { rail: .7 }, short: { rail: .4, gate: 1.3, archive: 1.3, recorder: .3, orrery: .3 },
+};
+export const deckOrder = Object.freeze(Object.keys(flags));
+
+// A tall screen stands the plate up, a short one lays it down.
+export const shapeOf = (w, h, rem = 16) => w < h * 1.1 ? 'tall' : h < 23 * rem ? 'short' : 'wide';
+
+export function deckView(w, h, rem = 16, shape = shapeOf(w, h, rem)) {
+  const tall = shape === 'tall', short = shape === 'short';
+  const project = lens(tall ? 60 : short ? 28 : 42, 2);
+  // Leave a strip of sky above the arch, and room for names beside the hull.
+  const box = tall ? { x: 1.5 * rem, w: w - 3 * rem, y: 3.6 * rem, h: h - 4 * rem }
+    : short ? { x: w * (w < 46 * rem ? .4 : .42), w: w * .46, y: 3.8 * rem, h: h - 4.1 * rem }
+      : { x: w * .26, w: w * .58, y: 1.1 * rem, h: h - 2 * rem };
+  const at = fit(project, [...hull.flatMap(([x, z]) => [[x, z, -.6], [-x, z, -.6]]), [0, -7.35, short ? 3.3 : 5.75]], box);
+  const places = deckOrder.map(id => {
+    const [fx, fz, fy] = flags[id], [x, y] = at(fx, fz, fy + (lift[shape][id] ?? 0));
+    return { id, x, y, side: sides[shape][id] ?? (tall ? 'above' : flags[id][0] < 0 ? 'port' : 'starboard') };
+  });
+  return { at, places, w, h };
+}
+
+function deckSky({ at, w, h }) {
+  const [cx, limb] = at(0, -7.35, 3.45), r = max(1.55 * w, 1.3 * h), cy = limb + r;
+  const far = r + 90, stop = (d, color, opacity = 1) => `<stop offset="${((r + d) / far).toFixed(4)}" stop-color="${color}" stop-opacity="${opacity}"/>`;
+  const half = at(7.42, -7.35, 0)[0] - cx, crown = at(0, -7.35, 5.57)[1];
+  const sunX = cx - .8 * half, sunY = cy - Math.sqrt(r * r - (sunX - cx) ** 2);
+  const moonX = cx + .62 * half, moonY = limb + (crown - limb) * .42, m = .075 * half;
+  // Meridians and parallels of the world below, cut faintly into its night side.
+  let graticule = '';
+  const lean = .62, globe = (lon, lat) => {
+    const y = sin(lat) * cos(lean) - cos(lat) * cos(lon) * sin(lean);
+    return [cx + r * cos(lat) * sin(lon), cy - r * y, sin(lat) * sin(lean) + cos(lat) * cos(lon) * cos(lean)];
+  };
+  const stroke = points => runs(points, ([, y, z]) => z > 0 && y < h + 60, run => 'M' + run.map(([x, y]) => x.toFixed(1) + ' ' + y.toFixed(1)).join('L'));
+  const step = PI / 36, span = Array.from({ length: 61 }, (_, i) => i / 60);
+  for (let i = -14; i <= 14; i++) graticule += stroke(span.map(t => globe(i * step * 1.5, .15 + t * 1.42)));
+  for (let i = 4; i <= 17; i++) graticule += stroke(span.map(t => globe((t - .5) * PI, i * step)));
+  return `<defs>
+      <radialGradient id="chart-earth" gradientUnits="userSpaceOnUse" cx="${cx}" cy="${cy}" r="${far}">
+        ${stop(-300, '#061523')}${stop(-130, '#0a2a41')}${stop(-46, '#14567a')}${stop(-9, '#4aa9c9')}${stop(-1, '#d3fbff')}
+        ${stop(1.5, '#8be4f5', .9)}${stop(9, '#3f9fc4', .45)}${stop(34, '#1d5f8c', .16)}${stop(90, '#0b2c4a', 0)}
+      </radialGradient>
+      <radialGradient id="chart-sun" gradientUnits="userSpaceOnUse" cx="${sunX}" cy="${sunY}" r="${half * .85}">
+        <stop offset="0" stop-color="#fffdf0"/><stop offset=".035" stop-color="#fff0c4"/><stop offset=".08" stop-color="#ffcf7d" stop-opacity=".85"/>
+        <stop offset=".3" stop-color="#ff9d45" stop-opacity=".34"/><stop offset="1" stop-color="#ff8a30" stop-opacity="0"/>
+      </radialGradient>
     </defs>
+    ${stars(w, limb + 10, round(w / 11))}
+    <circle cx="${cx}" cy="${cy}" r="${far}" fill="url(#chart-earth)"/>
+    <path class="graticule" d="${graticule}"/>
+    <circle cx="${sunX}" cy="${sunY}" r="${half * .85}" fill="url(#chart-sun)"/>
+    <path fill="#fff6da" d="${spark(sunX, sunY, half * .3, .05)}"/><path fill="#ffe2a4" opacity=".8" d="${spark(sunX, sunY, half * .13, .5)}"/>
+    <path fill="#f1f4ee" d="M${moonX} ${moonY - m}a${m} ${m} 0 1 0 0 ${2 * m}a${m * 1.25} ${m * 1.25} 0 0 1 0 ${-2 * m}Z"/>`;
+}
 
-    <path d="M-7-7.35H7L8-6.35V3.6L7.75 4.2V12.9L6.9 13.75H-6.9L-7.75 12.9V4.2L-8 3.6V-6.35Z"
-          fill="#0c2436"/>
-    <path d="M-8-3.7V-6.35L-7-7.35H7L8-6.35V-3.7Z" fill="#15384b"/>
-    <path d="M-7.75 4.2H7.75V12.9L6.9 13.75H-6.9L-7.75 12.9Z" fill="#091c2b"/>
-    <path d="M-8.4-7.75H8.4V14.1H-8.4Z" fill="url(#deck-grid)"/>
-    <path d="M-8-3.7H8M-4.5 3.9H4.5" stroke="#8399a3" stroke-dasharray=".28 .23"/>
-    <use href="#deck-side"/>
-    <use href="#deck-side" transform="scale(-1 1)"/>
+function deckPlan({ at }, shut) {
+  const { line, twin, flip, arc, curve, block } = pen(at);
+  const around = (points, y) => [...points, ...flip(points).reverse()].map(([x, z]) => [x, z, y]);
+  const outline = around(hull, 0);
+  let tiles = '', bays = '', posts = '', sill = '', slots = '', grilles = '';
+  for (let z = -6; z <= 12; z += 2) tiles += line([[-beam(z), z], [beam(z), z]]);
+  for (let x = -6; x <= 6; x += 2) tiles += line([[x, Math.abs(x) > 7 ? -6 : -7.35], [x, 13.75]]);
+  for (let i = 0; i < 18; i++) bays += twin([[2.745, 4.5 + i * .5], [i % 4 ? 2.6 : 2.3, 4.5 + i * .5]]);
+  for (const z of [-3, 0, 9, 12]) for (let i = -11; i <= 11; i += 2) grilles += twin([[6.76, z + i * .08], [7.14, z + i * .08]]);
+  for (let i = -5; i <= 5; i++) posts += line([[i * 1.516, -7.35], [i * 1.516, -7.35, .99]]);
+  for (let i = -6; i <= 6; i++) sill += line([[i * 1.18 - .5, -7.52, .16], [i * 1.18 + .5, -7.52, .16]]);
+  for (let i = 0; i < 64; i++) {
+    const a = i * TAU / 64, r = i % 4 ? 1.72 : 1.62;
+    slots += line([[r * cos(a), dais + r * sin(a)], [1.84 * cos(a), dais + 1.84 * sin(a)]]);
+  }
 
-    <g transform="translate(0 -1.6)" stroke="#deb16c">
-      <circle r="1.6" fill="#173953" stroke-width=".1"/>
-      <circle r="1.83" stroke-dasharray=".045 .115" stroke-width=".13"/>
-      <circle r="1.32" stroke="#6ebaeb"/>
-      <path d="M0-1.18 .19-.48 .8-.8 .48-.19 1.18 0 .48.19 .8.8 .19.48 0 1.18
-        -.19.48-.8.8-.48.19-1.18 0-.48-.19-.8-.8-.19-.48Z" fill="#a77e44"/>
-      <circle r=".23" fill="#ffdf93"/>
-      <path d="M-.9 1.04H.9V1.6H-.9Z" fill="#102533"/>
-    </g>
-    <g stroke="#99b9c8" fill="#172f43">
-      <rect x="-6.8" y="5.9" width="1.6" height="1.4" rx=".08"/>
-      <path d="M-6.57 6.12H-5.43V6.98H-6.57ZM-6.4 7.3V7.57H-5.6V7.3"/>
-      <rect x="3.8" y="5.85" width="1.6" height="1.3" rx=".31"/>
-      <path d="M4.05 6.35H5.15V6.95H4.05ZM3.81 6.14V6.9M5.39 6.14V6.9" stroke-width=".13"/>
-    </g>
-    <path d="M0 6.61Q1.4 7.72 1.18 11.14Q1.12 12.33 0 13.26Q-1.12 12.33-1.18 11.14
-      Q-1.4 7.72 0 6.61Z" fill="#203b52" stroke="#e4ca98" stroke-width=".08"/>
-    <path d="M0 7Q1.05 7.84 .85 9Q0 9.67-.85 9Q-1.05 7.84 0 7Z" stroke="#9ccad7" fill="#0b1828"/>
-    <path d="M-.62 9.4Q-.28 11.28 0 12.99Q.28 11.28 .62 9.4M-.73 8.09Q0 7.65 .73 8.09"
-          stroke="#d6a85f"/>
-    <path d="M-.9 9.71V10.87M.9 9.71V10.87" stroke="#acf5ff" stroke-dasharray=".28 .14" stroke-width=".13"/>
-    <g class="chart-scale" stroke="#ab8c5c">
-      <path d="M13 12V12.35H18V12M14 12.15V12.35M15 12.15V12.35M16 12.15V12.35M17 12.15V12.35"/>
-      <text x="15.5" y="11.65" fill="#beae8b" stroke="none" text-anchor="middle" font-size=".55" letter-spacing=".12">5 M</text>
-    </g>
-  </svg>`;
+  // The arch of the great window: a tight haunch, then a long shallow arc.
+  const arch = (half, spring, radius, apex, z, grow = 0) => {
+    const side = [[half + grow, z, 0], [half + grow, z, spring]];
+    for (let i = 1; i <= 8; i++) {
+      const a = i / 8 * 1.45;
+      side.push([half - radius + (radius + grow) * cos(a), z, spring + (radius + grow) * sin(a)]);
+    }
+    const [x, , y] = side[side.length - 1];
+    for (let i = 1; i <= 8; i++) side.push([x * (1 - i / 8), z, y + (apex + grow - y) * (1 - (1 - i / 8) ** 2)]);
+    return [...side, ...flip(side).reverse().slice(1)];
+  };
+  const pane = arch(7.42, 3.6, 1.6, 5.57, -7.35), frame = arch(7.42, 3.6, 1.6, 5.57, -7.35, .34);
+  const course = pane.flatMap((a, i) => i ? [0, .5].map(t => {
+    const mix = (p, q) => p.map((n, k) => n + (q[k] - n) * t);
+    return line([mix(pane[i - 1], a), mix(frame[i - 1], frame[i])]);
+  }) : []).join('');
+  const nave = arch(7.74, 2.3, 2.9, 6.05, seam);
 
+  // The transfer tunnels leave the walls on either side of the lab.
+  const pipe = x => -5.73 - .82 * min(1, max(0, (x - 8.6) / 6)) ** 2 * (3 - 2 * min(1, max(0, (x - 8.6) / 6)));
+  const reach = Array.from({ length: 9 }, (_, i) => 8 + i * .66);
+  // Seen square on, each lit ring would be a bare line. A little turn shows it round.
+  const hoop = x => Array.from({ length: 13 }, (_, i) => -PI / 2 + i * PI / 12)
+    .map(a => [x + .34 * cos(a), pipe(x) + 1.41 * sin(a) * .72, 1.52 - 1.41 * sin(a) * .7]);
+  const tube = [...reach.map(x => hoop(x)[0]), ...hoop(reach[8]), ...reach.map(x => hoop(x)[12]).reverse()];
+
+  let plumes = '', quills = '';
+  const lift = (i, k) => dais - .155 - .042 * i - .115 * sin(k / 6 * PI) + .235 * (k / 6) ** 2;
+  for (const [i, [span, crest, sole]] of [...feathers.entries()].reverse()) {
+    for (const s of [1, -1]) {
+      const edge = row => span.map((x, k) => [s * x, lift(i, k), row[k]]);
+      plumes += `<path class="plume" fill="url(#chart-plume)" d="${curve(edge(crest))}L${curve(edge(sole).reverse()).slice(1)}Z"/>`;
+      quills += curve(edge(crest.map((y, k) => (y + sole[k]) / 2)));
+    }
+  }
+  const gate = s => Array.from({ length: 33 }, (_, i) => i * TAU / 32)
+    .map(a => [s * (.74 + .39 * cos(a) * .79), dais + .39 * cos(a) * .61, 2.39 + .39 * sin(a)]);
+  const star = [0, 1].map(turn => Array.from({ length: 4 }, (_, i) => (i + turn / 2) * PI / 2)
+    .map(a => [.95 * cos(a), dais + .95 * sin(a), .41]));
+
+  const skin = around(fuselage.map(([x, z, y]) => [x, z, y]), 0).map(([x, z], i) => [x, z, fuselage[i < 12 ? i : 23 - i][2]]);
+  const blade = [...wing.map(([x, y, lead]) => [x, lead, y]), ...wing.map(([x, y, , trail]) => [x, trail, y]).reverse()];
+  const under = blade.map(([x, z, y]) => [.2 + (x - .36) * .97, z + .35, y - .5]);
+  const chord = t => wing.map(([x, y, a, b]) => [x, a + (b - a) * t, y]);
+  const ribs = wing.slice(1, -1).map(([x, y, a, b]) => twin([[x, a + .12 * (b - a), y], [x, b, y]])).join('');
+  const canopy = [[0, 7.6, 1.62], [.34, 8.2, 1.8], [.56, 9, 2.1], [.5, 10, 2.3], [.3, 11, 2.25], [0, 11.6, 2.2]];
+  const lead = [[.012, 6.63, 1.26], [.172, 7.05, 1.3], ...chord(0)];
+  // Morning light rakes in through the window and across the lab.
+  const shaft = [[-6.4, -7.35], [5.2, -7.35], [7.95, -4.7], [7.95, 3.6], [-.2, 3.6]];
+
+  const zone = shut && [...hull.filter(([, z]) => shut === 'lab' ? z < seam : z > seam)];
+  const closed = zone && (shut === 'lab' ? around([...zone, [8, seam]], 0) : around([[8, seam], ...zone], 0));
+
+  return `<defs>
+      <pattern id="chart-hatch" patternUnits="userSpaceOnUse" width="9" height="9" patternTransform="rotate(45)">
+        <path d="M0 0V9" stroke="#ff9e73" stroke-width="3"/>
+      </pattern>
+      <linearGradient id="chart-deck" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="${at(0, -7.35)[1]}" y2="${at(0, 13.75)[1]}">
+        <stop offset="0" stop-color="#1f5470"/><stop offset=".2" stop-color="#153c56"/><stop offset=".55" stop-color="#0d2639"/><stop offset="1" stop-color="#081826"/>
+      </linearGradient>
+      <linearGradient id="chart-plume" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="${at(0, dais, 3.2)[1]}" y2="${at(0, dais, 1.2)[1]}">
+        <stop offset="0" stop-color="#c9fbff" stop-opacity=".78"/><stop offset="1" stop-color="#3f9fce" stop-opacity=".5"/>
+      </linearGradient>
+      <linearGradient id="chart-blade" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="${at(0, 8.2, 1.7)[1]}" y2="${at(0, 12.3, 1.8)[1]}">
+        <stop offset="0" stop-color="#fffaf0"/><stop offset=".55" stop-color="#d9dcd6"/><stop offset="1" stop-color="#9aa8ae"/>
+      </linearGradient>
+      <linearGradient id="chart-shaft" gradientUnits="userSpaceOnUse" x1="${at(-6, -7.35)[0]}" y1="${at(-6, -7.35)[1]}" x2="${at(-4.4, 1.6)[0]}" y2="${at(-4.4, 1.6)[1]}">
+        <stop offset="0" stop-color="#ffc676" stop-opacity=".46"/><stop offset=".5" stop-color="#ffa95a" stop-opacity=".16"/><stop offset="1" stop-color="#ff9d45" stop-opacity="0"/>
+      </linearGradient>
+      <radialGradient id="chart-aura" gradientUnits="userSpaceOnUse" cx="${at(0, dais, 2.1)[0]}" cy="${at(0, dais, 2.1)[1]}" r="${4.2 * at.scale}">
+        <stop offset="0" stop-color="#8fe9ff" stop-opacity=".5"/><stop offset=".5" stop-color="#4fb4dc" stop-opacity=".14"/><stop offset="1" stop-color="#4fb4dc" stop-opacity="0"/>
+      </radialGradient>
+      <linearGradient id="chart-tube"><stop offset="0" stop-color="#1c3a50"/><stop offset="1" stop-color="#1c3a50" stop-opacity="0"/></linearGradient>
+      <linearGradient id="chart-tube-port" x1="1" x2="0"><stop offset="0" stop-color="#1c3a50"/><stop offset="1" stop-color="#1c3a50" stop-opacity="0"/></linearGradient>
+    </defs>
+    <path class="under" d="${line(outline.map(([x, z]) => [x, z, -.6]), true)}"/>
+    <path d="${line(tube, true)}" fill="url(#chart-tube)"/><path d="${line(flip(tube), true)}" fill="url(#chart-tube-port)"/>
+    ${reach.map((x, i) => `<path class="hoop" opacity="${(1 - i / 9).toFixed(2)}" d="${twin(hoop(x))}"/>`).join('')}
+    <path class="deck" d="${line(outline, true)}" fill="url(#chart-deck)"/>
+    <path d="${line(shaft, true)}" fill="url(#chart-shaft)"/>
+    <path class="tile" d="${tiles}"/>
+    <path class="grille" d="${grilles}"/>
+    <path class="inlay-line" d="${curve([[.91, 1.66], [2.18, 1.66], [2.64, 1.32], [2.64, .5], [2.64, -.4], [2.64, -1.3], [2.64, -2.16], [2.64, -3.52], [4, -3.4], [4, -4.6]])}
+      ${curve(flip([[.91, 1.66], [2.18, 1.66], [2.64, 1.32], [2.64, .5], [2.64, -.4], [2.64, -1.3], [2.64, -2.16], [2.64, -3.52], [4, -3.4], [4, -4.6]]))}
+      ${twin([[.31, .12], [.31, 4.95]])}"/>
+    <path class="bay" d="${bays}${twin([[2.77, 4.32], [2.77, 13.75]])}${twin([[7.75, 4.2], [4.5, 4.2]])}"/>
+    <path class="seam" d="${line([[-8, seam - .2], [8, seam - .2]])}${line([[-8, seam + .2], [8, seam + .2]])}"/>
+    ${closed ? `<path class="shut" d="${line(closed, true)}" fill="url(#chart-hatch)"/>` : ''}
+    <path class="edge" d="${line(outline, true)}"/>
+
+    <path class="glass" d="${line(pane, true)}"/>
+    <path class="rail" d="${posts}"/><path class="rail top" d="${line([[-7.6, -7.35, .99], [7.6, -7.35, .99]])}"/>
+    ${block(-7.5, 7.5, -7.9, -7.52, .3)}<path class="lamp" d="${sill}"/>
+    <path class="course" d="${course}"/><path class="arch" d="${line(frame)}"/><path class="arch inner" d="${line(pane)}"/>
+    <path class="nave" d="${line(nave)}"/>
+    ${[-1, 1].map(s => block(4 * s - .9, 4 * s + .9, -5.56, -5, 1.05)).join('')}
+    ${[-1, 1].map(s => block(s < 0 ? -8 : 6.8, s < 0 ? -6.8 : 8, -2.4, .4, .95)).join('')}
+    <path class="reel" d="${[-1.65, -.35].map(z => line(arc(.44, -7.4, z, .95, 0, TAU, 28), true) + line(arc(.12, -7.4, z, .95, 0, TAU, 12), true)).join('')}
+      ${[.52, .34, .1].map(r => line(arc(r, 7.4, -1, .95, 0, TAU, 28), true)).join('')}${line(arc(.09, 7.75, -1.4, .95, 0, TAU, 10), true)}"/>
+    ${closed ? `<path class="bar" d="${line([[-8, seam, 0], [8, seam, 0], [8, seam, .9], [-8, seam, .9]], true)}" fill="url(#chart-hatch)"/>` : ''}
+
+    <path class="plinth" d="${line(arc(1.95, 0, dais), true)}"/><path class="slot" d="${slots}"/>
+    <path class="drum" d="${line([...arc(1.55, 0, dais, .37, -PI, 0, 36), ...arc(1.55, 0, dais, 0, 0, PI, 36)], true)}"/>
+    <path class="crown" d="${line(arc(1.5, 0, dais, .4), true)}"/>
+    <path class="khatam" d="${star.map(points => line(points, true)).join('')}${line(arc(1.05, 0, dais, .4), true)}"/>
+    <circle cx="${at(0, dais, 2.1)[0]}" cy="${at(0, dais, 2.1)[1]}" r="${4.2 * at.scale}" fill="url(#chart-aura)"/>
+    ${plumes}<path class="quill" d="${quills}"/>
+    <path class="ringgate" d="${line(gate(1), true)}${line(gate(-1), true)}"/>
+    <path class="spine" d="${line([[0, dais, 1.1], [.17, dais, 1.85], [.12, dais, 2.5], [0, dais, 2.95], [-.12, dais, 2.5], [-.17, dais, 1.85]], true)}"/>
+    ${block(-.9, .9, -.56, 0, .95)}
+
+    <g class="pier">${[-1, 1].map(s => block(s < 0 ? -8 : 4.5, s < 0 ? -4.5 : 8, 3.83, 4.17, .55)).join('')}</g>
+    ${[-.53, -.11, .31].map(x => block(-6 - x - .19, -6 - x + .19, 6.2, 6.96, 1.25)).join('')}
+    ${block(3.95, 5.25, 6.1, 7.1, .5)}${block(4.08, 5.12, 6.65, 7.1, 1.15, .5)}
+    <path class="craft-shade" d="${twin(blade.map(([x, z]) => [x, z + .2, 0]), true)}${line(skin.map(([x, z]) => [x, z + .2, 0]), true)}"/>
+    <path class="blade low" d="${twin(under, true)}"/>
+    <path class="blade" d="${twin(blade, true)}" fill="url(#chart-blade)"/>
+    <path class="rib" d="${ribs}${twin(chord(.62))}"/><path class="gilt thin" d="${twin(chord(.12))}"/>
+    <path class="skin" d="${line(skin, true)}"/>
+    <path class="canopy" d="${line([...canopy, ...flip(canopy).reverse()], true)}"/>
+    <path class="gilt" d="${twin(lead)}${line([[0, 6.63, 1.3], [0, 7.6, 1.62]])}${line([[0, 11.6, 2.2], [0, 13.28, 2.1]])}"/>
+    <path class="under-edge" d="${line(outline.filter(([, z]) => z > 12), false)}"/>`;
+}
+
+// ---- What the map says about a place. No line reveals a result: the words
+// describe the furniture, and the state repeats only what the pilot was told.
+
+const furniture = {
+  rail: 'The great window and its intercom.',
+  gate: 'The left and right gates, side by side.',
+  archive: 'The left and right inboxes.',
+  recorder: 'Control’s last orders, kept on tape.',
+  main: 'The dispatch desk, under the twin wings.',
+  orrery: 'A brass model of the planets.',
+  fuel: 'Three pumps and a microphone.',
+  plane: 'Your aircraft, parked in its bay.',
+  rover: 'The service rover and its battery.',
+};
+
+export function account(id, { target, near, found, breach }) {
+  const what = furniture[id], log = !Object.hasOwn(logs, id) ? '' : found.has(id) ? 'read' : 'waiting';
+  if (!available(id, breach)) {
+    return { state: 'sealed', status: 'Sealed', what, log, now: 'The lab crossing is shut.' };
+  }
+  const here = id === near, tape = { read: 'You have read the flight log here.', waiting: 'A flight log is waiting here.', '': '' }[log];
+  if (id === target) {
+    return { state: 'target', status: here ? 'Objective, you are here' : 'Objective', what, log,
+      now: id === 'plane' ? 'Cleared for the Moon.' : tape };
+  }
+  if (here) return { state: 'here', status: 'You are here', what, log, now: tape };
+  const status = { read: 'Log read', waiting: 'Flight log' }[log] ?? (stations[id].lab ? 'Lab' : id === 'rover' ? 'Hangar' : 'Gallery');
+  return { state: '', status, what, log, now: tape };
+}
+
+// ---- The instrument that holds either map.
+
+const vector = 'http://www.w3.org/2000/svg';
 function draw(parent, tag, attrs) {
-  const el = document.createElementNS(parent.namespaceURI, tag);
+  const el = document.createElementNS(vector, tag);
   for (const [name, value] of Object.entries(attrs)) el.setAttribute(name, value);
   parent.append(el);
   return el;
 }
-
-function stationStatus(id, locked, target, near, found) {
-  if (locked) return 'Sealed';
-  if (id === target) return id === near ? 'Objective · Here' : 'Objective';
-  if (id === near) return 'You are here';
-  if (found.has(id)) return id === 'plane' ? 'Fly · Log read' : 'Log read';
-  if (id === 'plane') return 'Fly + log';
-  return logs[id] ? 'Flight log' : stations[id].lab ? 'Lab' : id === 'rover' ? 'Hangar' : 'Gallery';
+function add(parent, tag, className, text = '') {
+  const el = document.createElement(tag);
+  if (className) el.className = className;
+  if (text) el.textContent = text;
+  parent.append(el);
+  return el;
 }
 
-export function renderChart(content, { player, yaw, target, near, found, breach, jump }) {
+const octagon = 'M15.5 3.5h17l12 12v17l-12 12h-17l-12-12v-17Z';
+// The eight point star of the tiles, kept for the objective alone.
+const khatam = 'M' + Array.from({ length: 16 }, (_, i) => {
+  const a = i * PI / 8, r = i % 2 ? 17.2 : 22.4;
+  return (24 + r * sin(a)).toFixed(2) + ' ' + (24 - r * cos(a)).toFixed(2);
+}).join('L') + 'Z';
+
+function plate(parent, state) {
+  const art = draw(parent, 'svg', { viewBox: '0 0 48 48', class: 'chart-plate', 'aria-hidden': 'true' });
+  draw(art, 'path', { d: state === 'target' ? khatam : octagon, class: 'metal' });
+  if (state === 'sealed') draw(art, 'path', { d: octagon, fill: 'url(#chart-hatch)', class: 'hatch' });
+  if (state === 'done') for (const layer of ['tick back', 'tick']) draw(art, 'path', { d: 'm28.5 38 5.5 5.5L45 30.5', class: layer });
+  return art;
+}
+// A log not yet read is an empty page. A log that was read is solid and ticked.
+function page(parent, log) {
+  const art = draw(parent, 'svg', { viewBox: '0 0 16 18', class: 'chart-log ' + log, 'aria-hidden': 'true' });
+  draw(art, 'path', { d: 'M2 1.5h8l4 4v11H2Z', class: 'leaf' });
+  draw(art, 'path', { d: log === 'read' ? 'M4.6 10.6 7 13l4.4-5.4' : 'M10 1.5v4h4', class: 'pen' });
+  return art;
+}
+// The pilot's arrow for the key. On the map it lies on the deck in perspective.
+function dart(parent) {
+  const art = draw(parent, 'svg', { viewBox: '0 0 16 18', class: 'chart-dart', 'aria-hidden': 'true' });
+  draw(art, 'path', { d: 'M8 1 14.5 16.5 8 12.8 1.5 16.5Z' });
+}
+
+const arrows = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] };
+
+export function openChart(content, { kind, view, art, places, player, yaw, first, key, reduced, jump }) {
   const chart = document.createElement('div');
-  chart.className = 'deck-chart';
-  const face = document.createElement('div');
-  face.className = 'chart-face';
-  face.innerHTML = engraving;
-  const svg = face.querySelector('svg');
-  if (breach) {
-    draw(svg, 'rect', { x: -8, y: -3.89, width: 16, height: .38,
-      fill: 'url(#deck-hatch)', stroke: '#ff946e' });
+  chart.className = 'chart ' + kind + '-chart' + (reduced ? ' still' : '');
+  const stage = add(chart, 'div', 'chart-stage');
+  const layers = ['sky', 'limb', 'plan'].map(name => add(stage, 'div', 'chart-layer ' + name));
+  const plan = layers[2], drawing = add(plan, 'div', 'chart-drawing');
+  const marks = add(plan, 'div', 'chart-places'), over = add(plan, 'div', 'chart-over');
+  const detail = add(chart, 'section', 'chart-detail');
+  detail.setAttribute('aria-label', 'Selected place');
+  const emblem = add(detail, 'span', 'chart-emblem'), title = add(detail, 'h3', '');
+  const status = add(detail, 'p', 'chart-status'), words = add(detail, 'p', 'chart-what'), go = add(detail, 'p', 'chart-go');
+  const legend = add(chart, 'ul', 'chart-key');
+  for (const [shape, text] of key) {
+    const item = add(legend, 'li', shape);
+    if (shape === 'you') dart(item);
+    else if (shape === 'read' || shape === 'waiting') page(item, shape);
+    else if (shape) plate(item, shape);
+    item.append(text);
   }
 
-  const index = document.createElement('div');
-  index.className = 'chart-index';
-  labels.forEach(([id, side, y], i) => {
-    const { name, fx, fz } = stations[id];
-    const item = document.createElement('button');
+  const buttons = new Map(), byId = new Map(places.map(place => [place.id, place]));
+  let now, course, spots = new Map(), held = null, hover = null;
+
+  // The layers drift apart as the plate leans toward what the pilot looks at.
+  function lean(x, y) {
+    if (reduced) return;
+    const reach = stage.clientWidth / 128;
+    layers.forEach((layer, i) => {
+      const k = [-.35, .4, 1][i] * reach;
+      layer.style.transform = `translate(${round(-x * k)}px,${round(-y * k * .7)}px)`;
+    });
+  }
+  function show(id) {
+    const place = byId.get(id);
+    for (const [name, item] of buttons) item.classList.toggle('lit', name === id);
+    chart.classList.toggle('chosen', !!(hover || held));
+    detail.className = 'chart-detail ' + place.state;
+    emblem.replaceChildren();
+    plate(emblem, place.state);
+    emblem.append(glyph(id));
+    title.textContent = place.name;
+    status.textContent = place.status;
+    words.textContent = [place.what, place.now].filter(Boolean).join(' ');
+    go.textContent = place.disabled ? 'You cannot go there yet.' : 'Choose it to go there.';
+    trace(place);
+  }
+  // Travel is one step, so its course is an arc over the deck, not a route.
+  function trace(place) {
+    if (!course) return;
+    const { x, z } = place.stop, length = hypot(x - player.x, z - player.z);
+    if (place.disabled || length < .8) return course.setAttribute('d', '');
+    const points = Array.from({ length: 25 }, (_, i) => i / 24)
+      .map(t => [player.x + (x - player.x) * t, player.z + (z - player.z) * t, .3 * length * 2 * t * (1 - t)]);
+    course.setAttribute('d', pen(now.at).line(points));
+  }
+  const settle = () => show(hover ?? held ?? first);
+
+  for (const place of places) {
+    const item = add(marks, 'button', 'chart-place ' + place.state);
     item.type = 'button';
-    item.dataset.jump = id;
-    item.disabled = !available(id, breach);
-    const state = item.disabled ? 'sealed' : id === target ? 'target' : id === near ? 'here' : '';
-    item.className = (side < 0 ? 'port ' : 'starboard ') + state;
-    item.style.top = ((y + 9) / 24 * 100) + '%';
-    const number = document.createElement('span');
-    number.textContent = String(i + 1).padStart(2, '0');
-    number.setAttribute('aria-hidden', 'true');
-    const caption = document.createElement('small');
-    caption.textContent = stationStatus(id, item.disabled, target, near, found);
-    item.append(number, name, caption);
-    item.addEventListener('click', () => jump(id));
-    index.append(item);
-
-    const pin = draw(svg, 'g', { class: 'chart-pin ' + state });
-    const bend = side * Math.max(2, 8.85 - Math.abs(y - fz));
-    draw(pin, 'path', { class: 'chart-leader', d: `M${fx} ${fz}H${bend}L${side * 8.85} ${y}H${side * 10.4}` });
-    draw(pin, 'circle', { cx: fx, cy: fz, r: .65 });
-    draw(pin, 'text', { x: fx, y: fz + .24, 'text-anchor': 'middle' }).textContent = i + 1;
-    if (!item.disabled) {
-      // The map pin is a larger pointer target for the same keyboard-accessible button.
-      draw(pin, 'circle', { cx: fx, cy: fz, r: 1.18, fill: 'transparent', stroke: 'none' });
-      pin.addEventListener('click', () => item.click());
-      item.onfocus = item.onpointerenter = () => pin.classList.add('lit');
-      item.onblur = item.onpointerleave = () => pin.classList.remove('lit');
+    item.dataset.jump = place.id;
+    item.disabled = place.disabled;
+    if (place.current) item.setAttribute('aria-current', 'step');
+    item.setAttribute('aria-description', [place.what, place.now].filter(Boolean).join(' '));
+    const mark = add(item, 'span', 'chart-mark');
+    plate(mark, place.state);
+    mark.append(glyph(place.id));
+    if (place.log) page(mark, place.log);
+    if (place.order) add(mark, 'b', 'chart-order', place.order + ' ');
+    const name = add(item, 'span', 'chart-name', place.name);
+    name.append(' ');
+    const [status, ...rest] = place.status.split(', ');
+    const note = add(name, 'small', place.quiet ? 'quiet' : '', status);
+    if (rest.length) add(note, 'span', 'chart-aside', ', ' + rest.join(', '));
+    item.addEventListener('click', () => jump(place.id));
+    item.addEventListener('focus', () => {
+      held = place.id;
+      settle();
+      const spot = spots.get(place.id);
+      if (!hover) lean((spot.x / now.w - .5) * 1.4, (spot.y / now.h - .5) * 1.4);
+    });
+    item.addEventListener('blur', () => { held = null; settle(); });
+    buttons.set(place.id, item);
+  }
+  // A disabled button swallows pointer events, so the stage finds the place.
+  stage.addEventListener('pointermove', event => {
+    const box = stage.getBoundingClientRect(), x = event.clientX - box.left, y = event.clientY - box.top;
+    if (event.pointerType !== 'touch') lean(2 * x / box.width - 1, 2 * y / box.height - 1);
+    let next = event.target.closest?.('[data-jump]')?.dataset.jump ?? null, reach = 30;
+    if (!next) for (const [id, spot] of spots) {
+      const gap = hypot(spot.x - x, spot.y - y);
+      if (gap < reach) { next = id; reach = gap; }
     }
+    if (next !== hover) { hover = next; settle(); }
   });
+  stage.addEventListener('pointerleave', () => { hover = null; settle(); lean(0, 0); });
 
-  // Three's camera turns toward negative X for positive yaw, opposite SVG rotation.
-  draw(svg, 'path', {
-    class: 'chart-position', transform: `translate(${player.x} ${player.z}) rotate(${-yaw * 180 / Math.PI})`,
-    d: 'M0-.69 .46.51 0 .27-.46.51Z', stroke: '#03121b', 'stroke-width': .09,
-  });
-  const key = document.createElement('div');
-  key.className = 'chart-key';
-  const you = document.createElement('span');
-  you.textContent = 'You';
-  const hint = document.createElement('span');
-  hint.textContent = breach ? 'Lab crossing sealed' : 'Choose a station to move there.';
-  if (breach) hint.className = 'sealed';
-  key.append(you, hint);
-  chart.append(face, index, key);
+  function lay() {
+    const box = chart.getBoundingClientRect(), rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+    if (!box.width || !box.height) return;
+    // The shape of the whole face decides where its parts go, then the stage is measured.
+    const shape = chart.dataset.shape = shapeOf(box.width, box.height, rem);
+    const w = round(stage.clientWidth), h = round(stage.clientHeight);
+    if (now?.w === w && now.h === h && now.rem === rem) return;
+    now = { ...view(w, h, rem, shape), rem };
+    spots = new Map(now.places.map(spot => [spot.id, spot]));
+    // Only fixed drawing instructions and numbers enter these templates. Every
+    // word on the map is a text node, and the native buttons own all travel.
+    const [sky, limb, ground] = art(now);
+    layers[0].innerHTML = sheet(w, h, sky);
+    layers[1].innerHTML = sheet(w, h, limb);
+    drawing.innerHTML = sheet(w, h, ground);
+    const canvas = drawing.firstElementChild, { spot, line, arc } = pen(now.at);
+
+    for (const place of places) {
+      const { x, y, side } = spots.get(place.id), foot = place.foot;
+      const pin = draw(canvas, 'g', { class: 'chart-pin ' + place.state });
+      if (foot) draw(pin, 'path', { class: 'base', d: line(arc(.12, ...foot, 0, TAU, 12), true) });
+      if (foot) draw(pin, 'path', { class: 'stem', d: 'M' + spot(foot) + 'L' + x.toFixed(1) + ' ' + y.toFixed(1) });
+      const item = buttons.get(place.id);
+      item.dataset.side = place.side ?? side;
+      item.style.left = x + 'px';
+      item.style.top = y + 'px';
+    }
+    // A name over a mark at the edge of a tall face slides back into view.
+    for (const { id, x } of now.places) {
+      const name = buttons.get(id).lastElementChild, half = name.offsetWidth / 2 + 4;
+      const shift = shape === 'tall' && /above|below/.test(buttons.get(id).dataset.side) ? max(0, half - x) - max(0, x + half - w) : 0;
+      name.style.transform = shift ? `translateX(${round(shift)}px)` : '';
+    }
+    course = draw(canvas, 'path', { class: 'chart-course' });
+
+    // The pilot looks along -Z at zero yaw and turns toward -X as it grows.
+    const pose = (right, ahead) => [player.x + right * cos(yaw) - ahead * sin(yaw), player.z - right * sin(yaw) - ahead * cos(yaw), .02];
+    const size = max(1, (shape === 'short' ? 24 : 30) / now.at.scale), [px, py] = now.at(player.x, player.z);
+    const beam = draw(draw(canvas, 'defs', {}), 'radialGradient', { id: 'chart-beam', gradientUnits: 'userSpaceOnUse', cx: px, cy: py, r: 3.6 * size * now.at.scale });
+    draw(beam, 'stop', { offset: 0, 'stop-color': '#9cf0ed', 'stop-opacity': .62 });
+    draw(beam, 'stop', { offset: 1, 'stop-color': '#9cf0ed', 'stop-opacity': 0 });
+    const sight = Array.from({ length: 13 }, (_, i) => (i / 12 - .5) * 1.15).map(a => pose(3.6 * size * sin(a), 3.6 * size * cos(a)));
+    draw(canvas, 'path', { class: 'sight', fill: 'url(#chart-beam)', d: line([pose(0, 0), ...sight], true) });
+    // The arrow lies over the marks, so the pilot is never lost behind one.
+    over.innerHTML = sheet(w, h, '');
+    const you = draw(over.firstElementChild, 'g', { class: 'chart-position' });
+    draw(you, 'path', { class: 'ring', d: line(arc(.86 * size, player.x, player.z, .02, 0, TAU, 40), true) });
+    draw(you, 'path', { class: 'arrow', d: line([[0, .78], [.52, -.5], [0, -.2], [-.52, -.5]].map(([a, b]) => pose(a * size, b * size)), true) });
+    settle();
+  }
+
   content.replaceChildren(chart);
+  lay();
+  const watch = new ResizeObserver(() => { if (chart.isConnected) lay(); else watch.disconnect(); });
+  watch.observe(chart);
+
+  // Arrow keys work from anywhere on this face. The first press picks up the
+  // place already described, and Tab still visits every open place in order. A
+  // click on the plate drops focus to the page, so the page has to listen.
+  const host = content.closest('dialog');
+  document.addEventListener('keydown', function steer(event) {
+    if (!chart.isConnected) return document.removeEventListener('keydown', steer);
+    if (host && !host.open) return;
+    const step = arrows[event.key];
+    if (!step || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+    event.preventDefault();
+    const open = now.places.filter(({ id }) => !byId.get(id).disabled);
+    const next = held ? neighbour(open, spots.get(held), ...step)?.id : byId.get(first).disabled ? open[0]?.id : first;
+    if (next) buttons.get(next).focus();
+  });
+}
+
+export function renderChart(content, { player, yaw, target, near, found, breach, jump,
+  reduced = matchMedia('(prefers-reduced-motion: reduce)').matches }) {
+  const pilot = { target, near, found, breach };
+  // The Main name lies to starboard unless the pilot stands on that side.
+  const crowded = player.x > 2.5 && player.z > seam && player.z < 2.5;
+  const places = deckOrder.map(id => {
+    const facts = account(id, pilot), [x, z] = flags[id];
+    return { ...facts, id, name: stations[id].name, stop: stations[id], foot: seats[id] && [x, z, seats[id]],
+      disabled: facts.state === 'sealed', quiet: !facts.state, side: id === 'main' && crowded ? 'port' : undefined };
+  });
+  const key = [['you', 'You'], ['target', 'Objective'], ['waiting', 'Flight log'], ['read', 'Log read']];
+  if (breach) key.push(['sealed', 'Lab crossing sealed']);
+  key.push(['', 'Each floor tile is 2 m']);
+  openChart(content, {
+    kind: 'deck', places, player, yaw, key, reduced, jump, view: deckView,
+    first: target ?? near ?? 'main',
+    art: now => [deckSky(now), limbPlate(now.at, { z: dais, equator: 12.4 }), deckPlan(now, breach ? breach === 'rail' ? 'deck' : 'lab' : '')],
+  });
 }
