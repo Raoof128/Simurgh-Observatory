@@ -67,8 +67,15 @@ def exercise(page: Page, touch: bool, moon: bool, screens: Path | None) -> None:
     def step(number: int, place: str) -> None:
         expect(stage).to_contain_text(f"Step {number} of 8, {place}")
 
+    def open_map() -> None:
+        if touch:
+            page.locator("#map").tap()
+        else:
+            page.keyboard.press("m")
+        expect(panel).to_have_attribute("data-view", "map")
+
     def everywhere(*sealed: str) -> None:
-        page.locator("#map").click()
+        open_map()
         names = page.locator("[data-jump]").evaluate_all(
             "all => all.filter(el => !el.disabled).map(el => el.dataset.jump)"
         )
@@ -207,7 +214,7 @@ def exercise(page: Page, touch: bool, moon: bool, screens: Path | None) -> None:
     expect(stage).to_contain_text("Step 1 of 3, ")
     expect(slot).to_be_hidden()
     shot("moon")
-    page.locator("#map").click()
+    open_map()
     names = page.locator("[data-jump]").evaluate_all("all => all.map(el => el.dataset.jump)")
     close()
     for name in names:

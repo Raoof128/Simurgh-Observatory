@@ -132,8 +132,8 @@ function toggle(parent, name, on, flip) {
 
 const keys = [
   [['Shift'], 'Hold to run'],
-  [['F'], 'Look with the mouse. Esc lets it go'],
-  [['E'], 'Use the station in front of you'],
+  [['F'], 'Switch between mouse look and a free cursor'],
+  [['E'], 'Use a station, or click while aiming at it'],
   [['V'], 'Turn to your objective'],
   [['M'], 'Open or close the map'],
   [['L'], 'Open or close the log'],
@@ -152,7 +152,7 @@ function caps(parent, names) {
 }
 function keyChart(parent) {
   const clusters = part('dl', 'clusters', '', parent);
-  for (const [names, text] of [[['W', 'A', 'S', 'D'], 'Walk'], [['↑', '←', '↓', '→'], 'Look, or drag the view']]) {
+  for (const [names, text] of [[['W', 'A', 'S', 'D'], 'Walk'], [['↑', '←', '↓', '→'], 'Look, or move the mouse']]) {
     const pair = part('div', '', '', clusters);
     caps(part('dt', 'cluster', '', pair), names);
     part('dd', '', text, pair);

@@ -1,6 +1,6 @@
 // Held keys and fingers have separate lifetimes. Releasing one input must
 // never cancel another finger or a hardware key on the same direction.
-export function createControls(canvas, { active, look, use, map, guide, pause, journal }) {
+export function createControls(canvas, { active, look, use, interact, map, guide, pause, journal, mouseHint }) {
   const keys = new Set();
   const fingers = new Map();
   const held = new Set([
@@ -8,14 +8,23 @@ export function createControls(canvas, { active, look, use, map, guide, pause, j
     'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
   ]);
   const shortcuts = new Map([
-    ['KeyE', use], ['KeyL', journal], ['KeyM', map], ['KeyV', guide], ['Escape', pause], ['KeyF', toggleLock],
+    ['KeyE', use], ['KeyL', journal], ['KeyM', map], ['KeyV', guide], ['Escape', pause], ['KeyF', toggleMouse],
   ]);
   let drag = null;
-  let lockWanted = false;
+  let mouseInput = matchMedia('(pointer: fine)').matches;
+  let mouseLook = true, captured = false, denied = false;
+  let pending = null, lastMouse = null;
+
+  const locked = () => document.pointerLockElement === canvas;
+  const ready = () => active() && !document.hidden && document.hasFocus();
+  const tracking = () => mouseInput && mouseLook && ready();
 
   function unlock() {
-    lockWanted = false;
-    if (document.pointerLockElement === canvas) {
+    // Forget ownership before exiting. Only a browser-initiated release
+    // (typically Escape) should pause the game.
+    pending = lastMouse = null;
+    captured = false;
+    if (locked()) {
       try { document.exitPointerLock(); } catch { /* The browser can release first. */ }
     }
   }
@@ -27,23 +36,48 @@ export function createControls(canvas, { active, look, use, map, guide, pause, j
     unlock();
   }
 
-  function toggleLock() {
-    if (lockWanted || document.pointerLockElement === canvas) return unlock();
-    if (!canvas.requestPointerLock || document.pointerLockElement) return;
-    lockWanted = true;
+  function resume() {
+    lastMouse = null;
+    if (!tracking() || pending || denied || !canvas.requestPointerLock || document.pointerLockElement) return;
+    const request = {};
+    pending = request;
+    // Denial leaves ordinary mouse movement available. Retry only when the
+    // player explicitly asks, never on every menu close or mouse movement.
+    function fallback() {
+      if (pending !== request) return;
+      pending = null;
+      denied = true;
+    }
     try {
-      // Older implementations signal errors only through pointerlockerror.
-      canvas.requestPointerLock()?.catch(() => { lockWanted = false; });
+      const result = canvas.requestPointerLock();
+      if (result) result.catch(fallback);
+      else request.failed = fallback; // Older engines only dispatch an event.
     } catch {
-      lockWanted = false;
+      fallback();
     }
   }
 
-  document.addEventListener('pointerlockerror', () => { lockWanted = false; });
+  function toggleMouse() {
+    mouseLook = !mouseLook;
+    mouseHint(mouseLook);
+    if (!mouseLook) return unlock();
+    mouseInput = true;
+    denied = false;
+    canvas.focus({ preventScroll: true });
+    resume();
+  }
+
+  document.addEventListener('pointerlockerror', () => pending?.failed?.());
   document.addEventListener('pointerlockchange', () => {
-    drag = null;
-    if (document.pointerLockElement !== canvas) lockWanted = false;
-    else if (!lockWanted || !active()) unlock();
+    lastMouse = null;
+    if (locked()) {
+      if ((!pending && !captured) || !tracking()) return unlock();
+      pending = drag = null;
+      captured = true;
+    } else if (captured) {
+      captured = false;
+      if (ready()) pause();
+    }
   });
 
   window.addEventListener('keydown', event => {
@@ -66,10 +100,29 @@ export function createControls(canvas, { active, look, use, map, guide, pause, j
     if (document.hidden) reset();
   });
 
+  // Track the actual device used to enter a deck, including on a laptop
+  // that has both a touchscreen and a trackpad.
+  window.addEventListener('pointerdown', event => {
+    mouseInput = event.pointerType === 'mouse';
+    if (!mouseInput) unlock();
+  }, true);
+
   function startPointer(event) {
     if (!active() || event.button !== 0) return;
     const target = event.currentTarget;
     if (target === canvas) {
+      if (event.pointerType === 'mouse') {
+        event.preventDefault();
+        if (locked()) {
+          if (captured && tracking()) interact();
+          return;
+        }
+        canvas.focus({ preventScroll: true });
+        if (!mouseLook) return toggleMouse();
+        denied = false;
+        resume();
+        return;
+      }
       if (drag || document.pointerLockElement) return;
       drag = { id: event.pointerId, x: event.clientX, y: event.clientY };
       canvas.focus({ preventScroll: true });
@@ -99,11 +152,21 @@ export function createControls(canvas, { active, look, use, map, guide, pause, j
     drag.x = event.clientX;
     drag.y = event.clientY;
   });
-  // Pointer lock guarantees mousemove, but not pointermove, on all engines.
+  function turnMouse(dx, dy) {
+    if (!Number.isFinite(dx) || !Number.isFinite(dy) || (!dx && !dy)) return;
+    look(-dx * .0023, -dy * .0023);
+  }
+  // Keep the fallback on the canvas so travelling to a HUD control never
+  // bridges two positions across a button, a window edge or an open panel.
+  canvas.addEventListener('pointerleave', () => { lastMouse = null; });
+  canvas.addEventListener('pointermove', event => {
+    if (event.pointerType !== 'mouse' || document.pointerLockElement || !tracking() || drag) return;
+    if (lastMouse) turnMouse(event.clientX - lastMouse.x, event.clientY - lastMouse.y);
+    lastMouse = { x: event.clientX, y: event.clientY };
+  });
+  // Locked mousemove is relative and continues beyond the display edge.
   document.addEventListener('mousemove', event => {
-    if (document.pointerLockElement === canvas && active()) {
-      look(-event.movementX * .0023, -event.movementY * .0023);
-    }
+    if (captured && locked() && tracking()) turnMouse(event.movementX, event.movementY);
   });
 
   function down(code) {
@@ -130,5 +193,5 @@ export function createControls(canvas, { active, look, use, map, guide, pause, j
     };
   }
 
-  return { reset, update };
+  return { reset, resume, update };
 }

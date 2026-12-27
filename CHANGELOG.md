@@ -4,6 +4,12 @@
 
 ## 27 December 2026
 
+### First-person mouse controls
+
+- Move the mouse to look around as soon as you step onto the Observatory or the Moon. While the game has the cursor, you can click to use a nearby station.
+- Press **F** to free the cursor for the HUD. Press **F** again or click the view to look around. The map, log, consoles and pause menu give you the cursor automatically.
+- If the browser declines mouse capture, the camera still follows movement over the game view. Touch controls and both flights work as before.
+
 ### First lockdown dialogue
 
 - Vesper now speaks all ten Observatory radio messages in the same voice you hear on the Moon. At the first lockdown, she asks to borrow your key for one door. Vega tells you what else it opens.

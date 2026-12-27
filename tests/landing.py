@@ -9,7 +9,7 @@ from pathlib import Path
 from playwright.sync_api import Page, Route, expect, sync_playwright
 
 from docking import DOCK_TIMEOUT_MS, enter_hub
-from route import ENTRY, TIMEOUT_MS
+from route import ENTRY, TIMEOUT_MS, free_cursor
 
 
 def flight(page: Page, screens: Path | None) -> None:
@@ -83,6 +83,7 @@ def flight(page: Page, screens: Path | None) -> None:
     expect(flight_ui).to_have_attribute("data-phase", "docked")
     enter_hub(page)
     expect(page.locator("#hud")).to_be_visible()
+    free_cursor(page)
     page.locator("#map").click()
     page.locator('[data-jump="plane"]').click()
     expect(page.locator("#use")).to_contain_text("Aircraft")

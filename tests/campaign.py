@@ -120,10 +120,40 @@ def exercise(page: Page, touch: bool, voiced: bool) -> None:
         expect(flight).to_be_hidden()
         print(f"{destination} approach, pause, resume and docking passed", flush=True)
 
+    def check_mouse_look(deck: str) -> None:
+        if touch:
+            return
+        # The compass moves with yaw on both decks. Leave the mouse buttons
+        # up and exercise the same motion whether or not capture was granted.
+        tape = page.locator("#tape")
+        expect(tape).not_to_have_css("transform", "none")
+        size = page.viewport_size
+        assert size
+        x, y = size["width"] // 2, size["height"] // 2
+        page.mouse.move(x, y)
+        before = tape.evaluate("el => getComputedStyle(el).transform")
+        page.mouse.move(x + 48, y, steps=6)
+        expect(tape).not_to_have_css("transform", before)
+        print(f"Mouse look without dragging passed on {deck}", flush=True)
+
+    def open_view(button: Locator, key: str, view: str) -> None:
+        if touch:
+            button.tap()
+        else:
+            page.keyboard.press(key)
+        expect(panel).to_be_visible()
+        expect(panel).to_have_attribute("data-view", view)
+        # The browser can release capture asynchronously after the panel opens.
+        deadline = time.monotonic() + TIMEOUT_MS / 1000
+        while page.evaluate("Boolean(document.pointerLockElement)"):
+            if time.monotonic() >= deadline:
+                raise AssertionError(f"Mouse still captured in {view}")
+            page.wait_for_timeout(50)
+
     def visit(station: str) -> None:
         expect(panel).to_be_hidden()
         expect(deck_map).to_be_visible()
-        activate(deck_map)
+        open_view(deck_map, "m", "map")
         activate(panel.locator(f'[data-jump="{station}"]'))
         expect(panel).to_be_hidden()
         expect(page.locator("#use")).to_be_visible()
@@ -157,6 +187,7 @@ def exercise(page: Page, touch: bool, voiced: bool) -> None:
     expect(deck_map).to_be_hidden()
     activate(page.locator("#brief-finish"))
     expect(briefing).to_be_hidden()
+    check_mouse_look("the Observatory")
     locked_aircraft()
 
     visit("main")
@@ -196,6 +227,7 @@ def exercise(page: Page, touch: bool, voiced: bool) -> None:
     print("Star briefing, hub investigation and departure lock passed", flush=True)
 
     flight_leg("moon")
+    check_mouse_look("the Moon")
     status = content.get_by_role("status")
     verify_voice("lunar-intro")
     visit("core")
@@ -237,7 +269,7 @@ def exercise(page: Page, touch: bool, voiced: bool) -> None:
         "Array.from(mediaProbe.active).some(clip => clip.currentSrc.includes('/lunar-'))"
     ), "Vesper was still speaking after shutdown"
     page.keyboard.press("Escape")
-    activate(page.locator("#journal"))
+    open_view(page.locator("#journal"), "l", "log")
     activate(content.get_by_role("button", name="Read the last message"))
     expect(ending).to_be_visible()
     activate(page.locator("#lunar-restart"))

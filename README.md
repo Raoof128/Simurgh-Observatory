@@ -25,19 +25,22 @@ After docking, select **Enter observatory**. Read the briefing against the stars
 
 ### On foot
 
+Move the mouse to look around as soon as you enter either base. Press **F** to free the cursor for the on-screen controls. Click the view or press **F** again to return to mouse look. Menus and consoles release the cursor while they are open.
+
 | Control | Action |
 | --- | --- |
 | WASD · Shift | Walk · Run |
-| Drag · Arrow keys · F | Look around · Turn · Toggle mouse capture |
-| E | Inspect a nearby object or operate a station |
+| Mouse · Arrow keys | Look around |
+| F | Switch between mouse look and a free cursor |
+| E · Left click with mouse capture | Inspect a nearby object or operate a station |
 | V | Turn toward the objective and hear guidance when available |
 | M | Open the map and travel to accessible locations |
 | L | Open the log to see your flight recordings and decisions, replay a radio line or practise a dispatch |
-| Esc | Release mouse capture, close a panel or pause |
+| Esc | Pause or close a panel |
 | Tab · Enter | Select and activate console controls |
 | ← · → | Step back and forward through the gate records |
 
-On touchscreens, hold a direction and swipe the view. Tap a station name when it appears.
+If the browser blocks mouse capture, move the mouse over the view to look around within the window. Click the view to retry capture. On touchscreens, hold a direction and swipe the view. Tap a station name when it appears.
 
 The strip at the top of the view points to every console and gives the distance to your objective. The counter at the lower right tracks **your last slot** as Held, Frozen or Spent. Report A is always a square, B a circle and C a hatched diamond.
 

@@ -34,7 +34,7 @@
       <circle cx="24" cy="24" r="2.2" fill="#57320e"/>
     </symbol>
   </svg>
-  <canvas id="world" aria-label="First-person view of the observatory. Walk with WASD. Drag to look or use arrow keys." tabindex="0"></canvas>
+  <canvas id="world" aria-label="First-person view. Walk with WASD. Move the mouse, swipe or use the arrow keys to look. Press F to free the cursor." tabindex="0"></canvas>
   <main id="title">
     <div class="title-art" aria-hidden="true"><div class="title-view"><div class="painting"></div><div id="wings"></div></div></div>
     <div class="title-tools">
@@ -108,7 +108,7 @@
       </div>
       <div id="bottom">
         <button id="use" class="prime" aria-keyshortcuts="e" hidden><kbd>E</kbd> <span></span></button>
-        <div id="keys" data-part="keys"><kbd>WASD</kbd> Move <i></i> Drag to look</div>
+        <div id="keys" data-part="keys"><kbd>WASD</kbd> Move <i></i> <kbd>F</kbd> <span id="mouse-action">Free cursor</span></div>
       </div>
       <div id="slot" data-part="slot" role="img" hidden>
         <span class="socket"></span>

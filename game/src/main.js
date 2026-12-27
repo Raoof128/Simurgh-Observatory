@@ -61,6 +61,13 @@ $('intro').textContent = intro;
 const active = () => mode === 'play' && !panel.open && !shutdownUntil;
 const controls = createControls(canvas, {
   active, use, map, guide, pause, journal,
+  interact() {
+    updatePrompt();
+    if (near) use();
+  },
+  mouseHint(looking) {
+    $('mouse-action').textContent = looking ? 'Free cursor' : 'Mouse look';
+  },
   look(horizontal, vertical) {
     yaw = (yaw + horizontal) % (2 * Math.PI);
     pitch = Math.max(-1.25, Math.min(1.25, pitch + vertical));
@@ -237,6 +244,9 @@ function closePanel() {
   $('radio').setAttribute('aria-hidden', 'false');
   if (mode === 'paused') { mode = 'play'; audio.mode('play'); }
   canvas.focus({ preventScroll: true });
+  // A tab switch, launch or shutdown can close the panel on its way to
+  // another screen. Only resume capture if the action ends back on foot.
+  queueMicrotask(controls.resume);
   previous = performance.now();
   dirty = true;
 }
@@ -637,6 +647,7 @@ function enterDeck(lunar) {
     $('keys').hidden = false;
     previous = performance.now();
     canvas.focus({ preventScroll: true });
+    controls.resume();
     audio.mode('play');
     if (lunar) say('lunar-intro', true);
     else say('welcome');

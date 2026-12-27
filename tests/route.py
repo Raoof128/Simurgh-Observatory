@@ -8,6 +8,7 @@ to repeat the same route. Add --low to select Low detail through the game menu.
 import argparse
 import re
 import sys
+import time
 from collections.abc import Callable
 from pathlib import Path
 
@@ -24,6 +25,18 @@ from docking import dock_at_observatory
 
 ENTRY = Path(__file__).resolve().parents[1] / "index.html"
 TIMEOUT_MS = 20_000
+
+
+def free_cursor(page: Page) -> None:
+    """Use the pilot's cursor mode for routes that click the HUD directly."""
+    page.keyboard.press("f")
+    # Native pointer release is asynchronous. The offline CSP disallows
+    # wait_for_function, so poll the browser's state without forcing an unlock.
+    deadline = time.monotonic() + TIMEOUT_MS / 1000
+    while page.evaluate("() => Boolean(document.pointerLockElement)"):
+        if time.monotonic() >= deadline:
+            raise AssertionError("F did not release the mouse for HUD controls")
+        page.wait_for_timeout(25)
 
 
 def exercise(page: Page, snapshot: Callable[[str], None], *, low: bool = False) -> None:
@@ -78,6 +91,7 @@ def exercise(page: Page, snapshot: Callable[[str], None], *, low: bool = False) 
     expect(page.locator("#enter")).to_be_visible()
     snapshot("title")
     dock_at_observatory(page)
+    free_cursor(page)
     expect(use).to_be_hidden()
     if low:
         # Select detail through the pilot's controls, including on a device
