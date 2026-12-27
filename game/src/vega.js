@@ -685,9 +685,9 @@ function buildBody(rig) {
   rig.block(pelvis, shadow, [0, .019, .1125], .046, .005, .0012);
   gaiter(pelvis, 'y', .066, .128, [.118, .112], 3, { blend: [torso, .068, .124] });
 
-  // Ceramic chest. A dark housing is faired into it and holds a sunk lapis field.
+  // Ceramic chest. A dark frame stands on it and holds a sunk lapis field.
   rig.pod(torso, ivory, 'y', [[.030, .300, .212, .085], [.09, .356, .254, .098], [.185, .394, .282, .108], [.255, .372, .266, .104], [.296, .292, .212, .092]], { edge: [.03, .034], k: 7, steps: 6, turns: 4 });
-  rig.frame(torso, 'z', .283, .216, .055, [[.080, .0380, graphite], [.1390, .0125], [.1500, .0105], [.1535, .0070], [.1535, .0010, brass], [.1505, -.0020, shadow], [.1440, -.0020]], { at: [0, .163, 0] });
+  rig.frame(torso, 'z', .283, .216, .055, [[.085, .0140, graphite], [.1390, .0112], [.1500, .0105], [.1535, .0070], [.1535, .0010, brass], [.1505, -.0020, shadow], [.1440, -.0020]], { at: [0, .163, 0] });
   rig.pod(torso, lapis, 'z', [[.07, .280, .213, .054], [.1465, .280, .213, .054]], { edge: [.002, .0004], k: 7, steps: 1, turns: 1, at: [0, .163, 0], pool: 1 });
   // Station emblem, drawn as an inlaid outline with a small lamp that follows her voice.
   rig.gem(torso, brass, 0, .192, .1466, star(.0500, .66), .0004);
