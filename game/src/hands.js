@@ -4,12 +4,12 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 const tau = 2 * Math.PI;
 const { sin, cos } = Math;
 const { smoothstep, lerp } = THREE.MathUtils;
-const hide = 0x494249, charcoal = 0x35323a, bone = 0xcab69e;
-const navy = 0x112951, gold = 0xe7a351, thread = 0xf2d39d;
+const hide = 0x5b5558, charcoal = 0x413d44, bone = 0xe6d3b4;
+const navy = 0x122c5c, gold = 0xf0ab4c, thread = 0xffd79a;
 
-// Local, tileable grain. Use the same relief for the dye and bump so valleys
-// stay dark as the hand turns from the window light into the hangar.
-function textile(woven) {
+// One tile holds the hide, the weave and a soft wear mask. The same relief
+// drives the dye and the bump, so valleys stay dark as the hand turns.
+function textile() {
   const size = 128;
   const pixels = new Uint8Array(size * size * 4);
   let seed = 1949;
@@ -18,29 +18,26 @@ function textile(woven) {
     return seed / 4294967296;
   }
   const cells = Array.from({ length: 256 }, () => [noise(), noise()]);
+  const worn = Array.from({ length: 64 }, noise);
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
-      let grain;
-      if (woven) {
-        grain = .55 + .21 * cos(tau * (x + y) / 8) + .17 * sin(tau * (x - y) / 4);
-      } else {
-        // Distance between the closest two pores gives a fine crease network.
-        const u = x / 8, v = y / 8;
-        let first = 9, second = 9;
-        for (let i = Math.floor(u) - 1; i <= Math.floor(u) + 1; i++) {
-          for (let j = Math.floor(v) - 1; j <= Math.floor(v) + 1; j++) {
-            const [dx, dy] = cells[(i & 15) + (j & 15) * 16];
-            const dist = (u - i - dx) ** 2 + (v - j - dy) ** 2;
-            if (dist < first) { second = first; first = dist; }
-            else if (dist < second) second = dist;
-          }
+      // Distance between the closest two pores gives a fine crease network.
+      const u = x / 8, v = y / 8;
+      let first = 9, second = 9;
+      for (let i = Math.floor(u) - 1; i <= Math.floor(u) + 1; i++) {
+        for (let j = Math.floor(v) - 1; j <= Math.floor(v) + 1; j++) {
+          const [dx, dy] = cells[(i & 15) + (j & 15) * 16];
+          const dist = (u - i - dx) ** 2 + (v - j - dy) ** 2;
+          if (dist < first) { second = first; first = dist; }
+          else if (dist < second) second = dist;
         }
-        grain = .15 + .65 * smoothstep(second - first, 0, .26);
       }
-      const value = 150 + Math.floor(76 * grain + 28 * noise());
-      const offset = (y * size + x) * 4;
-      pixels[offset] = pixels[offset + 1] = pixels[offset + 2] = value;
-      pixels[offset + 3] = 255;
+      const hideGrain = .12 + .72 * smoothstep(second - first, 0, .26) + .16 * noise();
+      const weave = .5 + .24 * cos(tau * (x + y) / 8) + .18 * sin(tau * (x - y) / 4) + .08 * noise();
+      const p = x / 16, q = y / 16, i = Math.floor(p), j = Math.floor(q);
+      const a = smoothstep(p - i, 0, 1), b = smoothstep(q - j, 0, 1), at = (k, l) => worn[(k & 7) + (l & 7) * 8];
+      const wear = lerp(lerp(at(i, j), at(i + 1, j), a), lerp(at(i, j + 1), at(i + 1, j + 1), a), b);
+      pixels.set([hideGrain * 255, weave * 255, wear * 255, 255], (y * size + x) * 4);
     }
   }
   const map = new THREE.DataTexture(pixels, size, size);
@@ -48,11 +45,79 @@ function textile(woven) {
   map.generateMipmaps = true;
   map.minFilter = THREE.LinearMipmapLinearFilter;
   map.magFilter = THREE.LinearFilter;
+  map.anisotropy = 4;
   map.needsUpdate = true;
-  return new THREE.MeshStandardMaterial({
-    vertexColors: true, map, bumpMap: map, bumpScale: woven ? .00044 : .00072,
-    roughness: woven ? .79 : .58, metalness: .04,
-  });
+  return map;
+}
+
+// 0 graphite hide   1 ivory kid   2 woven navy   3 bullion thread
+// A lit key also warms the glove that covers it. Relief follows the size of
+// the hand, because a distant reach is scaled about the eye.
+function stitch(shader) {
+  shader.uniforms.grain = { value: this.grain };
+  shader.uniforms.ember = this.ember;
+  shader.vertexShader = shader.vertexShader
+    .replace('#include <common>', `#include <common>
+      attribute float stuff;
+      flat varying vec2 vStuff;
+      varying vec2 vThread;`)
+    .replace('#include <begin_vertex>', `#include <begin_vertex>
+      vStuff = vec2(stuff, length(modelViewMatrix[0].xyz));
+      vThread = uv;`);
+  shader.fragmentShader = shader.fragmentShader
+    .replace('#include <common>', /* glsl */`#include <common>
+      uniform sampler2D grain;
+      uniform vec4 ember;
+      flat varying vec2 vStuff;
+      varying vec2 vThread;
+      float pile(vec2 at) {
+        vec3 tile = texture2D(grain, at).rgb;
+        return vStuff.x > 1.5 ? tile.g * .22 : tile.r * (vStuff.x > .5 ? .09 : .2) + tile.b * .3;
+      }`)
+    .replace('#include <roughnessmap_fragment>', /* glsl */`
+      vec3 tile = texture2D(grain, vThread).rgb;
+      float roughnessFactor = .5, sheen = 0., thread = step(2.5, vStuff.x);
+      if (vStuff.x < .5) {
+        diffuseColor.rgb *= .5 + .72 * tile.r;
+        roughnessFactor = .4 + .24 * tile.b;
+      } else if (vStuff.x < 1.5) {
+        diffuseColor.rgb *= (.76 + .3 * tile.r) * mix(vec3(.84, .77, .68), vec3(1.), smoothstep(.15, .6, tile.b));
+        roughnessFactor = .56 + .2 * tile.b;
+      } else if (vStuff.x < 2.5) {
+        diffuseColor.rgb *= .45 + .95 * tile.g;
+        roughnessFactor = .9;
+        sheen = 1.;
+      } else roughnessFactor = .3;`)
+    .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = .85 * thread;')
+    .replace('#include <normal_fragment_maps>', /* glsl */`
+      if (thread < .5) {
+        float rise = pile(vThread);
+        vec2 slope = vec2(pile(vThread + dFdx(vThread)), pile(vThread + dFdy(vThread))) - rise;
+        slope *= vStuff.y * smoothstep(.12, .01, length(fwidth(vThread)));
+        vec3 px = dFdx(-vViewPosition), py = dFdy(-vViewPosition);
+        vec3 rx = cross(py, normal), ry = cross(normal, px);
+        float det = dot(px, rx) * faceDirection;
+        normal = normalize(abs(det) * normal - sign(det) * (slope.x * rx + slope.y * ry));
+      }`)
+    .replace('#include <emissivemap_fragment>', /* glsl */`
+      vec3 toward = ember.xyz + vViewPosition;
+      float gap = dot(toward, toward) / (vStuff.y * vStuff.y * 9000000. * .0011);
+      float wrap = max(0., .35 + .65 * dot(normal, normalize(toward)));
+      totalEmissiveRadiance += diffuseColor.rgb * vec3(1., .42, .07) * (ember.w * wrap / (1. + gap * gap));
+      float rim = 1. - abs(dot(normal, normalize(vViewPosition)));
+      totalEmissiveRadiance += vec3(.01, .02, .045) * (sheen * rim * rim);`);
+}
+function gloveware() {
+  const material = new THREE.MeshStandardMaterial({ vertexColors: true });
+  material.grain = textile();
+  material.ember = { value: new THREE.Vector4(0, 0, -1, 0) };
+  material.onBeforeCompile = stitch;
+  return material;
+}
+function made(geometry, stuff) {
+  const count = geometry.attributes.position.count;
+  geometry.setAttribute('stuff', new THREE.BufferAttribute(new Float32Array(count).fill(stuff), 1));
+  return geometry;
 }
 
 // The wrist is the origin, fingertips face -Z. Model in millimetres. Each
@@ -109,7 +174,7 @@ function palmPoint(angle, depth, lift = 0) {
   return new THREE.Vector3(x, y, -depth);
 }
 
-function gauntlet(leather, brass) {
+function gauntlet(leather, kid, brass) {
   leather.push(surface(48, 29, (u, _, row) => {
     if (row === 29) return [new THREE.Vector3(0, 0, -97), hide, .53, u * 8, 3.6];
     const v = row / 28;
@@ -117,7 +182,7 @@ function gauntlet(leather, brass) {
     const point = palmPoint(a, d);
     // The outer knuckles sit slightly behind the index and middle.
     point.z += smoothstep(d, 78, 102) * (4 + 10 * (point.x / 44) ** 2 + point.x * .08);
-    return [point, hide, .96 - .37 * smoothstep(d, 79, 102), u * 8, d / 30];
+    return [point, hide, .96 - .37 * smoothstep(d, 79, 102), u * 12, d / 20];
   }));
 
   // Curved, upholstered insert with a pale wrap running down the thumb side.
@@ -131,11 +196,11 @@ function gauntlet(leather, brass) {
     const inset = .23 + .1 * (1 - smoothstep(v, .1, .85));
     return panel(lerp(inset, .99, u), lerp(.17 + .18 * (1 - u) ** 3, 1, v));
   }
-  leather.push(surface(28, 20, (u, v) => [panel(u, v), bone, .84 + .16 * v, u * 3, v * 3]));
+  kid.push(surface(28, 20, (u, v) => [panel(u, v), bone, .84 + .16 * v, u * 5, v * 5]));
   leather.push(surface(22, 18, (u, v) => {
     const p = shield(u, v);
     p.y += 1.1 + sin(u * Math.PI) * sin(v * Math.PI);
-    return [p, charcoal, .96, u * 2, v * 2.2];
+    return [p, charcoal, .96, u * 3.4, v * 3.7];
   }));
   const piping = [
     t => panel(0, t), t => shield(0, t), t => shield(t, 0),
@@ -148,14 +213,14 @@ function gauntlet(leather, brass) {
   }
 }
 
-function sleeve(leather, cloth, brass) {
+function sleeve(kid, cloth, brass) {
   function band(parts, tint, sections) {
     parts.push(surface(40, sections.length - 1, (u, v, j) => {
       const [z, r, shade = 1] = sections[j], a = tau * (u - .5);
       return [new THREE.Vector3(r * sin(a), .83 * r * cos(a), z), tint, shade, 10 * u, z / 26];
     }));
   }
-  band(leather, bone, [
+  band(kid, bone, [
     [24, 42, .6], [18, 45], [15, 45], [12, 43, .62], [11, 41, .35],
     [9, 43, .71], [6, 44], [3, 44], [0, 42], [-3, 35, .42], [-3, 30, .4],
   ]);
@@ -228,37 +293,99 @@ function digit(index, reach) {
     const p = new THREE.Vector3(center.x + side * cy + top * sy * sp,
       center.y + top * cp, center.z + side * sy - top * cy * sp);
     const shade = (.76 + .24 * cos(a)) * (1 - .45 * seam + crease);
-    return [p, t > .725 ? charcoal : hide, shade, u * 3, t * length / 26];
+    return [p, t > .725 ? charcoal : hide, shade, u * 5, t * length / 16];
   });
 }
 
 function makeGlove() {
   const wrist = new THREE.Group();
   wrist.scale.setScalar(.001);
-  const leather = [], cloth = [], brass = [];
-  gauntlet(leather, brass);
-  sleeve(leather, cloth, brass);
-  const skin = textile(false);
-  const metal = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .31, metalness: .62 });
-  wrist.add(new THREE.Mesh(mergeGeometries(leather), skin),
-    new THREE.Mesh(mergeGeometries(cloth), textile(true)),
-    new THREE.Mesh(mergeGeometries(brass), metal));
+  const leather = [], kid = [], cloth = [], brass = [];
+  gauntlet(leather, kid, brass);
+  sleeve(kid, cloth, brass);
+  const material = gloveware();
+  const parts = [leather, kid, cloth, brass].flatMap((group, stuff) => group.map(part => made(part, stuff)));
+  wrist.add(new THREE.Mesh(mergeGeometries(parts), material));
 
   // Bake intermediate curls to avoid length loss during a straight morph.
   // Both gloves share the same buffers, with independent pose weights.
   const digits = t => mergeGeometries(Array.from({ length: 5 }, (_, i) => digit(i, t)));
-  const geometry = digits(0);
+  const geometry = made(digits(0), 0);
   const poses = [digits(1 / 3), digits(2 / 3), digits(1)];
   for (const attr of ['position', 'normal']) {
     geometry.morphAttributes[attr] = poses.map(p => p.attributes[attr]);
   }
-  const fingers = new THREE.Mesh(geometry, skin);
+  const fingers = new THREE.Mesh(geometry, material);
   wrist.add(fingers);
-  return { wrist, weights: fingers.morphTargetInfluences };
+  // Skin of the extended index finger beyond its last joint.
+  const tip = poses[2].attributes.position.array.slice(17 * 32 * 3, 17 * 41 * 3);
+  return { wrist, weights: fingers.morphTargetInfluences, pad: tip, ember: material.ember.value };
+}
+
+// One clock drives the finger, the key and its light. Contact comes early
+// because the panel is already opening. Everything rests again before .95 s.
+export const CONTACT = .2, DONE = .9;
+const BOTTOM = .29, HOLD = .4, LIFT = .54;
+const ease = t => { const u = Math.min(1, Math.max(0, t)); return u * u * (3 - 2 * u); };
+
+// Key compression, from 0 at rest to 1 against its stop.
+export function strokeAt(t) {
+  if (!(t > CONTACT) || t >= LIFT) return 0;
+  return t < HOLD ? ease((t - CONTACT) / (BOTTOM - CONTACT)) : 1 - ease((t - HOLD) / (LIFT - HOLD));
+}
+// The gasket acknowledges the input at once and flares under the finger.
+export function glowAt(t) {
+  if (!(t >= 0) || t >= DONE) return 0;
+  const fade = 1 - ease((t - LIFT) / (DONE - LIFT));
+  return (.2 * ease(t / .05) + .8 * ease((t - CONTACT + .02) / .08)) * fade;
+}
+// Distance from the key along the approach, 1 out of view and 0 in contact.
+export function awayAt(t) {
+  if (!(t > 0) || t >= DONE) return 1;
+  if (t < CONTACT) return (1 - t / CONTACT) ** 2;
+  return t <= LIFT ? 0 : ease((t - LIFT) / (DONE - LIFT)) ** 1.4;
+}
+
+const FAR = 2.45, NEAR = .45;
+const elbow = new THREE.Vector3(.29, -.36, -.12);
+const [aim, back, side, tail, press, contact] = Array.from({ length: 6 }, () => new THREE.Vector3());
+const basis = new THREE.Matrix4();
+
+// Solve the wrist in eye space so one point of the finger pad meets the key.
+// A key two strides away is beyond a real arm. The whole arm is therefore
+// scaled about the eye: it looks exactly like an arm of true proportions, yet
+// the pad meets the key in the world. Nothing is stretched. Beyond that range,
+// or facing away, there is no solution and the console answers alone.
+export function solveReach(point, normal, pad, bend, out) {
+  const distance = point.length();
+  if (!(distance > NEAR && distance < FAR) || point.z > -.6 * distance) return false;
+  press.copy(normal).negate();
+  if (press.dot(point) < .4 * distance) return false;
+  const span = THREE.MathUtils.clamp(.36 + .12 * distance, .46, .64);
+  out.scale = distance / span;
+  aim.copy(point).divideScalar(out.scale).sub(elbow).normalize();
+  // Keep the pad under the finger: neither a poke with the nail nor a slap.
+  const lean = Math.acos(THREE.MathUtils.clamp(aim.dot(press), -1, 1));
+  const wanted = THREE.MathUtils.clamp(lean, .72, 1.02) - bend;
+  side.copy(aim).addScaledVector(press, -aim.dot(press)).normalize();
+  aim.copy(press).multiplyScalar(Math.cos(wanted)).addScaledVector(side, Math.sin(wanted));
+  back.copy(normal).addScaledVector(aim, -normal.dot(aim)).normalize();
+  tail.copy(aim).negate();
+  side.crossVectors(back, tail);
+  out.quaternion.setFromRotationMatrix(basis.makeBasis(side, back, tail));
+  // Deepest pad vertex along the press, in the frame of the hand.
+  const py = press.dot(back), pz = press.dot(tail);
+  let deepest = -Infinity;
+  for (let i = 0; i < pad.length; i += 3) {
+    const depth = pad[i + 1] * py + pad[i + 2] * pz;
+    if (depth > deepest) { deepest = depth; contact.set(pad[i], pad[i + 1], pad[i + 2]); }
+  }
+  out.position.copy(point).sub(contact.multiplyScalar(out.scale * .001).applyQuaternion(out.quaternion));
+  return true;
 }
 
 export function createHands(camera) {
-  const { wrist: right, weights } = makeGlove();
+  const { wrist: right, weights, pad, ember } = makeGlove();
   const left = right.clone();
   left.scale.x *= -1;
   const rig = new THREE.Group();
@@ -268,6 +395,11 @@ export function createHands(camera) {
   camera.add(rig);
 
   let phase = 0, stride = 0, reach = 0, hold = 0;
+  let target = null, clock = Infinity;
+  const point = new THREE.Vector3(), normal = new THREE.Vector3(), turn = new THREE.Quaternion();
+  const solved = { scale: 1, position: new THREE.Vector3(), quaternion: new THREE.Quaternion() };
+  const relaxed = new THREE.Quaternion().setFromEuler(new THREE.Euler(-.5, .1, .5, 'YXZ'));
+
   function pose(hand, side, swing, point) {
     const walking = stride * (1 - point);
     const forward = walking * (.5 + .5 * swing);
@@ -279,15 +411,53 @@ export function createHands(camera) {
     );
     hand.rotation.set(.1 + .075 * forward + .05 * point, side * (.19 + .08 * forward + .28 * point),
       side * (.52 - .32 * point + .07 * walking * swing), 'YXZ');
+    hand.scale.set(side * .001, .001, .001);
+  }
+  function extend(amount) {
+    const extension = amount * weights.length;
+    for (let i = 0; i < weights.length; i++) weights[i] = Math.max(0, 1 - Math.abs(extension - i - 1));
+  }
+  // Follow the live camera, so a turn of the head never drags the finger off.
+  function solve(depth, bend) {
+    turn.copy(camera.quaternion).invert();
+    point.copy(target.point).addScaledVector(target.normal, -target.travel * depth)
+      .sub(camera.position).applyQuaternion(turn);
+    normal.copy(target.normal).applyQuaternion(turn);
+    return solveReach(point, normal, pad, bend, solved);
+  }
+  function operate() {
+    const away = awayAt(clock), depth = strokeAt(clock);
+    if (!solve(depth, .07 * depth)) return false;
+    const { scale, position, quaternion } = solved;
+    right.scale.setScalar(.001 * scale);
+    right.quaternion.copy(quaternion).slerp(relaxed, .62 * away);
+    // Descend on the key's own axis over the last few centimetres.
+    right.position.copy(position).addScaledVector(normal, .085 * scale * Math.sqrt(away));
+    right.position.x += .2 * scale * away;
+    right.position.y -= .3 * scale * away;
+    right.position.z += .1 * scale * away;
+    extend(1 - smoothstep(away, .25, .95) * .6);
+    ember.set(point.x, point.y, point.z, 9 * glowAt(clock));
+    return true;
   }
   function reset() {
     phase = hold = reach = stride = 0;
+    clock = Infinity;
+    target = null;
     weights.fill(0);
     rig.visible = false;
   }
   return {
     reset,
-    use() { hold = .25; },
+    // With a key anchor, report whether the finger will land on it.
+    use(anchor) {
+      if (!anchor?.point) { hold = .25; return false; }
+      if (clock < DONE) return false;
+      target = anchor;
+      if (!solve(0, 0)) { target = null; return false; }
+      clock = reach = hold = 0;
+      return true;
+    },
     update(time, dt, speed, visible) {
       if (!visible) { reset(); return; }
       const step = THREE.MathUtils.clamp(dt, 0, .1);
@@ -296,15 +466,19 @@ export function createHands(camera) {
       stride = THREE.MathUtils.damp(stride, gait, 10, step);
       reach = THREE.MathUtils.damp(reach, hold > 0 ? 1 : 0, hold > 0 ? 18 : 10, step);
       hold = Math.max(0, hold - step);
-      rig.visible = stride + reach > .003;
+      if (target) {
+        clock += step;
+        if (clock >= DONE || !operate()) { target = null; clock = Infinity; }
+      }
+      rig.visible = Boolean(target) || stride + reach > .003;
       if (!rig.visible) return;
       const swing = Math.sin(phase);
       pose(left, -1, -swing, 0);
+      left.visible = stride > .003;
+      if (target) return;
+      ember.w = 0;
       pose(right, 1, swing, reach);
-      const extension = smoothstep(reach, .05, .93) * weights.length;
-      for (let i = 0; i < weights.length; i++) {
-        weights[i] = Math.max(0, 1 - Math.abs(extension - i - 1));
-      }
+      extend(smoothstep(reach, .05, .93));
     },
   };
 }

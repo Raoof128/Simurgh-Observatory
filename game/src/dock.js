@@ -1,51 +1,22 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { createWare, dress, finish, turned } from './terminals.js';
 
 const TAU = Math.PI * 2;
+const { sin, cos } = Math;
+const EYE = 166;
+const { smoothstep, lerp } = THREE.MathUtils;
 const point = (x, y, z) => new THREE.Vector3(x, y, z);
-const finish = (color, metalness, roughness) =>
-  new THREE.MeshStandardMaterial({ color, metalness, roughness });
 
-// Fine crazing in the ivory glaze. Tile the cell seeds at the texture edges
-// so that the grain wraps the shell without a visible seam at the back.
-function glaze() {
-  const size = 128;
-  const data = new Uint8Array(size * size * 4);
-  const seed = i => .5 + .37 * Math.sin(71 * i + 1);
-  for (let i = 0; i < size * size; i++) {
-    const x = (i % size) / 16, y = Math.floor(i / size) / 16;
-    let first = Infinity, second = Infinity;
-    for (let v = Math.floor(y) - 1; v <= Math.floor(y) + 1; v++) {
-      for (let u = Math.floor(x) - 1; u <= Math.floor(x) + 1; u++) {
-        const id = (u & 7) + 8 * (v & 7);
-        const d = (u + seed(id) - x) ** 2 + (v + seed(id + 87) - y) ** 2;
-        if (d < first) {
-          second = first;
-          first = d;
-        } else if (d < second) second = d;
-      }
-    }
-    const tint = 255 - Math.round(44 * Math.max(0, 1 - 18 * (second - first)));
-    data.fill(tint, 4 * i, 4 * i + 3);
-    data[4 * i + 3] = 255;
-  }
-  const texture = new THREE.DataTexture(data, size, size);
-  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
-  texture.magFilter = THREE.LinearFilter;
-  texture.minFilter = THREE.LinearMipmapLinearFilter;
-  texture.generateMipmaps = true;
-  texture.needsUpdate = true;
-  return texture;
-}
-
-// Parameterise both the panels and their metal piping with the same curves.
-function surface(cols, rows, sample, reverse = false) {
+// Panels, feathers and their piping are sampled from the same curves. UVs are
+// metres, scaled up where the cloisonné should read as small feathers.
+function surface(cols, rows, sample, reverse = false, density = 1) {
   const vertices = [], uv = [], indices = [];
   for (let j = 0; j <= rows; j++) {
     for (let i = 0; i <= cols; i++) {
       const p = sample(i / cols, j / rows);
       vertices.push(p.x, p.y, p.z);
-      uv.push((p.z - .47 * p.x) / 162, (p.y + .34 * p.x) / 162);
+      uv.push((p.z - .3 * p.x) * density / 1000, (p.y + .3 * p.x) * density / 1000);
       if (!i || !j) continue;
       const d = vertices.length / 3 - 1, a = d - cols - 2;
       const b = reverse ? d - 1 : a + 1, c = reverse ? a + 1 : d - 1;
@@ -57,138 +28,127 @@ function surface(cols, rows, sample, reverse = false) {
   geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   geometry.setIndex(indices);
   geometry.computeVertexNormals();
+  geometry.userData.mapped = true;
   return geometry;
 }
 
 export function createDock(scene) {
-  const root = new THREE.Group();
+  const material = createWare();
+  const { gaze, lamp } = material.ware;
+  const gold = finish(0xe8a648, .22, 1, 3), polished = finish(0xf8c46c, .16, 1, 3);
+  const bronze = finish(0x92522a, .34, 1, 3), ink = finish(0x04080e, .4);
+  const lapis = finish(0x08205a, .1, 0, 1), ivory = finish(0xf0dcb8, .16, 0, 2);
+  const ember = finish(0xffffff, .5, 0, 5), lens = finish(0xffffff, .1, 0, 6);
+  // All machining dimensions below are in millimetres.
+  const pieces = [];
+  const add = (mat, geometry) => { pieces.push(dress(geometry, mat)); return geometry; };
+  function plinth(mat, profile) {
+    add(mat, turned(profile, 48).rotateX(-Math.PI / 2));
+  }
+  function barrel(mat, profile, segments = 48) {
+    add(mat, turned(profile, segments).translate(0, EYE, 0));
+  }
+  function piping(sample, thickness, steps, mat = gold) {
+    const points = Array.from({ length: steps + 1 }, (_, i) => sample(i / steps));
+    add(mat, new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points), steps, thickness, 5));
+  }
+
+  // A turned socket cups the breast. The charging ring glows in its groove.
+  plinth(ink, [[156, 0], [156, 6], [148, 10]]);
+  plinth(gold, [[153, 4], [157, 8], [157, 15], [152, 20], [143, 22]]);
+  plinth(bronze, [[144, 20], [139, 31], [128, 36]]);
+  plinth(gold, [[131, 34], [129, 40], [122, 43], [115, 41], [113, 35]]);
+  plinth(ink, [[114, 37], [112, 32], [84, 32]]);
+  plinth(ember, [[109, 32], [108, 37], [104, 39], [94, 39], [90, 37], [89, 32]]);
+  plinth(gold, [[86, 31], [85, 44], [80, 50], [70, 54], [60, 52], [40, 46]]);
+
+  // The body follows a drooping spine from the round brow to a pointed tail.
+  const spine = s => 172 - 84 * s ** 1.4;
+  function girth(s) {
+    if (s < .34) return 120 * Math.sqrt(1 - ((.34 - s) * 2.62) ** 2);
+    return 120 * Math.max(0, 1 - ((s - .34) / .66) ** 1.9) ** .84;
+  }
+  function body(s, a, lift = 0) {
+    const r = girth(s) + lift * Math.min(1, (1 - s) * 6);
+    return point(r * sin(a), spine(s) + r * 1.03 * cos(a), 112 - 345 * s);
+  }
+  // The lapis hood narrows from the brow to a point above the tail.
+  const brow = s => lerp(1.18, .3, smoothstep(s, -.05, .9)) + .16 * sin(Math.PI * Math.min(1, s * 1.7));
+  add(lapis, surface(22, 20, (u, v) => body(v, (2 * u - 1) * brow(v), 2.2), true, 2.1));
+
+  // Folded feathers wrap a hull that stays open behind the tail, so the
+  // longest pair crosses past it and gives the profile its point.
+  const quill = s => s < .5 ? girth(s) : lerp(girth(.5), 16, smoothstep(s, .42, 1.3));
+  function feather(side, start, end, from, to, width, lift) {
+    const station = t => {
+      const s = lerp(start, end, t);
+      return { s, r: quill(s), a: lerp(from, to, t), w: width * sin(Math.PI * (.04 + .96 * t) ** .62) ** .8 };
+    };
+    const vane = (t, v, out = 0) => {
+      const { s, r, a, w } = station(t), bend = a + v * w / Math.max(r, 34);
+      const rise = r + lift * (1 - .6 * t) + out;
+      return point(side * rise * sin(bend), spine(s) + rise * 1.03 * cos(bend), 112 - 345 * s);
+    };
+    add(ivory, surface(9, 18, (u, t) => vane(t, 2 * u - 1, 8 * Math.sqrt(Math.max(0, 1 - (2 * u - 1) ** 2)) * (1 - .5 * t)), side > 0));
+    add(ivory, surface(2, 10, (u, t) => vane(t, 2 * u - 1, -2.5), side < 0));
+    for (const edge of [-1, 1]) piping(t => vane(t, edge), 1.9, 18);
+    piping(t => vane(.05 + .85 * t, .1 - .25 * t, 7.6 * (1 - .5 * t)), .75, 10, bronze);
+  }
+  for (const side of [-1, 1]) {
+    const flip = side > 0;
+    add(ivory, surface(22, 20, (u, v) => body(v, side * lerp(brow(v), Math.PI, u)), flip));
+    piping(t => body(t * .96, side * brow(t * .96), 2), 2.4, 28);
+    feather(side, .4, 1.3, 1.7, 2.02, 27, 5);
+    feather(side, .33, 1.13, 1.5, 1.66, 33, 13);
+    feather(side, .27, .92, 1.24, 1.3, 38, 21);
+
+    // A pierced breathing grille low on the breast.
+    const vent = (u, v) => body(.24 + .058 * cos(TAU * u) * v, side * (2.24 + .13 * sin(TAU * u) * v), 1.6);
+    add(ink, surface(20, 1, vent, flip));
+    piping(u => vent(u, 1), 2, 20);
+    for (let i = -2; i <= 2; i++) {
+      const reach = Math.sqrt(1 - (i / 2.9) ** 2);
+      piping(u => body(.24 + .058 * i / 2.9, side * (2.24 + .13 * reach * (2 * u - 1)), 2), 1.2, 4);
+    }
+  }
+
+  // Deep eye: rolled bezel, dark throat and a single lens drawn in depth.
+  barrel(bronze, [[68, 88], [69, 108], [66, 114]]);
+  barrel(gold, [[68, 106], [71, 111], [71, 118], [67, 124], [61, 126], [56, 123], [54, 117], [53, 109]]);
+  barrel(ink, [[54, 114], [52, 110], [49, 110]]);
+  barrel(polished, [[50.5, 108], [50, 111.5], [47.5, 111.5], [46.5, 108]]);
+  for (let i = 0; i < 12; i++) {
+    const long = i % 3 === 0;
+    const mark = new THREE.BoxGeometry(long ? 2.6 : 1.6, long ? 7 : 4, 2).translate(0, 63.5, 124.6);
+    add(ink, mark.rotateZ(i * TAU / 12).translate(0, EYE, 0));
+  }
+  const glass = turned([[47.5, 108.5], [38, 111], [25, 113], [12, 114], [0, 114.3]], 40).translate(0, EYE, 0);
+  for (let i = 0; i < glass.attributes.uv.count; i++) {
+    const { position, uv } = glass.attributes;
+    uv.setXY(i, position.getX(i) / 47.5, (position.getY(i) - EYE) / 47.5);
+  }
+  add(lens, glass);
+
+  const root = new THREE.Mesh(mergeGeometries(pieces), material);
+  for (const piece of pieces) piece.dispose();
   root.name = 'Guide • charging perch';
   root.position.set(.69, 1.38, -.38);
-  root.rotation.y = -.48;
-  // All machining dimensions below are in millimetres.
+  // Three-quarter profile from the Main console, eye towards the instrument.
+  root.rotation.y = -1.24;
   root.scale.setScalar(.001);
-  const gold = finish(0xe6a156, .69, .235), bronze = finish(0x995323, .63, .32);
-  const navy = finish(0x0b2855, .38, .2), black = finish(0x050d19, .36, .25);
-  const ivory = finish(0xf2dfc3, .14, .265);
-  ivory.map = glaze();
-  const glass = finish(0x043648, .46, .12);
-  glass.emissive.setHex(0x002939);
-  const amber = new THREE.MeshBasicMaterial({ color: 0xffa431 });
-  amber.color.multiplyScalar(3);
-  const blue = new THREE.MeshBasicMaterial({ color: 0x0acded });
-  const parts = new Map();
-  function add(material, geometry) {
-    if (!parts.has(material)) parts.set(material, []);
-    parts.get(material).push(geometry);
-  }
-  function turn(material, profile, front = false) {
-    const geometry = new THREE.LatheGeometry(profile.map(([r, h]) => new THREE.Vector2(r, h)), 48);
-    if (front) geometry.rotateX(Math.PI / 2).translate(0, 156, 0);
-    add(material, geometry);
-  }
-  function piping(sample, thickness, steps) {
-    const points = Array.from({ length: steps + 1 }, (_, i) => sample(i / steps));
-    add(gold, new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points), steps, thickness, 5));
-  }
-
-  // The machined socket rises around the underside of the shell. Recess the
-  // four charging lights between the contact cup and the outer retaining ring.
-  turn(black, [[154, 0], [154, 7], [146, 11], [121, 29], [113, 34], [0, 34]]);
-  turn(bronze, [[151, 5], [151, 10], [147, 26], [141, 31], [129, 31]]);
-  turn(gold, [[152, 6], [153, 8], [151, 11], [148, 11]]);
-  turn(gold, [[147, 25], [146, 29], [139, 33], [130, 33], [129, 30]]);
-  turn(gold, [[117, 33], [115, 36], [111, 36], [109, 33]]);
-  turn(bronze, [[85, 33], [81, 45], [73, 49], [68, 58], [0, 58]]);
-  turn(gold, [[72, 49], [72, 54], [65, 60], [48, 60]]);
-  for (let i = 0; i < 4; i++) {
-    const arc = new THREE.TorusGeometry(94, 4, 6, 12, 1.27);
-    add(amber, arc.rotateZ(.15 + i * TAU / 4).rotateX(Math.PI / 2).translate(0, 36, 0));
-  }
-
-  // A slightly forward crown and a tucked chin give the pod its egg profile.
-  function hull(angle, latitude, pad = 0) {
-    const s = Math.sin(latitude), c = Math.cos(latitude);
-    return point((146 + pad) * c * Math.sin(angle), 154 + (105 + pad) * s,
-      (119 + pad) * c * Math.cos(angle) + 13 * s);
-  }
-  const belt = a => -.059 - .2 * (1 - Math.cos(a));
-  for (const upper of [false, true]) {
-    add(upper ? navy : ivory, surface(56, 14, (u, v) => {
-      const angle = TAU * u;
-      const lo = upper ? belt(angle) : -Math.PI / 2;
-      const hi = upper ? Math.PI / 2 : belt(angle);
-      return hull(angle, lo + (hi - lo) * v);
-    }));
-  }
-  piping(u => hull(TAU * u, belt(TAU * u)), 2.1, 56);
-
-  for (const side of [-1, 1]) {
-    function cheek(u, v) {
-      const f = .5 - .5 * Math.cos(Math.PI * u);
-      const height = Math.sin(Math.PI * u) * (.4 - .14 * f);
-      return hull(side * (.49 + 2.36 * f), .365 - .32 * f + (2 * v - 1) * height, 2.4);
-    }
-    add(ivory, surface(24, 8, cheek, side < 0));
-    for (const edge of [0, 1]) piping(u => cheek(u, edge), 2, 24);
-
-    // Two folded vanes on each side sweep aft. The oval cross-sections thin
-    // toward separate tips and the lower vane tucks under the upper leading edge.
-    for (const lower of [0, 1]) {
-      function vane(u, v) {
-        const taper = Math.sin(Math.PI * u) ** .72 * (1.35 - .83 * u);
-        const x = 132 + 47 * u + (17 * Math.cos(TAU * v) + 9) * taper - 7 * lower;
-        const y = 150 - 76 * u ** 1.6 + 24 * Math.sin(TAU * v) * taper - 25 * lower;
-        return point(side * x, y, 43 - (205 - 12 * lower) * u);
-      }
-      add(ivory, surface(20, 12, vane, side < 0));
-      for (const edge of [.25, .75]) piping(u => vane(u, edge), 1.9, 20);
-    }
-    // Slotted air intake set into each ceramic cheek below the equator.
-    const vent = (u, v) => hull(side * (.92 + .205 * Math.cos(TAU * u) * v),
-      -.72 + .102 * Math.sin(TAU * u) * v, 2.4);
-    add(black, surface(20, 3, vent, side > 0));
-    piping(u => vent(u, 1), 1.6, 20);
-    for (let i = -1; i <= 1; i++) {
-      piping(u => hull(side * (.92 + .084 * i + .06 * (u - .5)), -.815 + .19 * u, 3), 1.3, 4);
-    }
-  }
-
-  // Annular lens barrel with nested anti-reflection baffles, a fixed glass
-  // shoulder and an independently articulated emitter in the central well.
-  turn(bronze, [[70, 73], [70, 115], [68, 121], [50, 121]], true);
-  turn(gold, [[70, 110], [71, 116], [68, 123], [63, 126], [58, 126], [56, 123]], true);
-  turn(black, [[58, 118], [59, 126], [53, 128], [48, 125], [0, 125]], true);
-  turn(glass, [[48, 124], [46, 129], [36, 134], [29, 135], [25, 132], [0, 132]], true);
-  turn(black, [[40, 131], [39, 133], [36, 134], [35, 132]], true);
-  turn(blue, [[30, 134], [29, 135.6], [28, 135.6], [27, 134]], true);
-  for (let i = 0; i < 8; i++) {
-    const mark = new THREE.BoxGeometry(2, 6, 2).translate(0, 53, 128);
-    add(gold, mark.rotateZ(i * TAU / 8).translate(0, 156, 0));
-  }
-  for (const [material, pieces] of parts) {
-    const mesh = new THREE.Mesh(mergeGeometries(pieces), material);
-    mesh.castShadow = mesh.receiveShadow = material.isMeshStandardMaterial === true;
-    root.add(mesh);
-    for (const piece of pieces) piece.dispose();
-  }
-  parts.clear();
-  const optic = new THREE.Group();
-  optic.position.set(0, 156, 134);
-  const iris = new THREE.Mesh(new THREE.SphereGeometry(17, 24, 12), blue);
-  iris.scale.z = .32;
-  const light = new THREE.MeshBasicMaterial({ color: 0x82faff });
-  light.color.multiplyScalar(3.5);
-  const core = new THREE.Mesh(new THREE.SphereGeometry(9, 20, 10), light);
-  core.position.z = 4;
-  core.scale.z = .45;
-  optic.add(iris, core);
-  root.add(optic);
+  root.castShadow = root.receiveShadow = true;
   scene.add(root);
 
-  function update(time) {
-    optic.position.x = 4 * Math.sin(time * .71) * Math.sin(time * .36);
-    optic.position.y = 156 + 2.4 * Math.sin(time * .91);
-    optic.scale.setScalar(.965 + .035 * Math.cos(time * 1.64));
+  function update(time, mood) {
+    const alert = mood?.alert ?? 0, dawn = mood?.dawn ?? .5;
+    gaze.value.set(
+      .16 + .07 * sin(time * .71) * sin(time * .36),
+      .03 + .035 * sin(time * .91) - .05 * alert,
+      .3 + .07 * smoothstep(dawn, .5, 1) - .13 * alert + .008 * cos(time * 1.64),
+      1 + .25 * smoothstep(dawn, .5, 1));
+    const charge = .82 + .1 * cos(time * .8);
+    lamp.value.set(1.3 * charge, .3 * charge, -.12 * charge);
   }
+  update(0);
   return { update };
 }
