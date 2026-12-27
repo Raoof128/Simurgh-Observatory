@@ -12,9 +12,11 @@ import { createVega } from './vega.js';
 import { createFloor } from './floor.js';
 import { createExhibits } from './exhibits.js';
 import { createHands } from './hands.js';
+import { createFlock } from './flock.js';
 import { clear, createFollower } from './motion.js';
 import { createMood } from './mood.js';
 import { createLight, createShadows, createVisibility } from './light.js';
+import { coverLens, frameLens } from './cutaway.js';
 
 const EXPOSURE = 1.22;
 
@@ -81,7 +83,7 @@ export function createWorld(canvas, lowQuality = false) {
   const camera = new THREE.PerspectiveCamera(69, 1, .035, 48);
   camera.position.set(0, 1.6, 3.35);
   scene.add(camera);
-  let environment, light, shadows, optics, frame, disposed = false;
+  let environment, light, shadows, optics, stance, disposed = false;
 
   function dispose() {
     if (disposed) return;
@@ -105,7 +107,7 @@ export function createWorld(canvas, lowQuality = false) {
     camera.aspect = width / height;
     camera.fov = THREE.MathUtils.clamp(61 + (1.6 - camera.aspect) * 25, 61, 90);
     camera.updateProjectionMatrix();
-    frame = framing(camera.aspect, camera.fov);
+    stance = framing(camera.aspect, camera.fov);
     // The number of shadowed lights selects each material's program. Changing
     // only the renderer's flag would leave the last shadow frozen on the deck.
     if (light) light.sun.castShadow = !low;
@@ -142,11 +144,8 @@ export function createWorld(canvas, lowQuality = false) {
     scene.traverse(mesh => {
       if (mesh.material?.isMeshStandardMaterial) mesh.receiveShadow = true;
     });
-    // The gallery shell casts as well, so daylight enters only by the window.
-    room.traverse(mesh => {
-      if (mesh.isMesh && !mesh.material.transparent) mesh.castShadow = true;
-    });
     light.sun.castShadow = !lowQuality;
+    const flock = createFlock(scene, instrument.perches);
     optics = createOptics(renderer, scene);
     const visibility = createVisibility(scene);
     shadows = createShadows(renderer, scene, light.sun);
@@ -169,7 +168,7 @@ export function createWorld(canvas, lowQuality = false) {
         p.set(x, 0, z);
         return true;
       }
-      if (!place(frame.offset, frame.lead) && !place(-frame.offset, frame.lead)) {
+      if (!place(stance.offset, stance.lead) && !place(-stance.offset, stance.lead)) {
         // Narrow aisles can be oblique to the player's view after a jump.
         search: for (const distance of [1.05, .78, .62]) {
           for (let i = 0; i < 24; i++) {
@@ -192,16 +191,7 @@ export function createWorld(canvas, lowQuality = false) {
       terminals.update(state, lanes, targetId ?? null);
     }
 
-    function render(time, dt, player, yaw, pitch, speed, talking, reduced) {
-      if (disposed) return;
-      const step = THREE.MathUtils.clamp(dt, 0, .1);
-      camera.position.set(player.x, 1.6, player.z);
-      camera.rotation.set(pitch, yaw, 0, 'YXZ');
-      const p = vega.root.position;
-      const side = Math.sign((p.x - player.x) * Math.cos(yaw) - (p.z - player.z) * Math.sin(yaw)) || 1;
-      const gait = follow(step, player, yaw + side * frame.lean, talking, Math.max(1, camera.aspect), frame.lead);
-      vega.animate(time, step, gait, talking);
-      hands.update(time, step, reduced ? 0 : speed, true);
+    function advance(time, step, reduced) {
       const ambient = reduced ? 0 : time;
       const tone = mood.update(step, state.scene, locked, reduced);
       sky.update(ambient, tone);
@@ -211,20 +201,66 @@ export function createWorld(canvas, lowQuality = false) {
       hangar.update(ambient, tone);
       exhibits.update(ambient, tone);
       instrument.update(time, state, lanes, tone, reduced);
+      flock.update(time, step, tone, reduced);
       lock.update(ambient, reduced ? 1 : step, locked, tone);
-      const daylight = sky.sun ?? light.horizon;
-      const look = light.update(tone, daylight);
+      return tone;
+    }
+
+    // Both views share one light, one shadow map and one set of matrices.
+    function draw(view, tone) {
+      const look = light.update(tone, sky.sun);
       scene.updateMatrixWorld();
-      const frustum = visibility.update(camera, Boolean(optics) && !lowQuality);
+      const frustum = visibility.update(view, Boolean(optics) && !lowQuality);
       if (!lowQuality) shadows.draw(frustum);
       // The flight trainer borrows this renderer. Hand it back as it was.
       renderer.toneMappingExposure = look.exposure;
-      if (optics) optics.draw(camera, lowQuality, look, daylight);
-      else renderer.render(scene, camera);
+      if (optics) optics.draw(view, lowQuality, look, sky.sun);
+      else renderer.render(scene, view);
       renderer.toneMappingExposure = EXPOSURE;
     }
 
-    return { render, configure, snapMood: mood.snap, settled: () => mood.settled(state.scene, locked), resize, interact: hands.use, dispose, renderer, camera, resetVega, environment: environment.texture };
+    function render(time, dt, player, yaw, pitch, speed, talking, reduced) {
+      if (disposed) return;
+      const step = THREE.MathUtils.clamp(dt, 0, .1);
+      camera.position.set(player.x, 1.6, player.z);
+      camera.rotation.set(pitch, yaw, 0, 'YXZ');
+      const p = vega.root.position;
+      const side = Math.sign((p.x - player.x) * Math.cos(yaw) - (p.z - player.z) * Math.sin(yaw)) || 1;
+      const gait = follow(step, player, yaw + side * stance.lean, talking, Math.max(1, camera.aspect), stance.lead);
+      vega.animate(time, step, gait, talking);
+      hands.update(time, step, reduced ? 0 : speed, true);
+      draw(camera, advance(time, step, reduced));
+    }
+
+    // A fixed inspection lens on both receivers. It returns the part of the
+    // drawing buffer that has the requested shape. The player never moves.
+    const { lens } = instrument;
+    const range = new THREE.Vector3(...lens.eye).distanceTo(new THREE.Vector3(...lens.look));
+    const inspector = new THREE.PerspectiveCamera(lens.fov, 1, .1, 48);
+    inspector.position.set(...lens.eye);
+    inspector.lookAt(...lens.look);
+    // Parts thin themselves out for cameras that are not in the scene.
+    scene.add(inspector);
+    function inspect(time, dt, reduced, shape) {
+      const { width, height } = canvas;
+      const frame = frameLens(coverLens(lens, range, shape), width / height, shape);
+      inspector.aspect = width / height;
+      inspector.fov = frame.fov;
+      inspector.updateProjectionMatrix();
+      if (!disposed) {
+        const tone = advance(time, THREE.MathUtils.clamp(dt, 0, .1), reduced);
+        const figure = vega.root.visible, props = camera.visible;
+        vega.root.visible = camera.visible = false;
+        draw(inspector, tone);
+        vega.root.visible = figure;
+        camera.visible = props;
+      }
+      const cropHeight = height * frame.visible, cropWidth = Math.min(width, cropHeight * shape);
+      return { x: (width - cropWidth) / 2, y: (height - cropHeight) / 2, width: cropWidth, height: cropHeight };
+    }
+
+    const settled = () => mood.settled(state.scene, locked) && instrument.settled() && flock.settled();
+    return { render, inspect, configure, snapMood: mood.snap, settled, resize, interact: hands.use, dispose, renderer, camera, resetVega, environment: environment.texture };
   } catch (error) {
     dispose();
     throw error;
