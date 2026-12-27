@@ -58,13 +58,14 @@ const POCKET = [.247, 2.141], TILT = -.34;
 // to edges and index marks a few millimetres wide, and gold to the two rings.
 const skin = (color, metal, rough, kind = 0) => ({ color: new THREE.Color(color), metal, rough, kind });
 const PLAIN = 0, BAND = 1, GLAZE = 2, VANE = 3;
-const gold = skin(0xd8963f, .97, .25), brass = skin(0xf2bd69, .97, .2);
-const satin = skin(0x1c2937, .70, .47), machined = skin(0x4d5a69, .84, .36);
-const night = skin(0x0a121c, .6, .72), lapis = skin(0x11293a, .1, .34);
+const gold = skin(0xd8963f, .97, .25), brass = skin(0xffce7c, .97, .26);
+const satin = skin(0x1a2a39, .60, .5), machined = skin(0x5a6a78, .85, .36);
+const night = skin(0x060a10, .5, .6), lapis = skin(0x11293a, .1, .3);
 const engraved = { ...lapis, kind: BAND };
-const ivory = skin(0xe0cba0, .02, .36, GLAZE), ice = skin(0x9cf0ed, 0, .4), copper = skin(0xc07a48, .2, .5);
+const ivory = skin(0xe6d9bd, .02, .3, GLAZE), print = skin(0xe9dfc8, 0, .5);
 // Report marks are enamelled, so they hold their tone when no lamp finds them.
-const print = skin(0xf4fbff, 0, .5), token = skin(0xffce7c, .2, .5), amber = skin(0xe39a35, .2, .5);
+const amber = skin(0xe9a544, .2, .5), ice = skin(0xa9e4ea, 0, .4), copper = skin(0xc07a48, .2, .5);
+const token = skin(0xffce7c, .2, .5);
 
 function dress(geometry, { color, metal, rough, kind }) {
   const count = geometry.attributes.position.count;
@@ -270,9 +271,11 @@ const seat = (depth = .030) => [
   [night, new THREE.ShapeGeometry(pill(.172, .0405), 9).translate(0, 0, .0006)],
   [token, hairline(pill(.1805, .04475), pill(.1720, .0405)).translate(0, 0, .0010)],
 ];
-// Countersunk socket screw, seen only from the front.
-const screw = (x, y, z, r = .0036) => [[night, r * 1.3, 0], [machined, r, .0003], [night, r * .42, .0006]]
-  .map(([skin, size, up]) => [skin, new THREE.CircleGeometry(size, size > r * .5 ? 12 : 6).translate(x, y, z + up)]);
+// Flush screw with a cross slot, seen only from the front.
+const screw = (x, y, z, r = .00375) => [
+  [night, new THREE.CircleGeometry(r * 1.3, 12), 0], [machined, new THREE.CircleGeometry(r, 12), .0003],
+  [night, new THREE.PlaneGeometry(r * 1.3, r * .3), .0006], [night, new THREE.PlaneGeometry(r * .3, r * 1.3), .0006],
+].map(([skin, geometry, up]) => [skin, geometry.translate(x, y, z + up)]);
 
 // A small analytic sky and cabin. Bright bands on a dark surround give turned
 // metal one clean highlight, and the glass and gold agree about the Sun.
@@ -337,14 +340,14 @@ const metalPattern = /* glsl */`
       roughnessFactor *= mix(1., .94 + .12 * a, near);
     }
   } else if (kind < 1.5) {
-    // Girih as one engraved line: two straps cross between eight-point stars.
-    float cell = fract(cut.x / .0525) - .5, px = max(length(fwidth(cut)) * .7, 1e-5);
-    vec2 p = vec2(cell * .0525, cut.y);
-    float s = khatam(p), strap = abs(abs(p.y) + .274 * abs(p.x) - .0072) * .964;
-    float line = inked(strap, .0006, px) * step(.0050, s);
-    line = max(line, inked(s - .0050, .0006, px));
-    line = max(line, inked(abs(p.y) - .0084, .0004, px));
-    line *= step(abs(p.y), .0089);
+    // The consoles' frieze() at contact angle 1.18, one .024 m cell at a time.
+    // Folded on its lines of symmetry, every strand is one of three lines.
+    float px = max(length(fwidth(cut)) * .7, 1e-5);
+    vec2 p = abs(vec2(fract(cut.x / .024) - .5, cut.y / .024));
+    p = vec2(max(p.x, p.y), min(p.x, p.y));
+    float strand = min(abs(.4180 * p.x - p.y + .2060), abs(.4180 * p.y - p.x + .2060)) * .9226;
+    strand = min(strand, abs(.4124 * p.x + p.y - .2062) * .9245) * .024;
+    float line = inked(strand, .0006, px);
     diffuseColor.rgb = mix(diffuseColor.rgb, leaf, line);
     metalnessFactor = mix(metalnessFactor, .96, line);
     roughnessFactor = mix(roughnessFactor, .26, line);
@@ -781,12 +784,12 @@ function wing(add, lamp) {
   const gap = .0024 / .335, plate = TAU / 8 - gap;
   for (let i = 0; i < 8; i++) {
     const from = i * TAU / 8 + gap / 2;
-    facets(satin, [[.3610,.050],[.3610,.0598],[.3592,.0616],[.3448,.0616],[.3430,.0598],[.3430,.0560]], 10, from, plate);
-    facets(satin, [[.3240,.0560],[.3240,.0598],[.3222,.0616],[.3148,.0616],[.3130,.0598],[.3130,.050]], 10, from, plate);
-    fit(screw(.352, 0, .0618), g => turn(g.rotateZ((i + .5) * TAU / 8)));
+    facets(satin, [[.3610,.050],[.3610,.0598],[.3592,.0616],[.3473,.0616],[.3455,.0598],[.3455,.0560]], 10, from, plate);
+    facets(satin, [[.3215,.0560],[.3215,.0598],[.3199,.0614],[.3146,.0614],[.3130,.0598],[.3130,.050]], 10, from, plate);
+    fit(screw(.3533, 0, .0618), g => turn(g.rotateZ((i + .5) * TAU / 8)));
   }
-  const field = turned([[.3430,.0566],[.3240,.0566]], 80), fieldUv = field.attributes.uv;
-  for (let i = 0; i < fieldUv.count; i++) fieldUv.setXY(i, fieldUv.getX(i) * 40 * .0525, (.5 - fieldUv.getY(i)) * .019);
+  const field = turned([[.3455,.0566],[.3215,.0566]], 80), fieldUv = field.attributes.uv;
+  for (let i = 0; i < fieldUv.count; i++) fieldUv.setXY(i, fieldUv.getX(i) * 88 * .024, (.5 - fieldUv.getY(i)) * .024);
   add(engraved, turn(field));
   ring(gold, bead(.3065, .0565, .0050, 0, 236, 6));
   ring(satin, [[.3030,.053],[.2995,.050],[.2995,.017]]);
@@ -934,8 +937,8 @@ function spine(add, lamp) {
   face(satin, .2236, .3576, .0100, 2.031, .1535, .002);
   for (const s of [-1, 1]) {
     // Two lapis recesses hold the only pattern on the body.
-    add(brass, pane(.1960, .0330).rotateZ(Math.PI/2).translate(s*.0620, 1.966, .1589));
-    add(engraved, pane(.1910, .0280).rotateZ(Math.PI/2).translate(s*.0620, 1.966, .1593));
+    add(brass, pane(.1968, .0288).rotateZ(Math.PI/2).translate(s*.0620, 1.966, .1589));
+    add(engraved, pane(.1920, .0240).rotateZ(Math.PI/2).translate(s*.0620, 1.966, .1593));
     add(machined, chamfer(.0050, .200, .008, .0015).translate(s*.0270, 1.966, .162));
     add(satin, chamfer(.0120, .134, .024, .003).translate(s*.0590, 2.133, .170));
     add(satin, chamfer(.130, .0100, .024, .003).translate(0, 2.133 + s*.0650, .170));
