@@ -16,6 +16,16 @@ The [capacity](plan/evidence/capacity-replay.json) and [continuity](plan/evidenc
 
 The game includes the [Outfit Latin variable font](game/type/README.md), copyright 2021 The Outfit Project Authors, under the [SIL Open Font License 1.1](game/type/OFL.txt).
 
+## Earth imagery
+
+The [orbital panorama](game/src/earth.js) uses cropped, reprojected and compressed maps of the Mediterranean. The game calculates its own lighting and cloud shadows. Sources accessed 27 December 2026.
+
+- **Land and coastlines.** NASA Earth Observatory, Reto Stöckli, [Blue Marble: Next Generation](https://science.nasa.gov/earth/earth-observatory/blue-marble-next-generation/), December 2004. The game uses tile C1 of the base map and the version with topography and bathymetry.
+- **City lights.** NASA Earth Observatory, [Black Marble 2016](https://science.nasa.gov/earth/earth-observatory/earth-at-night/maps/), grayscale tile C1. Joshua Stevens processed Suomi NPP VIIRS data from Miguel Román, NASA Goddard Space Flight Center.
+- **Cloud cover and sea colour.** NASA EOSDIS [Global Imagery Browse Services and Worldview](https://ntrs.nasa.gov/api/citations/20240000826/downloads/APAN%20Worldview.pdf#page=4). The cloud mask compares imagery from 27 January 2024 with a composite of 13 dates from 2020 to 2024.
+
+See [NASA’s media usage guidelines](https://www.nasa.gov/nasa-brand-center/images-and-media/). These credits identify the source imagery. They do not imply NASA endorsement.
+
 ## Art and sound
 
 The [art register](plan/art/REFERENCES.md) credits the generated concept plates and links to the artists studied during development. The [sound credits](plan/audio/README.md) describe the synthetic speech, score, effects and pre-existing flight audio.
