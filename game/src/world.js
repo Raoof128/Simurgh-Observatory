@@ -203,9 +203,8 @@ export function createWorld(canvas, lowQuality = false) {
     }
 
     let look, daylight = light.horizon;
-    function advance(time, step, reduced) {
+    function advance(time, step, tone, reduced) {
       const ambient = reduced ? 0 : time;
-      const tone = mood.update(step, state.scene, locked, reduced);
       sky.update(ambient, tone);
       room.update?.(ambient, tone);
       floor.update?.(ambient, tone);
@@ -240,10 +239,11 @@ export function createWorld(canvas, lowQuality = false) {
       const p = vega.root.position;
       const side = Math.sign((p.x - player.x) * Math.cos(yaw) - (p.z - player.z) * Math.sin(yaw)) || 1;
       const gait = follow(step, player, yaw + side * frame.lean, talking, Math.max(1, camera.aspect), frame.lead);
-      vega.animate(time, step, gait, talking);
+      const tone = mood.update(step, state.scene, locked, reduced);
+      vega.animate(reduced ? 0 : time, step, gait, talking, tone, camera.position);
       hands.update(time, step, reduced ? 0 : speed, true);
       terminals.tick(step);
-      advance(time, step, reduced);
+      advance(time, step, tone, reduced);
       prepare(camera);
       draw(camera);
     }
@@ -266,7 +266,7 @@ export function createWorld(canvas, lowQuality = false) {
         // A press that began before the panel opened still runs to its end.
         hands.update(time, step, 0, true);
         terminals.tick(step);
-        advance(time, step, reduced);
+        advance(time, step, mood.update(step, state.scene, locked, reduced), reduced);
         // Vega keeps casting, so stepping into this view redraws no shadow.
         prepare(inspector);
         const figure = vega.root.visible, props = camera.visible;
