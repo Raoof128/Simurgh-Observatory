@@ -33,6 +33,24 @@ def parse(name: str) -> dict:
     return shot
 
 
+def reserve(exclusive: bool) -> list:
+    """Share two renderer slots across every checkout. Timing runs take both."""
+    folder = Path(tempfile.gettempdir())
+    slots = [open(folder / name, "w") for name in ("observatory-studio.lock", "observatory-studio-2.lock")]
+    if exclusive:
+        for slot in slots:
+            fcntl.flock(slot, fcntl.LOCK_EX)
+        return slots
+    while True:
+        for slot in slots:
+            try:
+                fcntl.flock(slot, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                return [slot]
+            except BlockingIOError:
+                continue
+        time.sleep(.4)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("poses", nargs="*")
@@ -51,9 +69,7 @@ def main() -> None:
     shots = [parse(name) for name in (["arrival", *STATIONS] if args.all else []) + args.poses]
     shots += [json.loads(text) for text in args.custom]
     args.out.mkdir(parents=True, exist_ok=True)
-    # One renderer at a time across every checkout on this computer.
-    gate = open(Path(tempfile.gettempdir()) / "observatory-studio.lock", "w")
-    fcntl.flock(gate, fcntl.LOCK_EX)
+    held = reserve(exclusive=bool(args.pace))
     failed = False
     with tempfile.TemporaryDirectory() as folder, sync_playwright() as playwright:
         subprocess.run([ROOT / "node_modules/.bin/esbuild", STUDIO / "entry.js", "--bundle", "--format=iife",
@@ -88,6 +104,8 @@ def main() -> None:
                   + (f"  p50 {result['pace']['p50']} p95 {result['pace']['p95']} ms" if args.pace else ""), flush=True)
         (args.out / "report.json").write_text(json.dumps(report, indent=1) + "\n")
         browser.close()
+    for slot in held:
+        slot.close()
     if failed:
         raise SystemExit(1)
 
