@@ -1,0 +1,170 @@
+/* The instrument and the written record share a single pair of host cursors. */
+.mission-console[data-detent] {
+  grid-template-columns: minmax(0,1fr) auto;
+  align-items: center;
+  gap: .56em 1em;
+}
+[data-detent] > :nth-child(n+3) { grid-column: 1/-1; }
+[data-detent] > .mission-pair:has(.mission-lane) {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .75em;
+  align-items: start;
+}
+.mission-console[data-detent] .mission-lane.detent {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) auto;
+  grid-template-rows: auto;
+  gap: .26em .5em;
+  align-items: baseline;
+  padding: .54em .82em 0;
+  border-block: 1px solid #baa16e7d;
+  background: linear-gradient(165deg, #193949, #081b29 65%, #0b2230);
+}
+.detent > :is(.mission-wing, svg, .mission-meters, details) { grid-column: 1/-1; }
+.detent .mission-wing { flex-wrap: nowrap; }
+.detent-counter { color: #f5e2bd; font-size: 1.12em; }
+.detent > svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 8.4rem;
+  margin: .18em auto .34em;
+  border-block: 1px solid #58829b59;
+  background: linear-gradient(105deg, #0c202d, #03101b 60%, #0d202c);
+}
+.detent-mark {
+  color: var(--gold);
+  font-weight: 570;
+  font-size: 1.36em;
+  line-height: 1.15;
+  letter-spacing: -.015em;
+}
+.detent[data-state="free"] .detent-mark,
+.detent[data-state="observed"] .detent-mark { color: var(--ice); }
+.detent-event { color: #e7edf0; font-weight: 450; }
+.detent .mission-meters { grid-template-columns: repeat(2, 1fr); }
+.detent .mission-meters > div {
+  background: #020f1a;
+  padding: .4em .63em;
+  font-size: .93em;
+}
+.detent .mission-meters > div::before,
+.detent .mission-meters > div::after { content: none; }
+.detent .mission-meters strong { font-variant-numeric: tabular-nums; }
+.detent > details { border-top: 1px solid var(--line); font-size: .94em; }
+.detent > details summary {
+  display: flex;
+  align-items: center;
+  gap: .55em;
+  min-height: 44px;
+  cursor: pointer;
+  color: var(--muted);
+  list-style: none;
+}
+.detent > details summary::-webkit-details-marker { display:none; }
+.detent > details summary::before { content: '+'; color: var(--gold); }
+.detent > details[open] summary::before { content: '−'; }
+.detent > details[open] { padding-bottom: .65em; }
+.detent-policy {
+  font: 500 .9em/1.45 var(--mono);
+  color: var(--ice);
+  padding-bottom: .5em;
+}
+.detent > details .mission-raw { display: block; }
+[data-detent] > .mission-pair + .mission-steps { justify-content: center; }
+[data-detent] > .mission-pair + .mission-steps .mission-label { text-align: center; }
+[data-detent] [data-action="STEP"] { min-width: 6.5em; }
+
+/* Absolute poses are the default, including rewind and interrupted inputs. */
+.detent[data-state="free"] .detent-token { opacity: 0; }
+.detent[data-state="spent"] .detent-token { transform: translateX(115px); }
+.detent[data-state="observed"] .detent-token { transform: translateX(201px); }
+.detent[data-state="free"] .detent-shoe { transform: translateY(-26px); }
+.detent[data-state="free"] .detent-shoe path { stroke: #83cdcd; }
+@media (prefers-reduced-motion: no-preference) {
+  /* One shared impulse followed by the two mechanical responses. */
+  [data-motion="hold"] .detent-shoe { animation: dog-hold 300ms ease-out; }
+  [data-motion="retract"] .detent-shoe { animation: dog-return 300ms ease-out; }
+  [data-motion="retract"] .detent-token { animation: lift-seal 260ms ease-in both; }
+  [data-motion="reserve"] .detent-token { animation: book-seal 260ms ease-out; }
+  [data-motion="reserve"] .detent-shoe { animation: lock-seal 290ms ease-out; }
+  [data-motion="release"] .detent-token { animation: leave-gate 330ms ease-in-out; }
+  [data-motion="seat"] .detent-token { animation: seat-seal 250ms ease-out; }
+}
+@keyframes dog-hold {
+  0%,100% { transform: translateY(0); }
+  21% { transform: translateY(6px); }
+  58% { transform: translateY(-3px); }
+}
+@keyframes dog-return {
+  0% { transform: translateY(0); }
+  21% { transform: translateY(6px); }
+  100% { transform: translateY(-26px); }
+}
+@keyframes lift-seal {
+  0%,24% { transform: translateY(0); opacity: 1; }
+  100% { transform: translateY(-42px); opacity: 0; }
+}
+@keyframes book-seal {
+  from { transform: translateY(-42px); opacity: 0; }
+  to { transform: translateY(0); opacity: 1; }
+}
+@keyframes lock-seal {
+  0%,35% { transform: translateY(-26px); }
+  80% { transform: translateY(4px); }
+  100% { transform: translateY(0); }
+}
+@keyframes leave-gate {
+  from { transform: translateX(0); }
+  to { transform: translateX(115px); }
+}
+@keyframes seat-seal {
+  from { transform: translateX(115px); }
+  to { transform: translateX(201px); }
+}
+
+@container (max-width: 43rem) {
+  .mission-console[data-detent] .mission-lane.detent {
+    grid-template-columns: 1fr;
+    gap: .15em;
+    padding: .55em .46em 0;
+  }
+  .detent .mission-meters { grid-template-columns: 1fr; }
+  .detent .mission-meters > div { padding: .32em .5em; }
+  .detent-mark { font-size: 1.15em; }
+  .detent-event { font-size: .94em; }
+  .detent .mission-event { grid-template-columns: 2.2ch 1fr; gap: .3em; }
+  [data-detent] > .mission-pair:has(.mission-lane) { gap: .48em; }
+}
+@container (max-width: 32rem) {
+  [data-detent] > :is(.mission-label, .mission-row) { grid-column: 1/-1; }
+  [data-detent] > .mission-row { gap: .45em; flex-wrap: wrap; }
+  [data-detent] > .mission-row button { padding-inline: .5em; }
+  [data-detent] [data-action="STEP"] { min-width: 4.2em; }
+  [data-detent] .mission-row .mission-label { margin-inline: 0; }
+  [data-detent] .mission-wing .mission-label { gap: .34em; }
+  .detent .mission-meters > div {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: .12em .26em;
+  }
+  .detent .mission-meters .mission-label { letter-spacing: .06em; }
+}
+@media (max-height: 540px) and (min-width: 720px) {
+  #panel:has([data-detent]) #content { padding: .54rem 1rem; }
+  .mission-console[data-detent] { gap: .3em .6em; }
+  [data-detent] > .mission-pair { grid-row: 2; }
+  [data-detent] > .mission-pair + .mission-steps { grid-row: 3; }
+  .mission-console[data-detent] .mission-lane.detent {
+    grid-template-columns: minmax(0,1fr) auto;
+    padding: .25em .6em 0;
+    gap: .14em .4em;
+  }
+  .detent > svg { grid-column: 1; grid-row: 2/4; align-self: center; max-height: 4.15rem; }
+  .detent-mark { font-size: 1.06em; }
+  .detent .mission-meters { grid-template-columns: repeat(2,1fr); }
+  .detent .mission-meters > div { display: flex; align-items: center; gap: .58em; padding: .25em .44em; }
+  .detent .mission-meters .mission-label { letter-spacing: .06em; }
+}

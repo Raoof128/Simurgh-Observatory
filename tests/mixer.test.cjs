@@ -1,0 +1,258 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const { test } = require('node:test');
+const { createAudio } = require('../game/src/audio.js');
+const { lines } = require('../game/src/lines.js');
+const { vesperLines } = require('../game/src/vesper.js');
+
+const music = 'plan/audio/music.mp3';
+const room = 'plan/audio/room.mp3';
+const welcome = 'plan/audio/vega/welcome.mp3';
+const hint = 'plan/audio/vega/hint.mp3';
+const motor = 'game/assets/motor.mp3';
+const signal = 'game/assets/vesper.mp3';
+
+function harness(t, pending = '') {
+  const page = new EventTarget();
+  const document = Object.assign(new EventTarget(), { hidden: false });
+  const movie = {};
+  const players = new Map();
+  const plays = [];
+  const captions = [];
+  class Player extends EventTarget {
+    paused = true;
+    ended = false;
+    currentTime = 0;
+    volume = 1;
+    constructor(src) {
+      super();
+      this.src = src;
+      players.set(src, this);
+    }
+    play() {
+      plays.push(this.src);
+      this.paused = false;
+      this.ended = false;
+      if (this.src === pending) {
+        return new Promise((_, reject) => { this.reject = reject; });
+      }
+      return Promise.resolve();
+    }
+    pause() { this.paused = true; }
+    emit(type) {
+      const event = new Event(type);
+      this.dispatchEvent(event);
+      this['on' + type]?.(event);
+    }
+  }
+  const originals = new Map();
+  let audio;
+  t.after(() => {
+    try {
+      audio?.stop();
+    } finally {
+      for (const [key, descriptor] of originals) {
+        if (descriptor) Object.defineProperty(globalThis, key, descriptor);
+        else delete globalThis[key];
+      }
+    }
+  });
+  for (const [key, value] of Object.entries({ Audio: Player, window: page, document })) {
+    originals.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
+    Object.defineProperty(globalThis, key, { value, configurable: true });
+  }
+  audio = createAudio(movie, (speaker, text) => captions.push([speaker, text]));
+  audio.enable(true);
+  audio.mode('play');
+  const active = () => [...players.values()].filter(p => !p.paused).map(p => p.src).sort();
+  return { audio, page, document, movie, players, plays, captions, active };
+}
+
+test('independent mix levels preserve preferences and stop both zeroed beds', t => {
+  const { audio, active, players } = harness(t);
+  assert.deepEqual(audio.levels(), { music: 1, ambience: 1, voice: 1, effects: 1 });
+  const initialMusic = players.get(music).volume;
+  const initialRoom = players.get(room).volume;
+  audio.setLevel('music', .4);
+  assert.ok(players.get(music).volume < initialMusic);
+  assert.equal(players.get(room).volume, initialRoom);
+  audio.setLevel('ambience', 0);
+  assert.deepEqual(active(), [music]);
+  audio.setLevel('music', 0);
+  assert.deepEqual(active(), []);
+  audio.setLevel('ambience', .65);
+  audio.setLevel('voice', .55);
+  audio.setLevel('effects', .75);
+  audio.stop();
+  assert.deepEqual(active(), []);
+  audio.mode('play');
+  assert.deepEqual(active(), [room]);
+  assert.deepEqual(audio.levels(), { music: 0, ambience: .65, voice: .55, effects: .75 });
+});
+
+test('voice and mechanical effects can be silenced separately without losing dialogue', t => {
+  const { audio, active, captions, plays } = harness(t);
+  audio.say('welcome');
+  assert.ok(active().includes(welcome));
+  audio.setLevel('voice', 0);
+  assert.ok(!active().includes(welcome));
+  audio.say('hint');
+  assert.deepEqual(captions.at(-1), ['Vega', lines.hint]);
+  assert.ok(!plays.includes(hint));
+  audio.say('lock', true);
+  assert.ok(active().includes(signal));
+  audio.setLevel('effects', 0);
+  assert.deepEqual(active(), [music, room]);
+  const count = plays.length;
+  audio.say('trade', true);
+  audio.cue('press');
+  audio.cue('lockdown');
+  audio.flight(.7);
+  audio.flight(null);
+  assert.deepEqual(captions.at(-1), ['Vesper', vesperLines.trade]);
+  // Entering or leaving flight can change which ambient beds are active.
+  assert.deepEqual(plays.slice(count).filter(src => src !== music && src !== room), []);
+  audio.setLevel('voice', 1);
+  audio.say('welcome');
+  assert.ok(active().includes(welcome));
+});
+
+test('mute, focus loss, hidden pages and pause cancel sounds without replaying one-shots', t => {
+  const { audio, page, document, movie, captions, active } = harness(t);
+  const hide = hidden => {
+    document.hidden = hidden;
+    document.dispatchEvent(new Event('visibilitychange'));
+  };
+  for (const [suspend, resume] of [
+    [() => audio.enable(false), () => audio.enable(true)],
+    [() => page.dispatchEvent(new Event('blur')), () => page.dispatchEvent(new Event('focus'))],
+    [() => hide(true), () => hide(false)],
+    [() => audio.stop(), () => audio.mode('play')],
+  ]) {
+    audio.say('welcome');
+    audio.cue('press');
+    assert.ok(active().includes(welcome));
+    suspend();
+    audio.cue('success');
+    assert.deepEqual(active(), []);
+    resume();
+    assert.deepEqual(active(), [music, room]);
+  }
+  audio.mode('film');
+  assert.equal(movie.muted, false);
+  assert.deepEqual(active(), []);
+  hide(true);
+  assert.equal(movie.muted, true);
+  audio.enable(false);
+  hide(false);
+  audio.mode('play');
+  audio.say('hint');
+  assert.deepEqual(captions.at(-1), ['Vega', lines.hint]);
+  assert.deepEqual(active(), []);
+});
+
+test('late failure and completion of interrupted speech leave the current speaker intact', async t => {
+  const { audio, players, active, captions } = harness(t, welcome);
+  audio.say('welcome');
+  const old = players.get(welcome);
+  audio.say('hint');
+  assert.equal(old.paused, true);
+  // Playback promises can settle after the radio has moved to another line.
+  old.reject(new Error('Interrupted by a new line'));
+  await new Promise(resolve => setImmediate(resolve));
+  old.ended = true;
+  old.emit('ended');
+  old.emit('error');
+  assert.deepEqual(captions.at(-1), ['Vega', lines.hint]);
+  assert.ok(audio.talking());
+  assert.ok(active().includes(hint));
+  audio.say('lock', true);
+  assert.equal(players.get(hint).paused, true);
+  assert.deepEqual(captions.at(-1), ['Vesper', vesperLines.lock]);
+});
+
+test('flight power adjusts one local engine loop and stopping it leaves no motor playing', t => {
+  const { audio, players, plays, active } = harness(t);
+  audio.flight(.7);
+  assert.equal(players.get(motor).loop, true);
+  assert.ok(active().includes(motor));
+  audio.flight(.35);
+  audio.flight(.91);
+  assert.equal(plays.filter(src => src === motor).length, 1);
+  audio.flight(null);
+  assert.equal(players.get(motor).paused, true);
+  audio.flight(.7);
+  audio.stop();
+  assert.deepEqual(active(), []);
+});
+
+test('mixer control values cannot supply URLs or mutate unknown mix channels', t => {
+  const { audio, players, plays } = harness(t);
+  const paths = [...players.keys()];
+  const defaults = { ...audio.levels() };
+  for (const key of ['https://example.invalid/music', '../outside', '__proto__', 'constructor', ['press']]) {
+    audio.setLevel(key, .25);
+    audio.cue(key);
+    audio.say(key);
+    audio.say(key, true);
+  }
+  for (const value of [NaN, Infinity, '0.25', null]) audio.setLevel('voice', value);
+  assert.deepEqual(audio.levels(), defaults);
+  assert.deepEqual([...players.keys()], paths);
+  assert.deepEqual(plays, [music, room]);
+});
+
+test('a lockdown yields the radio to Vega unless the player has arrived or paused', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { audio, plays, captions, active } = harness(t);
+  const alert = 'game/assets/tension.mp3';
+  audio.context(true, false);
+  assert.deepEqual(active(), [alert, room]);
+  audio.say('lock', true, 'blocked');
+  assert.deepEqual(captions.at(-1), ['Vesper', vesperLines.lock]);
+  t.mock.timers.tick(5500);
+  assert.deepEqual(captions.at(-1), ['Vega', lines.blocked]);
+  audio.say('trade', true, 'intercom');
+  audio.arrive('intercom');
+  assert.deepEqual(captions.at(-1), ['Vesper', vesperLines.trade]);
+  t.mock.timers.tick(6000);
+  assert.ok(!plays.includes('plan/audio/vega/intercom.mp3'));
+  audio.say('rail', true, 'latch');
+  audio.stop();
+  audio.mode('play');
+  t.mock.timers.tick(6000);
+  assert.ok(!plays.includes('plan/audio/vega/latch.mp3'));
+  audio.context(false, false);
+  assert.deepEqual(active(), [music, room]);
+});
+
+test('a failed radio decoder restores the bed while the caption stays readable', async t => {
+  const { audio, players, captions } = harness(t, welcome);
+  const score = players.get(music);
+  const original = score.volume;
+  audio.say('welcome');
+  assert.ok(score.volume < original);
+  players.get(welcome).reject(new Error('Decoder unavailable'));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(score.volume, original);
+  assert.deepEqual(captions.at(-1), ['Vega', lines.welcome]);
+});
+
+test('the window recording hands off both captions on mute and releases the score after playback', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { audio, players, active, captions } = harness(t);
+  const coda = 'game/assets/remembrance.mp3';
+  audio.memory();
+  assert.ok(active().includes(coda));
+  assert.ok(!active().includes(music));
+  assert.ok(active().includes('game/assets/buckle.mp3'));
+  players.get(coda).emit('ended');
+  assert.ok(active().includes(music));
+  audio.enable(false);
+  audio.memory();
+  assert.deepEqual(captions.at(-1), ['Vega', lines.memory]);
+  t.mock.timers.tick(5200);
+  assert.deepEqual(captions.at(-1), ['Vega', lines.permission]);
+  assert.deepEqual(active(), []);
+});

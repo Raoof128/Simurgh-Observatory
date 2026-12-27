@@ -34,21 +34,28 @@ def parse(name: str) -> dict:
 
 
 def reserve(exclusive: bool) -> list:
-    """Share two renderer slots across every checkout. Timing runs take both."""
+    """Share two renderer slots across every checkout, first come, first served.
+
+    Everyone lines up on one queue lock. Only the job at the front looks for a
+    free slot, then lets the next one through. The system drops the locks of a
+    job that ends early, so nothing is left to clean up.
+    """
     folder = Path(tempfile.gettempdir())
     slots = [open(folder / name, "w") for name in ("observatory-studio.lock", "observatory-studio-2.lock")]
-    if exclusive:
-        for slot in slots:
-            fcntl.flock(slot, fcntl.LOCK_EX)
-        return slots
-    while True:
-        for slot in slots:
-            try:
-                fcntl.flock(slot, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                return [slot]
-            except BlockingIOError:
-                continue
-        time.sleep(.4)
+    with open(folder / "observatory-studio-queue.lock", "w") as queue:
+        fcntl.flock(queue, fcntl.LOCK_EX)
+        if exclusive:
+            for slot in slots:
+                fcntl.flock(slot, fcntl.LOCK_EX)
+            return slots
+        while True:
+            for slot in slots:
+                try:
+                    fcntl.flock(slot, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    return [slot]
+                except BlockingIOError:
+                    continue
+            time.sleep(.05)
 
 
 def main() -> None:
