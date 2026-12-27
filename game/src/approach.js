@@ -182,10 +182,10 @@ function floodlight(material) {
           if (i == 1 || i == 3) lamp.x = -lamp.x;
           vec3 ray = lamp - vAloft;
           float reach = dot(ray, ray);
-          flood += max(0., .1 + dot(plume, ray) / sqrt(reach)) / (1. + reach * .0075);
+          flood += max(0., .1 + dot(plume, ray) / sqrt(reach)) / (1. + reach * .0125);
         }
-        diffuseColor.rgb *= .56;
-        totalEmissiveRadiance += diffuseColor.rgb * vec3(1., .54, .22) * flood * 5.2;`);
+        diffuseColor.rgb *= mix(.46, .2, smoothstep(0., 32., vAloft.y));
+        totalEmissiveRadiance += diffuseColor.rgb * vec3(1., .54, .22) * flood * 9.6;`);
   };
   material.customProgramCacheKey = () => 'floodlit ' + key;
   material.needsUpdate = true;
@@ -340,11 +340,11 @@ function crystals(clock) {
         float reach = length(path);
         path = reach > .01 ? path / reach : vec2(0., 1.);
         vec4 p = mix(tail, head, position.y);
-        float size = .55 + .75 * mote.w;
-        p.xy += (vec2(-path.y, path.x) * position.x + path * (position.y * 2. - 1.)) * size * pixel * p.w;
+        float size = .5 + .6 * mote.w;
+        p.xy += (vec2(path.y, -path.x) * position.x + path * (position.y * 2. - 1.)) * size * pixel * p.w;
         float near = smoothstep(2.4, 6., head.w) * (1. - smoothstep(30., 58., head.w));
         vLight = mix(vec3(.62, .8, 1.), vec3(1., .72, .42), step(.5, mote.x)) *
-          strength * near * (.1 + .55 * mote.w * mote.w) / (1. + reach * .035);
+          strength * near * (.1 + .5 * mote.w * mote.w) / (1. + reach * .03);
         vAcross = vec2(position.x, position.y);
         gl_Position = head.w < 2.4 ? vec4(2., 2., 2., 1.) : p;
       }`,
@@ -369,7 +369,8 @@ function crystals(clock) {
       const speed = Math.max(0, z - uniforms.eye.value.z) / step;
       uniforms.trail.value += (Math.min(.42, speed * .05) - uniforms.trail.value) * Math.min(1, step * 6);
     } else if (step) uniforms.trail.value = 0;
-    uniforms.strength.value = now > 0 ? 1 : 0;
+    // Clear of the crystals before the runway.
+    uniforms.strength.value = now > 0 ? THREE.MathUtils.smoothstep(uniforms.eye.value.z, LIP + 8, LIP + 34) : 0;
     last = now;
     z = uniforms.eye.value.z;
     mesh.material.uniformsNeedUpdate = true;
@@ -437,12 +438,22 @@ export function createApproach(scene) {
   }
   const box = (name, w, h, d, x, y, z, options = {}) =>
     add(name, new THREE.BoxGeometry(w, h, d, options.cuts ?? 1), { at: [x, y, z], ...options });
-  function slab(name, points, front, depth, bevel = .1, options) {
+  function slab(name, points, front, depth, bevel = .1, { point, ...options } = {}) {
     const shape = new THREE.Shape(points.map(([x, y]) => new THREE.Vector2(x, y)));
-    add(name, new THREE.ExtrudeGeometry(shape, {
+    const geometry = new THREE.ExtrudeGeometry(shape, {
       depth: depth - bevel * 2, bevelEnabled: bevel > 0, bevelSize: bevel,
       bevelThickness: bevel, bevelOffset: -bevel, bevelSegments: 1,
-    }), { at: [0, 0, front - depth + bevel], ...options });
+    });
+    if (point) {
+      // Blades narrow from front to back as well as from side to side.
+      const p = geometry.attributes.position, middle = depth / 2 - bevel, [root, tip] = point;
+      for (let i = 0; i < p.count; i++) {
+        const t = Math.min(1, Math.max(0, (p.getY(i) - tip) / (root - tip)));
+        p.setZ(i, middle + (p.getZ(i) - middle) * (.04 + .96 * t));
+      }
+      geometry.computeVertexNormals();
+    }
+    add(name, geometry, { at: [0, 0, front - depth + bevel], ...options });
   }
   const frame = (name, inner, outer, front, depth, bevel, options) =>
     slab(name, [...inner, ...outer.slice().reverse()], front, depth, bevel, options);
@@ -614,7 +625,7 @@ export function createApproach(scene) {
   strip(amber, 30, .22, .1, 0, -7.55, -2.36, { pane: .8 });
   strip(candle, 13.6, .2, .1, 0, -10.8, -4.96, { pane: .8 });
   const keel = (name, w, top, tip, front, depth) =>
-    slab(name, [[-w, top], [0, top + 1.6], [w, top], [w * .34, top - 6], [0, tip], [-w * .34, top - 6]], front, depth, .12);
+    slab(name, [[-w, top], [0, top + 1.6], [w, top], [w * .34, top - 6], [0, tip], [-w * .34, top - 6]], front, depth, .12, { point: [top - 3, tip] });
   keel('ivory', 3.5, -10.9, -23.6, -7.4, 3.4);
   keel('brass', 1.9, -10.6, -25, -7, 4.2);
   keel('lapis', .62, -11.4, -18, -6.8, 4.6);

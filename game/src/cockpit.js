@@ -55,10 +55,9 @@ function half(points, count) {
 // Positive distances lie to the right of the direction of travel.
 function offset(path, distance) {
   return path.map((p, i) => {
-    const reach = typeof distance === 'function' ? distance(i / (path.length - 1)) : distance;
     const a = path[Math.max(0, i - 1)], b = path[Math.min(path.length - 1, i + 1)];
     const x = b.x - a.x, y = b.y - a.y, l = Math.hypot(x, y) || 1;
-    return new THREE.Vector3(p.x + y / l * reach, p.y - x / l * reach, p.z);
+    return new THREE.Vector3(p.x + y / l * distance, p.y - x / l * distance, p.z);
   });
 }
 const depth = (path, z) => path.map((p, i) => new THREE.Vector3(...sight(p.x, p.y, typeof z === 'function' ? z(i / (path.length - 1)) : z)));
@@ -68,11 +67,11 @@ const depth = (path, z) => path.map((p, i) => new THREE.Vector3(...sight(p.x, p.
 // dropped before upload.
 function workshop() {
   const parts = [];
-  function add(skin, geometry, { rig = STILL, twin = true, shade, seam } = {}) {
+  function add(skin, geometry, { rig = STILL, twin = true, shade, seam, axis } = {}) {
     if (!geometry.index) {
       geometry.setIndex(Array.from({ length: geometry.attributes.position.count }, (_, i) => i));
     }
-    parts.push({ skin: skins[skin], geometry, rig, twin, shade, seam });
+    parts.push({ skin: skins[skin], geometry, rig, twin, shade, seam, axis });
   }
   function grid(skin, rows, options = {}) {
     const wide = rows[0].length, index = [];
@@ -130,8 +129,7 @@ function workshop() {
     const k = (EYE - z) / EYE;
     geometry.translate(x * k, y * k, z);
     // Texture space is centred on the axis for the turned finish.
-    options.axis = [x * k, y * k];
-    parts.push({ skin: skins[skin], geometry, rig: options.rig ?? STILL, twin: options.twin ?? true, axis: options.axis });
+    add(skin, geometry, { ...options, axis: [x * k, y * k] });
   }
 
   function finish() {
@@ -307,7 +305,7 @@ function upholstery(uniforms) {
           float limb = exp(-abs(r.y - .06) * mix(26., 7., rough));
           float open = smoothstep(-.12, .5, r.y);
           float passing = exp((dot(vec3(abs(r.x), r.y, r.z), beacon.xyz) - 1.) * mix(90., 12., rough)) * beacon.w;
-          return vec3(4.2, 1.75, .55) * lobe * mix(2.2, .8, rough) + vec3(2.6, 1.25, .34) * passing +
+          return vec3(4.2, 1.75, .55) * lobe * mix(2.2, .8, rough) + vec3(4.6, 2.2, .6) * passing +
             ahead * (limb * mix(vec3(.1, .3, .78), vec3(1.15, .5, .19), west) + open * mix(vec3(.05, .08, .15), vec3(.3, .17, .1), west));
         }`)
       .replace('#include <color_fragment>', /* glsl */`#include <color_fragment>
@@ -795,7 +793,7 @@ function wheel(shop) {
     shop.add(skin, geometry, { rig: WHEEL });
   }
 
-  const boss = 753 * .36, centre = { rig: WHEEL, twin: false, sides: 64 };
+  const boss = EYE * (1 - YOKE), centre = { rig: WHEEL, twin: false, sides: 64 };
   shop.lathe('lapis', 0, HUB, boss, [[43, -14], [42, 3], [39, 8], [37, 9]], centre);
   shop.lathe('gilt', 0, HUB, boss, [[37.6, 8], [37, 12], [34.4, 13.6], [31.6, 12.4], [31, 9.6]], centre);
   shop.lathe('bronze', 0, HUB, boss, [[31, 9.6], [29.6, 11], [28.6, 9.4]], centre);
@@ -803,7 +801,7 @@ function wheel(shop) {
   rose(shop, 'gilt', 25, 6.5, (x, y, h) => sight(0, HUB, boss).map((v, i) => v + [x, y, 10 + h][i]), WHEEL);
   const column = [[30, -40], [25, -110], [34, -260], [40, -900]].map(([x, y]) => new THREE.Vector3(x, y));
   const spine = column.map(p => new THREE.Vector3(0, p.y));
-  shop.grid('graphite', [0, .55, .85, 1].map((t, i) => column.map((p, j) => reach([lerp(spine[j].x, p.x, t), p.y, [-6, -8, -14, -30][i]]))), { rig: WHEEL });
+  shop.grid('graphite', [0, .55, .85, 1].map((t, i) => column.map((p, j) => reach([lerp(spine[j].x, p.x, t), p.y, [-6, -8, -14, -30][i]]))));
 }
 
 // Dials are drawn once into four quarters of a single sheet.
