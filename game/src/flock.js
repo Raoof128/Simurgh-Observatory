@@ -456,7 +456,7 @@ const lightMaterial = () => new THREE.ShaderMaterial({
       }
       #ifdef TONE_MAPPING
         // Without the light buffer each layer is graded before it is added.
-        color *= .5;
+        color *= .32;
       #endif
       gl_FragColor = vec4(color * strength, 1.);
       #include <tonemapping_fragment>
