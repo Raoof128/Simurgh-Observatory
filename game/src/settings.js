@@ -229,15 +229,13 @@ export function renderSettings(content, { prefs, audio, sound, resume, restart, 
 
   const view = {};
   const look = group(left, 'Picture');
-  look.set.classList.add('short');
-  explain(look.set, 'Low draws fewer pixels and leaves out sun shadows and the mirrored deck.',
+  explain(look.set, 'Low draws fewer pixels, with no sun shadows.',
     lever(look.top, 'Detail', false, ['High', 'Low'], () => !detail.low(), () => {
       detail.toggle();
       prefs.set({ detail: detail.low() ? 'low' : 'high' });
       view.sample.room();
     }));
   const move = group(left, 'Motion');
-  move.set.classList.add('short');
   explain(move.set, 'Reduced stops drift, sway and banking.',
     lever(move.top, 'Motion', true, ['Full', 'Reduced'], () => !motion.reduced(), () => {
       motion.toggle();

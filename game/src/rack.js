@@ -160,8 +160,7 @@ export function settle(list) {
     const lines = [...list.children], seen = whole(lines.map(line => line.getBoundingClientRect()), list.getBoundingClientRect());
     lines.forEach((line, i) => line.classList.toggle('cut', !seen[i]));
   };
-  const fit = new ResizeObserver(() => {
-    if (!list.isConnected) return fit.disconnect();
+  function fit() {
     // Measure against the limit in the stylesheet, then close up to the last entry that fits.
     list.style.removeProperty('--fit');
     const start = list.getBoundingClientRect().top - list.scrollTop;
@@ -169,10 +168,19 @@ export function settle(list) {
     const last = ends.filter(end => end <= list.clientHeight + 1).at(-1);
     if (last) list.style.setProperty('--fit', last + 'px');
     show();
-  });
-  fit.observe(list);
-  fit.observe(list.closest('dialog'));
+  }
+  // The screen around the list sets the limit. Watching the list itself would
+  // answer its own change of height.
+  const screen = new ResizeObserver(() => list.isConnected ? fit() : screen.disconnect());
+  screen.observe(list.closest('dialog'));
+  list.parentElement.addEventListener('toggle', fit);
   list.addEventListener('scroll', show, { passive: true });
+  // From the keyboard, the entry in focus lines up with the top, where the list rests.
+  list.addEventListener('focusin', event => {
+    if (event.target.matches(':focus-visible')) {
+      list.scrollTop += event.target.closest('li').getBoundingClientRect().top - list.getBoundingClientRect().top;
+    }
+  });
 }
 
 export function lead(parent, { place, title, detail }) {
