@@ -670,8 +670,10 @@ function perches() {
   for (const sign of [-1, 1]) {
     profiles.forEach(([span, crest], index) => {
       const count = index < 3 ? 3 : 2;
+      // The top feather passes behind the receivers, so its birds sit past them.
+      const first = index ? .5 : .7;
       for (let i = 0; i < count; i++) {
-        const t = .5 + .44 * i / (count - 1);
+        const t = first + (.94 - first) * i / (count - 1);
         points.push({ x: sign * cubic(span, t), y: cubic(crest, t), z: sweep(index, t) - 1.6, sign, feather: index, t });
       }
     });
