@@ -823,8 +823,8 @@ function unveil() {
 function backdrop(now) {
   const still = reduced || strain > 5, title = $('title').classList;
   // A picture that will not move again is drawn once more in its final place.
-  if (still !== title.contains('still')) {
-    title.toggle('still', still);
+  if (still !== title.contains('steady')) {
+    title.toggle('steady', still);
     dirty = true;
   }
   // Half the display's rate is plenty for so slow a drift.

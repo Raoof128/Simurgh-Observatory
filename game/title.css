@@ -14,11 +14,11 @@
 .title-art {position:fixed; inset:0; background:#040d17; transition:opacity 2.4s ease-in-out,visibility 0s 2.4s}
 .title-view {inset:0; transform-origin:50vw var(--crown); transition:transform 4.6s cubic-bezier(.45,.02,.2,1)}
 .live .title-art {opacity:0; visibility:hidden}
-.live:not(.still) .title-view,.live.still #wings {transform:translateY(var(--rise)) scale(var(--settle))}
+.live:not(.steady) .title-view,.live.steady #wings {transform:translateY(var(--rise)) scale(var(--settle))}
 #wings {left:calc(50vw - var(--span)/2); top:var(--crown); width:var(--span); aspect-ratio:2.4; transform-origin:50% 0}
 /* Without motion the painting stays where it is and gives way quickly. */
-.still .title-art {transition-duration:.5s,0s; transition-delay:0s,.5s}
-.still .title-view {transition:none}
+.steady .title-art {transition-duration:.5s,0s; transition-delay:0s,.5s}
+.steady .title-view {transition:none}
 /* The painting's own wing tips are at 21% and 78% of its width. */
 .painting {
   left:calc(50vw - var(--sheet)*.4885); top:calc(var(--crown) - var(--sheet)*.0539);
