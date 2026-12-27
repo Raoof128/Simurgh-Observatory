@@ -324,7 +324,7 @@ function patch(shader) {
     .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += shine;')
     // Satin paint and engraved plates stay dark under the bay's warm lamps.
     .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
-      if (vWare.y < .5 && (vWare.z < 1.5 || abs(vWare.z - 7.) < .5)) material.specularColor *= .3;`)
+      if (vWare.y < .5 && (vWare.z < 1.5 || vWare.z > 6.5)) material.specularColor *= .3;`)
     // The bay's soft environment is dim for polished metal. A narrow horizon
     // and a warm sill give rolled edges the light and dark bands they need.
     .replace('#include <lights_fragment_end>', /* glsl */`
@@ -812,7 +812,7 @@ export function createTerminals(scene) {
       const sheet = plaque(1.03, .1, .006);
       solid(table, plate(plaque(1.09, .138, .018), .007, .003, [inset(sheet, 0)]), graphite, brass, 0, .004);
       walls(table, sheet, steel, .001, .007, 0, .004);
-      mark(table, 'order', .1, 0, .004, .0008, finish(0x8d8269, .14));
+      mark(table, 'order', .1, 0, .004, .0008, finish(0x8d8269, .3));
       band(frame(0, .7775, .2755), 1.24);
       perch();
     } else {
