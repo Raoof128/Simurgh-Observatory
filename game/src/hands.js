@@ -266,11 +266,13 @@ function digit(index, reach) {
   const center = new THREE.Vector3(x, y, z);
   const rings = 40;
   const extension = index === 0 ? reach : 0;
-  const curl = thumb ? .72 : 1 + .077 * index + (index ? .13 * reach : 0);
+  const curl = thumb ? .72 : 1 + .077 * index;
+  // A pointing hand folds the other fingers home, clear of the panel.
+  const fist = index && !thumb ? reach : 0;
   return surface(16, rings, (u, t, j) => {
     const a = tau * (u - .5);
     const first = smoothstep(t, .34, .56), second = smoothstep(t, .65, .81);
-    const bend = (.34 + .84 * first + .51 * second) * curl;
+    const bend = (.34 + .84 * first + .51 * second) * curl + fist * (.3 + .78 * first + .5 * second);
     const pitch = lerp(bend, -.055 + .09 * first + .19 * second, extension);
     const yaw = thumb ? spread + (.67 - reach * .29) * first : spread;
     const cp = cos(pitch), sp = sin(pitch), cy = cos(yaw), sy = sin(yaw);
@@ -356,9 +358,9 @@ const basis = new THREE.Matrix4();
 // scaled about the eye: it looks exactly like an arm of true proportions, yet
 // the pad meets the key in the world. Nothing is stretched. Beyond that range,
 // or facing away, there is no solution and the console answers alone.
-export function solveReach(point, normal, pad, bend, out) {
+export function solveReach(point, normal, pad, bend, out, limit = FAR) {
   const distance = point.length();
-  if (!(distance > NEAR && distance < FAR) || point.z > -.6 * distance) return false;
+  if (!(distance > NEAR && distance < limit) || point.z > -.6 * distance) return false;
   press.copy(normal).negate();
   if (press.dot(point) < .4 * distance) return false;
   const span = THREE.MathUtils.clamp(.36 + .12 * distance, .46, .64);
@@ -418,16 +420,17 @@ export function createHands(camera) {
     for (let i = 0; i < weights.length; i++) weights[i] = Math.max(0, 1 - Math.abs(extension - i - 1));
   }
   // Follow the live camera, so a turn of the head never drags the finger off.
-  function solve(depth, bend) {
+  function solve(depth, bend, limit) {
     turn.copy(camera.quaternion).invert();
     point.copy(target.point).addScaledVector(target.normal, -target.travel * depth)
       .sub(camera.position).applyQuaternion(turn);
     normal.copy(target.normal).applyQuaternion(turn);
-    return solveReach(point, normal, pad, bend, solved);
+    return solveReach(point, normal, pad, bend, solved, limit);
   }
   function operate() {
     const away = awayAt(clock), depth = strokeAt(clock);
-    if (!solve(depth, .07 * depth)) return false;
+    // A gesture that has begun may finish while the pilot drifts back.
+    if (!solve(depth, .07 * depth, FAR + .5)) return false;
     const { scale, position, quaternion } = solved;
     right.scale.setScalar(.001 * scale);
     right.quaternion.copy(quaternion).slerp(relaxed, .62 * away);

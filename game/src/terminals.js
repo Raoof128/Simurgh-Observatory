@@ -508,7 +508,7 @@ export function createTerminals(scene) {
   const clasp = finish(0x8494a4, .3, .8, 3);
   const ink = finish(0x060b12, .42), rubber = finish(0x0a0d12, .72), navy = finish(0x0e2144, .3);
   const lapis = finish(0x081e58, .11, 0, 1), ivory = finish(0xecd6b0, .2, 0, 2);
-  const dial = finish(0x4b3012, .46, 1, 3), leaf = finish(0xffc661, .24, .72, 3), paper = finish(0xe9dcc2, .7);
+  const dial = finish(0x24140a, .5, .55, 3), leaf = finish(0xffc661, .24, .72, 3), paper = finish(0xe9dcc2, .7);
   const warm = finish(0xffab46, .5, 0, 4, 1.5), ice = finish(0x9df4ff, .5, 0, 4, 1.7);
   const lamp = finish(0xffffff, .5, 0, 5);
   const anchors = {};
