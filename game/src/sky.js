@@ -95,18 +95,18 @@ const deckShader = /* glsl */ `
     vec2 p = g + .12 * vec2(smoothNoise(g * 3.1), smoothNoise(g * 3.1 + 57.));
     float detail = 0., size = .30, gain = .46;
     for (int i = 0; i < 5; i++) {
-      float fine = smoothNoise(p / size + 13.) * 1.5 + (cells(p / size) - .52) * .2;
+      float fine = smoothNoise(p / size + 13.) * 1.5 + (cells(p / size) - .52) * .12;
       detail += gain * fine * smoothstep(1., .35, footprint / size);
       size *= .52;
       gain *= .74;
     }
     float ragged = sqrt(max(0., amount * (1. - amount)));
-    float solid = smoothstep(.08, .80, amount + .40 * ragged * detail);
+    float solid = smoothstep(.06, .98, amount + .40 * ragged * detail);
     // Veils stay thin enough to show the ground, decks close up.
     float a = mix(amount * (1. + .5 * detail), solid, smoothstep(.10, .45, amount));
     a = clamp(a, 0., 1.) * smoothstep(.015, .06, amount);
     // Thick cloud keeps a rolling top, thin cloud lies flat and low.
-    float top = .016 + .040 * a * a * max(.3, 1. + 1.2 * detail) + .12 * smoothstep(.35, .9, mass) * a;
+    float top = .016 + .040 * a * a * max(.3, 1. + 1.2 * detail) + .07 * smoothstep(.35, .9, mass) * a;
     gl_FragColor = vec4(a, clamp(top * 2.5, 0., 1.), 0., 1.);
   }
 `;
@@ -335,7 +335,7 @@ const fragmentShader = /* glsl */ `
       float stand = dot(sun, up);
       float bright = day * mix(.13, 1., smoothstep(-.36, .03, stand)) * mix(.80, 1.10, gold);
       // Only the ground close to the Sun's bearing sees it through deep air.
-      float warm = exp(-r * r * mix(7.5, 3.6, gold));
+      float warm = exp(-r * r * mix(6.8, 2.7, gold));
       vec3 beam = mix(vec3(.84, .84, .82), vec3(2.35, 1.42, .68), smoothstep(.04, .6, warm));
       beam = mix(beam, vec3(4.6, 2.05, .56), smoothstep(.55, 1., warm)) * bright;
       vec3 skylight = mix(vec3(.0035, .0060, .0125), vec3(.040, .062, .098), day * (.22 + .78 * bright));
@@ -355,10 +355,10 @@ const fragmentShader = /* glsl */ `
       float glint = exp(-slope / rough) / rough;
       float fresnel = .02 + .98 * pow(1. - max(dot(-d, facet), 0.), 5.);
       float mirror = glint * fresnel * .24;
-      base += (1. - dry) * day * mix(vec3(1.5, 1.22, .92), vec3(3.2, 1.85, .82), warm) * mirror / (1. + 1.3 * mirror) * lit * lit * (.7 + .6 * ripple);
+      base += (1. - dry) * day * mix(vec3(1.5, 1.16, .80), vec3(3.4, 1.80, .70), smoothstep(.1, .9, warm)) * mirror / (1. + 1.3 * mirror) * lit * lit * (.7 + .6 * ripple);
 
       float lamps = max(0., ground.a * 2.5 - 1.5);
-      base += vec3(2.6, 1.50, .64) * lamps * lamps * mix(1.5, .0, smoothstep(.02, .38, bright));
+      base += vec3(2.1, 1.32, .64) * lamps * lamps * mix(.85, .0, smoothstep(.02, .38, bright));
 
       vec3 earth = base * (1. - cloud.r) + cloud.r * beam * lit * .92 + skylight * cloud.a * 1.5;
       // Thin edges in front of the Sun carry its light forward.
@@ -368,7 +368,7 @@ const fragmentShader = /* glsl */ `
         float under = max(0., texture2D(surface, uv, 2.).a * 2.5 - 1.5);
         earth += night * vec3(.30, .16, .06) * under * under * cloud.r;
         vec2 near = (east * bend * RADIUS - strike.xy) / vec2(2.6, 2.2);
-        earth += night * strike.z * vec3(.060, .088, .19) * exp(-dot(near, near)) * cloud.a * (.25 + cloud.a);
+        earth += night * strike.z * vec3(.045, .064, .13) * exp(-dot(near, near)) * cloud.a * (.25 + cloud.a);
       }
 
       // Air between the station and the ground scatters blue in and takes it out of the beam.
