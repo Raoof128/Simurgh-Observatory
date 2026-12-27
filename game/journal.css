@@ -2,8 +2,6 @@
 #content {padding:clamp(1rem,2vw,1.65rem)}
 #content>h3 {margin:.22em 0 .36em; font-size:var(--title); font-weight:500; color:var(--paper); line-height:1.16; text-wrap:balance}
 #content>p {font-size:var(--body); line-height:1.5; color:#d7e2e7; margin:.4rem 0 1.15rem; font-weight:370; max-width:66ch; text-wrap:pretty}
-dialog.compact #content>h3 {font-size:1.75rem; font-weight:480; line-height:1.14}
-dialog.compact #content>p {font-size:1.2rem; line-height:1.58; font-weight:360; color:#f1eee4; margin-top:.5rem; max-width:58ch}
 #content>small {display:block; color:#a7c9d5; margin:1.1rem 0 .7rem; font-size:var(--note)}
 #content>.row {justify-content:flex-start; margin-block:1.15rem}
 
@@ -141,7 +139,7 @@ button.empty:hover b,.entry>summary:hover b {color:var(--ice)}
 .lever:is([aria-pressed="true"],[data-on="true"])::before {
   border-color:var(--gold); background:linear-gradient(#ffeabe,#ffc566) calc(100% - .13em) center/.86em .78em no-repeat,#5c3d16
 }
-.sizes {margin:.75rem 0 .3rem; padding:0; border:0; min-width:0; display:grid; grid-template-columns:repeat(4,1fr)}
+.sizes {margin:.6rem 0 .25rem; padding:0; border:0; min-width:0; display:grid; grid-template-columns:repeat(4,1fr)}
 .sizes legend {padding:0 0 .35rem; font-size:var(--body); font-weight:500; line-height:1.25}
 .sizes label {position:relative; cursor:pointer}
 .sizes input {position:absolute; inset:0; width:100%; height:100%; margin:0; opacity:0; cursor:pointer}
@@ -179,7 +177,8 @@ button.empty:hover b,.entry>summary:hover b {color:var(--ice)}
   min-width:2.05rem; min-height:1.85rem; padding:.1rem .45rem; font-size:.95rem; font-weight:560; color:var(--paper);
   background:linear-gradient(#25404f,#0d202d); border:1px solid #8c9ea6; border-bottom:3px solid #6b5330; border-radius:5px
 }
-.folio .clusters {display:grid; grid-template-columns:1fr 1fr; gap:1rem; margin:.8rem 0 .7rem}
+/* Side by side where both fit, one above the other on a phone at a large size. */
+.folio .clusters {display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,8.7rem),1fr)); gap:.8rem 1rem; margin:.65rem 0 .6rem}
 .cluster {display:grid; grid-template-columns:repeat(3,2.7rem); gap:.25rem}
 .cluster kbd {min-height:2.5rem; font-size:1.05rem}
 .cluster kbd:first-child {grid-column:2}
