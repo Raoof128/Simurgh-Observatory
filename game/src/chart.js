@@ -1,4 +1,4 @@
-import { stations, available } from './stations.js';
+import { stations, available, objective } from './stations.js';
 import { logs } from './logs.js';
 import { glyph } from './glyphs.js';
 
@@ -172,33 +172,35 @@ const flags = {
 // The height of the device under a raised mark, where its pin is set.
 const seats = { rail: .99, gate: 1.05, archive: 1.05, recorder: .95, orrery: .95 };
 // Names stand beside the hull on a wide face. On a tall one they keep to the
-// side of the mark where the pilot never stands.
+// side of the mark where the pilot never stands, and on a slim desktop the
+// hangar names leave the left margin to the detail area.
 const sides = {
-  wide: {}, short: { rail: 'above', plane: 'below' },
+  wide: {}, slim: { fuel: 'below', plane: 'below', rover: 'below' }, short: { rail: 'above', plane: 'below' },
   tall: { main: 'starboard', fuel: 'below', plane: 'below', rover: 'below' },
 };
-// A deck laid down or stood up brings its rows together, so the back rows stand higher.
+// The back rows stand higher, clear of the wings and of each other.
 const lift = {
-  wide: {}, tall: { rail: .7 }, short: { rail: .4, gate: 1.3, archive: 1.3, recorder: .3, orrery: .3 },
+  wide: { rail: 1.1, gate: 1.2, archive: 1.2 }, tall: { rail: .7 }, short: { rail: .4, gate: 1.3, archive: 1.3, recorder: .3, orrery: .3 },
 };
 export const deckOrder = Object.freeze(Object.keys(flags));
 
 // A tall screen stands the plate up, a short one lays it down.
-export const shapeOf = (w, h, rem = 16) => w < h * 1.1 ? 'tall' : h < 23 * rem ? 'short' : 'wide';
+export const shapeOf = (w, h, rem = 16) => w < h * 1.1 ? 'tall' : h < 26 * rem ? 'short' : 'wide';
 
 export function deckView(w, h, rem = 16, shape = shapeOf(w, h, rem)) {
-  const tall = shape === 'tall', short = shape === 'short';
-  const project = lens(tall ? 60 : short ? 28 : 42, 2);
+  const tall = shape === 'tall', short = shape === 'short', slim = shape === 'wide' && w < 75 * rem;
+  const project = lens(tall ? 60 : short ? 28 : 34, 2);
   // Leave a strip of sky above the arch, and room for names beside the hull.
   const box = tall ? { x: 1.5 * rem, w: w - 3 * rem, y: 3.6 * rem, h: h - 4 * rem }
     : short ? { x: w * (w < 46 * rem ? .4 : .42), w: w * .46, y: 3.8 * rem, h: h - 4.1 * rem }
-      : { x: w * .26, w: w * .58, y: 1.1 * rem, h: h - 2 * rem };
+      : { x: w * (slim ? .255 : .275), w: w * (slim ? .55 : .57), y: 2.3 * rem, h: h - 2.9 * rem };
   const at = fit(project, [...hull.flatMap(([x, z]) => [[x, z, -.6], [-x, z, -.6]]), [0, -7.35, short ? 3.3 : 5.75]], box);
+  const side = sides[slim ? 'slim' : shape];
   const places = deckOrder.map(id => {
     const [fx, fz, fy] = flags[id], [x, y] = at(fx, fz, fy + (lift[shape][id] ?? 0));
-    return { id, x, y, side: sides[shape][id] ?? (tall ? 'above' : flags[id][0] < 0 ? 'port' : 'starboard') };
+    return { id, x, y, side: side[id] ?? (tall ? 'above' : flags[id][0] < 0 ? 'port' : 'starboard') };
   });
-  return { at, places, w, h };
+  return { at, places, w, h, grow: tall ? 1.5 : short ? 1.4 : 1.78 };
 }
 
 function deckSky({ at, w, h }) {
@@ -206,7 +208,7 @@ function deckSky({ at, w, h }) {
   const far = r + 90, stop = (d, color, opacity = 1) => `<stop offset="${((r + d) / far).toFixed(4)}" stop-color="${color}" stop-opacity="${opacity}"/>`;
   const half = at(7.42, -7.35, 0)[0] - cx, crown = at(0, -7.35, 5.57)[1];
   const sunX = cx - .8 * half, sunY = cy - Math.sqrt(r * r - (sunX - cx) ** 2);
-  const moonX = cx + .62 * half, moonY = limb + (crown - limb) * .42, m = .075 * half;
+  const moonX = cx + .84 * half, moonY = limb + (crown - limb) * .42, m = .075 * half;
   // Meridians and parallels of the world below, cut faintly into its night side.
   let graticule = '';
   const lean = .62, globe = (lon, lat) => {
@@ -222,20 +224,49 @@ function deckSky({ at, w, h }) {
         ${stop(-300, '#061523')}${stop(-130, '#0a2a41')}${stop(-46, '#14567a')}${stop(-9, '#4aa9c9')}${stop(-1, '#d3fbff')}
         ${stop(1.5, '#8be4f5', .9)}${stop(9, '#3f9fc4', .45)}${stop(34, '#1d5f8c', .16)}${stop(90, '#0b2c4a', 0)}
       </radialGradient>
-      <radialGradient id="chart-sun" gradientUnits="userSpaceOnUse" cx="${sunX}" cy="${sunY}" r="${half * .85}">
-        <stop offset="0" stop-color="#fffdf0"/><stop offset=".035" stop-color="#fff0c4"/><stop offset=".08" stop-color="#ffcf7d" stop-opacity=".85"/>
-        <stop offset=".3" stop-color="#ff9d45" stop-opacity=".34"/><stop offset="1" stop-color="#ff8a30" stop-opacity="0"/>
+      <radialGradient id="chart-sun" gradientUnits="userSpaceOnUse" cx="${sunX}" cy="${sunY}" r="${half * .7}">
+        <stop offset="0" stop-color="#fffdf0"/><stop offset=".035" stop-color="#fff0c4"/><stop offset=".08" stop-color="#ffcf7d" stop-opacity=".6"/>
+        <stop offset=".3" stop-color="#ff9d45" stop-opacity=".26"/><stop offset="1" stop-color="#ff8a30" stop-opacity="0"/>
       </radialGradient>
     </defs>
     ${stars(w, limb + 10, round(w / 11))}
     <circle cx="${cx}" cy="${cy}" r="${far}" fill="url(#chart-earth)"/>
     <path class="graticule" d="${graticule}"/>
-    <circle cx="${sunX}" cy="${sunY}" r="${half * .85}" fill="url(#chart-sun)"/>
-    <path fill="#fff6da" d="${spark(sunX, sunY, half * .3, .05)}"/><path fill="#ffe2a4" opacity=".8" d="${spark(sunX, sunY, half * .13, .5)}"/>
+    <circle cx="${sunX}" cy="${sunY}" r="${half * .7}" fill="url(#chart-sun)"/>
+    <path fill="#fff6da" d="${spark(sunX, sunY, half * .24, .05)}"/><path fill="#ffe2a4" opacity=".8" d="${spark(sunX, sunY, half * .07, .5)}"/>
     <path fill="#f1f4ee" d="M${moonX} ${moonY - m}a${m} ${m} 0 1 0 0 ${2 * m}a${m * 1.25} ${m * 1.25} 0 0 1 0 ${-2 * m}Z"/>`;
 }
 
-function deckPlan({ at }, shut) {
+// The twin wings are the landmark of this deck. They stand square to the lens
+// and larger than life, so the tilt of the plate never flattens them.
+function twinWings({ at, grow }) {
+  const k = at.scale * grow, [cx, foot] = at(0, dais, .8);
+  const spot = ([x, y]) => (cx + k * x).toFixed(1) + ' ' + (foot - k * (y - 1.206)).toFixed(1);
+  const line = (points, close) => 'M' + points.map(spot).join('L') + (close ? 'Z' : '');
+  const curve = points => 'M' + spot(points[0]) + points.slice(1).map((p, i) => (i % 3 ? ' ' : 'C') + spot(p)).join('');
+  const twin = (points, close) => line(points, close) + line(points.map(([x, y]) => [-x, y]), close);
+  let plumes = '', barbs = '';
+  for (const [span, crest, sole] of [...feathers].reverse()) for (const s of [1, -1]) {
+    const edge = t => span.map((x, i) => [s * x, crest[i] + (sole[i] - crest[i]) * t]);
+    plumes += `<path class="plume" fill="url(#chart-plume)" d="${curve(edge(0))}L${curve(edge(1).reverse()).slice(1)}Z"/><path class="crest" d="${curve(edge(0))}"/>`;
+    barbs += curve(edge(.34)) + curve(edge(.67));
+  }
+  // Each arm climbs through its ring to a slatted receiver.
+  const arm = (x, side) => [x - .495 * side, 1.867 + .57 * x + .869 * side];
+  const bar = (from, to, half) => [arm(from, half), arm(to, half), arm(to, -half), arm(from, -half)];
+  const slats = Array.from({ length: 6 }, (_, i) => 1.33 + i * .07).map(x => twin([arm(x, .07), arm(x, -.07)])).join('');
+  const ring = r => Array.from({ length: 41 }, (_, i) => i * TAU / 40).map(a => [.74 + .79 * r * cos(a), 2.389 + r * sin(a)]);
+  return `<circle cx="${cx}" cy="${foot - k}" r="${2.5 * k}" fill="url(#chart-aura)"/>
+    ${plumes}<path class="barb" d="${barbs}"/>
+    <path class="arm" d="${twin(bar(.12, 1.27, .05), true)}${twin(bar(1.27, 1.74, .1), true)}"/><path class="slat" d="${slats}"/>
+    <path class="current" d="${twin([arm(.24, 0), arm(1.2, 0)])}"/>
+    <path class="ringgate" fill-rule="evenodd" d="${twin(ring(.42), true)}${twin(ring(.325), true)}"/>
+    <path class="spine" d="${line([[0, 1.206], [.17, 1.83], [.128, 2.215], [.03, 2.243], [0, 2.32], [-.03, 2.243], [-.128, 2.215], [-.17, 1.83]], true)}"/>
+    <path class="keel" d="${line([[0, 1.206], [0, 1.845]])}${line([[-.17, 1.83], [0, 1.9], [.17, 1.83]])}${twin([[.05, 1.93], [.05, 2.17]])}"/>`;
+}
+
+function deckPlan(now, shut) {
+  const { at } = now;
   const { line, twin, flip, arc, curve, block } = pen(at);
   const around = (points, y) => [...points, ...flip(points).reverse()].map(([x, z]) => [x, z, y]);
   const outline = around(hull, 0);
@@ -277,25 +308,16 @@ function deckPlan({ at }, shut) {
     .map(a => [x + .34 * cos(a), pipe(x) + 1.41 * sin(a) * .72, 1.52 - 1.41 * sin(a) * .7]);
   const tube = [...reach.map(x => hoop(x)[0]), ...hoop(reach[8]), ...reach.map(x => hoop(x)[12]).reverse()];
 
-  let plumes = '', quills = '';
-  const lift = (i, k) => dais - .155 - .042 * i - .115 * sin(k / 6 * PI) + .235 * (k / 6) ** 2;
-  for (const [i, [span, crest, sole]] of [...feathers.entries()].reverse()) {
-    for (const s of [1, -1]) {
-      const edge = row => span.map((x, k) => [s * x, lift(i, k), row[k]]);
-      plumes += `<path class="plume" fill="url(#chart-plume)" d="${curve(edge(crest))}L${curve(edge(sole).reverse()).slice(1)}Z"/>`;
-      quills += curve(edge(crest.map((y, k) => (y + sole[k]) / 2)));
-    }
-  }
-  const gate = s => Array.from({ length: 33 }, (_, i) => i * TAU / 32)
-    .map(a => [s * (.74 + .39 * cos(a) * .79), dais + .39 * cos(a) * .61, 2.39 + .39 * sin(a)]);
   const star = [0, 1].map(turn => Array.from({ length: 4 }, (_, i) => (i + turn / 2) * PI / 2)
     .map(a => [.95 * cos(a), dais + .95 * sin(a), .41]));
 
   const skin = around(fuselage.map(([x, z, y]) => [x, z, y]), 0).map(([x, z], i) => [x, z, fuselage[i < 12 ? i : 23 - i][2]]);
   const blade = [...wing.map(([x, y, lead]) => [x, lead, y]), ...wing.map(([x, y, , trail]) => [x, trail, y]).reverse()];
-  const under = blade.map(([x, z, y]) => [.2 + (x - .36) * .97, z + .35, y - .5]);
+  // The lower wing is shorter and slimmer, and hangs clear of the upper one.
+  const under = [...wing.map(([x, y, a]) => [x * .87, a + .3, y - .62]), ...wing.map(([x, y, , b]) => [x * .87, b - .1, y - .62]).reverse()];
   const chord = t => wing.map(([x, y, a, b]) => [x, a + (b - a) * t, y]);
-  const ribs = wing.slice(1, -1).map(([x, y, a, b]) => twin([[x, a + .12 * (b - a), y], [x, b, y]])).join('');
+  const ribs = wing.slice(1, -1).map(([x, y, a, b]) => twin([[x, a + .12 * (b - a), y], [x, b, y]])).join('') + [.3, .47, .64, .81].map(t => twin(chord(t))).join('');
+  const frames = fuselage.slice(8, -1).map(([x, z, y]) => line([[-x, z, y], [x, z, y]])).join('');
   const canopy = [[0, 7.6, 1.62], [.34, 8.2, 1.8], [.56, 9, 2.1], [.5, 10, 2.3], [.3, 11, 2.25], [0, 11.6, 2.2]];
   const lead = [[.012, 6.63, 1.26], [.172, 7.05, 1.3], ...chord(0)];
   // Morning light rakes in through the window and across the lab.
@@ -311,17 +333,12 @@ function deckPlan({ at }, shut) {
       <linearGradient id="chart-deck" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="${at(0, -7.35)[1]}" y2="${at(0, 13.75)[1]}">
         <stop offset="0" stop-color="#1f5470"/><stop offset=".2" stop-color="#153c56"/><stop offset=".55" stop-color="#0d2639"/><stop offset="1" stop-color="#081826"/>
       </linearGradient>
-      <linearGradient id="chart-plume" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="${at(0, dais, 3.2)[1]}" y2="${at(0, dais, 1.2)[1]}">
-        <stop offset="0" stop-color="#c9fbff" stop-opacity=".78"/><stop offset="1" stop-color="#3f9fce" stop-opacity=".5"/>
-      </linearGradient>
-      <linearGradient id="chart-blade" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="${at(0, 8.2, 1.7)[1]}" y2="${at(0, 12.3, 1.8)[1]}">
-        <stop offset="0" stop-color="#fffaf0"/><stop offset=".55" stop-color="#d9dcd6"/><stop offset="1" stop-color="#9aa8ae"/>
-      </linearGradient>
+      <linearGradient id="chart-plume" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#2b86b6" stop-opacity=".9"/><stop offset="1" stop-color="#0e4166" stop-opacity=".9"/></linearGradient>
       <linearGradient id="chart-shaft" gradientUnits="userSpaceOnUse" x1="${at(-6, -7.35)[0]}" y1="${at(-6, -7.35)[1]}" x2="${at(-4.4, 1.6)[0]}" y2="${at(-4.4, 1.6)[1]}">
         <stop offset="0" stop-color="#ffc676" stop-opacity=".46"/><stop offset=".5" stop-color="#ffa95a" stop-opacity=".16"/><stop offset="1" stop-color="#ff9d45" stop-opacity="0"/>
       </linearGradient>
-      <radialGradient id="chart-aura" gradientUnits="userSpaceOnUse" cx="${at(0, dais, 2.1)[0]}" cy="${at(0, dais, 2.1)[1]}" r="${4.2 * at.scale}">
-        <stop offset="0" stop-color="#8fe9ff" stop-opacity=".5"/><stop offset=".5" stop-color="#4fb4dc" stop-opacity=".14"/><stop offset="1" stop-color="#4fb4dc" stop-opacity="0"/>
+      <radialGradient id="chart-aura">
+        <stop offset="0" stop-color="#8fe9ff" stop-opacity=".42"/><stop offset=".5" stop-color="#4fb4dc" stop-opacity=".14"/><stop offset="1" stop-color="#4fb4dc" stop-opacity="0"/>
       </radialGradient>
       <linearGradient id="chart-tube"><stop offset="0" stop-color="#1c3a50"/><stop offset="1" stop-color="#1c3a50" stop-opacity="0"/></linearGradient>
       <linearGradient id="chart-tube-port" x1="1" x2="0"><stop offset="0" stop-color="#1c3a50"/><stop offset="1" stop-color="#1c3a50" stop-opacity="0"/></linearGradient>
@@ -356,10 +373,7 @@ function deckPlan({ at }, shut) {
     <path class="drum" d="${line([...arc(1.55, 0, dais, .37, -PI, 0, 36), ...arc(1.55, 0, dais, 0, 0, PI, 36)], true)}"/>
     <path class="crown" d="${line(arc(1.5, 0, dais, .4), true)}"/>
     <path class="khatam" d="${star.map(points => line(points, true)).join('')}${line(arc(1.05, 0, dais, .4), true)}"/>
-    <circle cx="${at(0, dais, 2.1)[0]}" cy="${at(0, dais, 2.1)[1]}" r="${4.2 * at.scale}" fill="url(#chart-aura)"/>
-    ${plumes}<path class="quill" d="${quills}"/>
-    <path class="ringgate" d="${line(gate(1), true)}${line(gate(-1), true)}"/>
-    <path class="spine" d="${line([[0, dais, 1.1], [.17, dais, 1.85], [.12, dais, 2.5], [0, dais, 2.95], [-.12, dais, 2.5], [-.17, dais, 1.85]], true)}"/>
+    ${twinWings(now)}
     ${block(-.9, .9, -.56, 0, .95)}
 
     <g class="pier">${[-1, 1].map(s => block(s < 0 ? -8 : 4.5, s < 0 ? -4.5 : 8, 3.83, 4.17, .55)).join('')}</g>
@@ -367,25 +381,25 @@ function deckPlan({ at }, shut) {
     ${block(3.95, 5.25, 6.1, 7.1, .5)}${block(4.08, 5.12, 6.65, 7.1, 1.15, .5)}
     <path class="craft-shade" d="${twin(blade.map(([x, z]) => [x, z + .2, 0]), true)}${line(skin.map(([x, z]) => [x, z + .2, 0]), true)}"/>
     <path class="blade low" d="${twin(under, true)}"/>
-    <path class="blade" d="${twin(blade, true)}" fill="url(#chart-blade)"/>
-    <path class="rib" d="${ribs}${twin(chord(.62))}"/><path class="gilt thin" d="${twin(chord(.12))}"/>
-    <path class="skin" d="${line(skin, true)}"/>
+    <path class="blade" d="${twin(blade, true)}"/>
+    <path class="rib" d="${ribs}"/><path class="gilt thin" d="${twin(chord(.12))}"/>
+    <path class="skin" d="${line(skin, true)}"/><path class="rib" d="${frames}"/>
     <path class="canopy" d="${line([...canopy, ...flip(canopy).reverse()], true)}"/>
     <path class="gilt" d="${twin(lead)}${line([[0, 6.63, 1.3], [0, 7.6, 1.62]])}${line([[0, 11.6, 2.2], [0, 13.28, 2.1]])}"/>
     <path class="under-edge" d="${line(outline.filter(([, z]) => z > 12), false)}"/>`;
 }
 
 // ---- What the map says about a place. No line reveals a result: the words
-// describe the furniture, and the state repeats only what the pilot was told.
+// describe what stands there, and the state repeats only what the pilot was told.
 
 const furniture = {
-  rail: 'The great window and its intercom.',
+  rail: 'The rail along the great window.',
   gate: 'The left and right gates, side by side.',
   archive: 'The left and right inboxes.',
-  recorder: 'Control’s last orders, kept on tape.',
-  main: 'The dispatch desk, under the twin wings.',
+  recorder: 'The port-side tape deck, away from Vesper’s network.',
+  main: 'The dispatch console, under the twin wings.',
   orrery: 'A brass model of the planets.',
-  fuel: 'Three pumps and a microphone.',
+  fuel: 'Three fuel pumps in the hangar.',
   plane: 'Your aircraft, parked in its bay.',
   rover: 'The service rover and its battery.',
 };
@@ -393,16 +407,17 @@ const furniture = {
 export function account(id, { target, near, found, breach }) {
   const what = furniture[id], log = !Object.hasOwn(logs, id) ? '' : found.has(id) ? 'read' : 'waiting';
   if (!available(id, breach)) {
-    return { state: 'sealed', status: 'Sealed', what, log, now: 'The lab crossing is shut.' };
+    return { state: 'sealed', status: 'Sealed', kind: 'Sealed', what, log, now: '', go: 'The lab crossing is sealed, so you cannot go there yet.' };
   }
   const here = id === near, tape = { read: 'You have read the flight log here.', waiting: 'A flight log is waiting here.', '': '' }[log];
+  const go = here ? 'You are here.' : 'Choose it to go there.';
   if (id === target) {
-    return { state: 'target', status: here ? 'Objective, you are here' : 'Objective', what, log,
-      now: id === 'plane' ? 'Cleared for the Moon.' : tape };
+    // In a lockdown the objective is already on the pilot's display, word for word.
+    const now = breach ? objective('', breach, found)[2] + '.' : id === 'plane' ? 'Cleared for the Moon.' : tape;
+    return { state: 'target', status: here ? 'Objective, you are here' : 'Objective', kind: 'Objective', what, log, now, go };
   }
-  if (here) return { state: 'here', status: 'You are here', what, log, now: tape };
-  const status = { read: 'Log read', waiting: 'Flight log' }[log] ?? (stations[id].lab ? 'Lab' : id === 'rover' ? 'Hangar' : 'Gallery');
-  return { state: '', status, what, log, now: tape };
+  const kind = { read: 'Log read', waiting: 'Flight log' }[log] ?? (stations[id].lab ? 'Lab' : id === 'rover' ? 'Hangar' : 'Gallery');
+  return { state: here ? 'here' : '', status: here ? 'You are here' : kind, kind, what, log, now: tape, go };
 }
 
 // ---- The instrument that holds either map.
@@ -492,9 +507,9 @@ export function openChart(content, { kind, view, art, places, player, yaw, first
     plate(emblem, place.state);
     emblem.append(glyph(id));
     title.textContent = place.name;
-    status.textContent = place.status;
+    status.textContent = place.kind;
     words.textContent = [place.what, place.now].filter(Boolean).join(' ');
-    go.textContent = place.disabled ? 'You cannot go there yet.' : 'Choose it to go there.';
+    go.textContent = place.go;
     trace(place);
   }
   // Travel is one step, so its course is an arc over the deck, not a route.
@@ -514,7 +529,7 @@ export function openChart(content, { kind, view, art, places, player, yaw, first
     item.dataset.jump = place.id;
     item.disabled = place.disabled;
     if (place.current) item.setAttribute('aria-current', 'step');
-    item.setAttribute('aria-description', [place.what, place.now].filter(Boolean).join(' '));
+    item.setAttribute('aria-description', [place.what, place.now, place.disabled && place.go].filter(Boolean).join(' '));
     const mark = add(item, 'span', 'chart-mark');
     plate(mark, place.state);
     mark.append(glyph(place.id));
@@ -620,8 +635,7 @@ export function openChart(content, { kind, view, art, places, player, yaw, first
   });
 }
 
-export function renderChart(content, { player, yaw, target, near, found, breach, jump,
-  reduced = matchMedia('(prefers-reduced-motion: reduce)').matches }) {
+export function renderChart(content, { player, yaw, target, near, found, breach, jump, reduced }) {
   const pilot = { target, near, found, breach };
   // The Main name lies to starboard unless the pilot stands on that side.
   const crowded = player.x > 2.5 && player.z > seam && player.z < 2.5;
