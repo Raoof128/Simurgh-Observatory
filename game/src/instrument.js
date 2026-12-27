@@ -66,9 +66,11 @@ const lattice = { ...gold, kind: LATTICE };
 function dress(geometry, { color, metal, rough, kind }) {
   const count = geometry.attributes.position.count;
   const colors = new Float32Array(count * 3), finish = new Float32Array(count * 3);
-  for (let i = 0; i < count; i++) {
-    color.toArray(colors, i * 3);
-    finish.set([metal, rough, kind], i * 3);
+  for (let i = 0; i < count * 3; i += 3) {
+    color.toArray(colors, i);
+    finish[i] = metal;
+    finish[i + 1] = rough;
+    finish[i + 2] = kind;
   }
   geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   geometry.setAttribute('finish', new THREE.BufferAttribute(finish, 3));
@@ -120,6 +122,17 @@ function slab(outline, z, depth, bevel = .004) {
   return new THREE.ExtrudeGeometry(shape, {
     depth, bevelEnabled: bevel > 0, bevelSegments: 1, bevelThickness: bevel, bevelSize: bevel,
   }).translate(0, 0, z);
+}
+
+// Lean the normals of a flat face outward from a centre, as if it were crowned.
+function crowned(geometry, x, y, amount) {
+  const { position, normal } = geometry.attributes, n = new THREE.Vector3();
+  for (let i = 0; i < position.count; i++) {
+    if (Math.abs(normal.getZ(i)) < .9) continue;
+    n.set((position.getX(i) - x) * amount, (position.getY(i) - y) * amount, Math.sign(normal.getZ(i))).normalize();
+    normal.setXYZ(i, n.x, n.y, n.z);
+  }
+  return geometry;
 }
 
 // Sweep a convex outline through matching stations. Facets stay crisp around
@@ -218,6 +231,7 @@ const surroundings = /* glsl */`
     orbit += vec3(1., .55, .22) * (.12 + 1.1 * dawn) *
       (pow(sunward, mix(220., 7., soft)) * mix(13., 2.2, soft) + .34 * pow(sunward, 4.));
     vec3 cabin = vec3(.010, .011, .016) + vec3(.105, .060, .030) * smoothstep(0., -.9, d.y);
+    cabin += vec3(.34, .235, .15) * smoothstep(-.42, .75, d.y + .35 * d.x);
     cabin += vec3(1.75, 1.06, .56) * keep * lobe(length(d.xy - vec2(0., .1)) - .64, w) * (.30 + .70 * smoothstep(-.75, .7, d.y));
     cabin += vec3(.95, .52, .24) * keep * lobe(abs(d.x) - .9, w + .05) * lobe(d.y, .4);
     cabin *= mix(vec3(1.), vec3(.50, .19, .12), mood.y);
@@ -250,8 +264,10 @@ const metalPattern = /* glsl */`
   vec2 cut = vPanel;
   float pxMetal = max(length(fwidth(vPanel)), 1e-5);
   float brushed = 1.;
-  metalnessFactor = vFinish.x;
-  roughnessFactor = vFinish.y;
+  // Samples on an edge read past the triangle, so nothing here may go negative.
+  diffuseColor.rgb = max(diffuseColor.rgb, .0005);
+  metalnessFactor = clamp(vFinish.x, 0., 1.);
+  roughnessFactor = clamp(vFinish.y, .1, 1.);
   vec3 leaf = vec3(.78, .40, .115);
   if (kind < .5) {
     // Lathe and grinding marks, visible only at arm's length.
@@ -360,7 +376,7 @@ function alloy(uniforms, { exterior = false, iris = false } = {}) {
           vec3 leafPoint = leafAt(blade.y, blade.z, blade.w, open);
           vec3 leafAcross = leafAt(blade.y + .02, blade.z, blade.w, open) - leafPoint;
           vec3 leafAlong = leafAt(blade.y, blade.z + .02, blade.w, open) - leafPoint;
-          objectNormal = blade.w > .5e-4 ? vec3(-leafAcross.xy, .0) : cross(leafAlong, leafAcross);
+          objectNormal = cross(leafAlong, leafAcross);
           objectNormal = normalize(objectNormal + vec3(0., 0., 1e-7));
           float cosToe = ${Math.cos(TOE).toFixed(6)}, sinToe = ${Math.sin(TOE).toFixed(6)} * hand;
           mat3 facing = mat3(cosToe, 0., sinToe, 0., 1., 0., -sinToe, 0., cosToe);
@@ -459,7 +475,7 @@ function glass(uniforms) {
       varying vec3 eye, axis, place;
       void main() {
         vec3 p = position;
-        p.z += breath.y * uv.x * uv.x * sin(breath.x * .62 + form.w * .74);
+        p.z += breath.y * uv.x * uv.x * sin(breath.x * .62 + floor(form.w) * .74);
         vec4 mv = modelViewMatrix * vec4(p, 1.);
         eye = -mv.xyz;
         axis = normalMatrix * normal;
@@ -476,11 +492,11 @@ function glass(uniforms) {
       ${drafting}
       vec3 toWorld(vec3 v) { return (vec4(v, 0.) * viewMatrix).xyz; }
       void main() {
-        float t = panel.x, lead = edge.x, trail = edge.y, s = edge.z;
+        float t = clamp(panel.x, 0., 1.), lead = edge.x, trail = edge.y, s = edge.z;
         float dawn = mood.x, alert = mood.y;
         vec3 V = normalize(eye), N = normalize(axis);
         if (dot(N, V) < 0.) N = -N;
-        float facing = dot(N, V), graze = 1. - facing;
+        float facing = min(dot(N, V), 1.), graze = 1. - facing;
 
         // Gradients of the two edge distances across the surface, in view space.
         vec3 dx = -dFdx(eye), dy = -dFdy(eye);
@@ -504,7 +520,7 @@ function glass(uniforms) {
         float bleed = body * (exp(-max(lead, 0.) / .019) + .7 * exp(-max(trail, 0.) / .015));
 
         // The quill, its barbs and their barbules, then an etched star field.
-        float chord = lead + trail;
+        float chord = fract(edge.w);
         float c = (panel.y - .34 * (1. - .4 * t)) * chord, reach = abs(c);
         float quill = .0054 * (1. - t) * (1. - t) + .0005;
         float shaft = inked(c, quill, max(fwidth(c), 1e-5)) * (1. - smoothstep(.72, .96, t)) * body;
@@ -518,13 +534,13 @@ function glass(uniforms) {
         etch = mix(etch, .08, smoothstep(.2, .6, px)) * smoothstep(.40, .08, t);
 
         // Sunrise crosses the wings from the Sun's side.
-        float warm = smoothstep(0., 1., dawn * 3.7 - 2.45 - place.x * .72);
+        float warm = smoothstep(0., 1., dawn * 5.1 - 2.95 - place.x * .62);
         vec3 fire = vec3(1.75, .66, .13), ice = vec3(.055, .43, 1.28);
         vec3 light = mix(ice * (.5 + .5 * min(1., dawn * 2.)), fire, warm);
         light = mix(light, mix(vec3(.55, 1.15, 1.75), vec3(2.2, 1.35, .62), warm), smoothstep(.55, 1., t) * .8);
         float wave = mood.z * .62 - 1.0 * (s + abs(place.x) * .35);
         wave = mood.z < 15.9 ? exp(-wave * wave * 9.) * smoothstep(0., .4, mood.z) : 0.;
-        vec3 ember = vec3(.30, .060, .016) * (1. - .8 * t) + vec3(.006, .022, .050);
+        vec3 ember = vec3(.46, .100, .026) * (1. - .75 * t) + vec3(.010, .034, .075);
         light = mix(light, ember, alert * .94) + fire * wave * .7;
 
         vec3 mirror = toWorld(reflect(-V, N));
@@ -541,7 +557,7 @@ function glass(uniforms) {
         lit += fire * body * (through * (.05 + 1.5 * bleed + .8 * barb) + within * (.030 + .26 * bleed + .16 * barb + .12 * etch));
 
         // Light gathers at the rolled edge, strongest where it faces the Sun.
-        vec3 inward = normalize(rimLead > rimTrail ? inLead : inTrail);
+        vec3 inward = normalize((rimLead > rimTrail ? inLead : inTrail) + vec3(1e-6));
         float q = clamp(rimLead > rimTrail ? lead / wl - 1. : trail / wt - 1., -1., 1.);
         vec3 roll = toWorld(normalize(N * sqrt(1. - q * q * .9) + inward * q));
         float sunny = max(dot(-toWorld(inward), SUN), 0.) * warm;
@@ -564,18 +580,19 @@ function glass(uniforms) {
 }
 
 function feather(index) {
-  const rows = [-1, 0, .07, .2, .36, .52, .68, .84, .94, 1, 2], columns = 40, margin = .012;
+  const rows = [-1, 0, .07, .2, .36, .52, .68, .84, .94, 1, 2], columns = 32, margin = .012;
   const add = (p, q, k) => p.map((n, i) => n + q[i] * k);
   const unit = p => { const l = Math.hypot(...p) || 1; return p.map(n => n / l); };
-  const edges = [0, 1].map(v => Array.from({ length: 121 }, (_, i) => vane(index, i / 120, v)));
-  function away(p, line) {
+  const edges = [0, 1].map(v => Array.from({ length: 97 }, (_, i) => vane(index, i / 96, v)).flat());
+  function away([x, y, z], line) {
     let best = Infinity;
-    for (let i = 1; i < line.length; i++) {
-      const a = line[i-1], b = line[i], ab = add(b, a, -1), ap = add(p, a, -1);
-      const h = THREE.MathUtils.clamp((ap[0]*ab[0] + ap[1]*ab[1] + ap[2]*ab[2]) / (ab[0]**2 + ab[1]**2 + ab[2]**2), 0, 1);
-      best = Math.min(best, Math.hypot(...add(ap, ab, -h)));
+    for (let i = 3; i < line.length; i += 3) {
+      const ax = x - line[i-3], ay = y - line[i-2], az = z - line[i-1];
+      const bx = line[i] - line[i-3], by = line[i+1] - line[i-2], bz = line[i+2] - line[i-1];
+      const h = Math.min(1, Math.max(0, (ax*bx + ay*by + az*bz) / (bx*bx + by*by + bz*bz)));
+      best = Math.min(best, (ax - bx*h)**2 + (ay - by*h)**2 + (az - bz*h)**2);
     }
-    return best;
+    return Math.sqrt(best);
   }
   const vertices = [], uv = [], form = [], triangles = [];
   let along = 0, last = null;
@@ -585,6 +602,8 @@ function feather(index) {
     const shaft = vane(index, t, .34);
     if (last) along += beyond ? margin : Math.hypot(...add(shaft, last, -1));
     last = shaft;
+    // The width of the blade rides in the fraction of the feather's number.
+    const width = Math.max(.0004, Math.hypot(...add(vane(index, t, 0), vane(index, t, 1), -1)));
     rows.forEach((v, j) => {
       const outer = v < 0 ? 0 : v > 1 ? 1 : v;
       let p = vane(index, t, outer), lead, trail;
@@ -600,7 +619,7 @@ function feather(index) {
       const k = vertices.length / 3;
       vertices.push(...p);
       uv.push(t, outer);
-      form.push(lead, trail, along, index);
+      form.push(lead, trail, along, index + width);
       if (i <= columns && j < rows.length - 1) {
         const next = k + rows.length;
         triangles.push(k, k+1, next, next, k+1, next+1);
@@ -679,7 +698,7 @@ function wing(add, lamp) {
   // Rail: a machined channel between two rolled gold guides.
   for (const [from, to, a, b, channel] of [[.07, 0, false, true, 0], [0, 1.29, true, false, 1]]) {
     const run = (skin, outline) => add(skin, stock(outline, from, to, a, b));
-    run(steel, box(.043, .008, -.046));
+    run(slate, box(.043, .008, -.046));
     run(bronze, box(.021, -.046, -.064));
     run(night, box(.030, .0105, .004));
     for (const h of [-.0385, .0385]) {
@@ -701,21 +720,21 @@ function wing(add, lamp) {
 
   // One closed set of turned mouldings. The undercuts are real grooves, so the
   // gold always meets a dark line and never the lapis directly.
-  const ring = (skin, points, segments) => add(skin, turn(turned(points, segments)));
-  ring(steel, [[.384,-.094],[.398,-.086],[.402,-.076],[.402,.034],[.398,.042],[.392,.045]]);
+  const ring = (skin, points, segments = 80) => add(skin, turn(turned(points, segments)));
+  ring(steel, [[.384,-.094],[.398,-.086],[.402,-.076],[.402,.034],[.398,.042],[.392,.045]], 56);
   ring(gold, bead(.3855, .064, .0190, -62, 198, 11));
   ring(night, [[.3685,.062],[.366,.050],[.3625,.050],[.3615,.061]]);
   ring(bright, bead(.3605, .0625, .0030, -20, 200, 4));
-  ring(inlay, [[.3580,.0610],[.3180,.0610]], 128);
+  ring(inlay, [[.3580,.0610],[.3180,.0610]]);
   ring(bright, bead(.3158, .0625, .0028, -20, 200, 4));
   ring(night, [[.3135,.061],[.3130,.050],[.3105,.050]]);
   ring(gold, bead(.3042, .0560, .0090, 10, 232, 7));
   ring(bronze, [[.2995,.052],[.2995,.017]]);
-  ring(night, [[.2995,.017],[.318,.015],[.318,-.015],[.2995,-.017]]);
-  ring(steel, [[.2995,-.017],[.2995,-.078]]);
-  ring(gold, bead(.3065, -.082, .0095, 130, 340, 7));
-  ring(slate, [[.314,-.088],[.366,-.090]]);
-  ring(gold, bead(.374, -.090, .0125, 178, 388, 7));
+  ring(night, [[.2995,.017],[.318,.015],[.318,-.015],[.2995,-.017]], 56);
+  ring(steel, [[.2995,-.017],[.2995,-.078]], 56);
+  ring(gold, bead(.3065, -.082, .0095, 130, 340, 5), 56);
+  ring(slate, [[.314,-.088],[.366,-.090]], 56);
+  ring(gold, bead(.374, -.090, .0125, 178, 388, 5), 56);
   for (let i = 0; i < 16; i++) {
     const a = TAU * (i + .5) / 16, big = i % 2 === 0;
     add(big ? gold : bronze, turn(chamfer(.017, big ? .040 : .020, .112, .003)
@@ -794,13 +813,13 @@ function wing(add, lamp) {
   spar(bronze, .0052, .0052, -.037, .026);
   add(slate, slab([[.09,1.62],[.09,1.90],[.60,2.17],[.66,2.10],[.60,1.99],[.36,1.905],[.17,1.815]], -.165, .10, .004));
   add(gold, slab([[.125,1.845],[.125,1.888],[.50,2.092],[.47,2.03]], -.064, .006, .002));
-  add(lattice, slab([[.133,1.856],[.133,1.882],[.482,2.074],[.462,2.032]], -.058, .002, 0));
+  add(lattice, slab([[.133,1.856],[.133,1.882],[.482,2.074],[.462,2.032]], -.0565, .002, 0));
   for (let index = 0; index < profiles.length; index++) {
-    const socket = (skin, from, to, point, bulge, grow) => add(skin, loft(Array.from({ length: 5 }, (_, i) =>
+    const socket = (skin, from, to, point, bulge, grow) => add(skin, loft(Array.from({ length: 4 }, (_, i) =>
       circle(14, (c, s) => {
         const v = .5 - .5 * c * grow, lip = Math.max(0, 1 - c*c);
-        const p = vane(index, lerp(from, to + point * lip, i / 4), v);
-        return [p[0], p[1], p[2] + s * bulge * (1 - .25 * i / 4)];
+        const p = vane(index, lerp(from, to + point * lip, i / 3), v);
+        return [p[0], p[1], p[2] + s * bulge * (1 - .25 * i / 3)];
       })), true));
     socket(gold, .0, .034, .030, .018, 1.16);
     socket(bronze, .030, .044, .034, .0145, 1.11);
@@ -858,9 +877,9 @@ function spine(add, lamp) {
 
 function dais(add, lamp) {
   // Recessed plinth with independently machined bands and radial deck keys.
-  const disc = (skin, r, h, y) => add(skin, new THREE.CylinderGeometry(r, r, h, 96).translate(0, y, 0));
-  const hoop = (skin, r, t, y) => add(skin, new THREE.TorusGeometry(r, t, 6, r > .5 ? 96 : 40).rotateX(Math.PI/2).translate(0, y, 0));
-  const glow = (color, r, t, y) => lamp(new THREE.TorusGeometry(r, t, 4, r > .5 ? 96 : 40).rotateX(Math.PI/2).translate(0, y, 0), color, 5);
+  const disc = (skin, r, h, y) => add(skin, new THREE.CylinderGeometry(r, r, h, 72).translate(0, y, 0));
+  const hoop = (skin, r, t, y) => add(skin, new THREE.TorusGeometry(r, t, 5, r > .5 ? 72 : 36).rotateX(Math.PI/2).translate(0, y, 0));
+  const glow = (color, r, t, y) => lamp(new THREE.TorusGeometry(r, t, 4, r > .5 ? 72 : 36).rotateX(Math.PI/2).translate(0, y, 0), color, 5);
   disc(night, 1.6, .085, .0425);
   disc(gold, 1.571, .025, .095);
   disc(slate, 1.54, .188, .201);
@@ -888,20 +907,20 @@ function dais(add, lamp) {
 // Eight leaves per gate, posed in the vertex shader from one number each. The
 // stored positions only tell the shader its side and give shadows an open ring.
 function shutters() {
-  const across = [0, 0, .03, .12, .34, .62, .9, 1.02, 1.36], tones = [.55, 1.2, 1, .98, 1.05, .86, .50, .10, .06];
+  const across = [0, 0, .035, .045, .34, .62, .88, 1.01, 1.36], tones = [.35, 1.2, 1.05, 1.35, 1.15, .85, .38, .06, .04];
   const along = 13, position = [], blade = [], color = [], finish = [], uv = [], index = [];
-  const tint = new THREE.Color(), leafSkin = new THREE.Color(0x6d6a6b), lip = new THREE.Color(0xdca254);
+  const tint = new THREE.Color(), leafSkin = new THREE.Color(0x6b7080), lip = new THREE.Color(0xf0b562);
   for (const hand of [-1, 1]) for (let leaf = 0; leaf < 8; leaf++) for (let j = 0; j <= along; j++) {
     across.forEach((v, n) => {
       const k = position.length / 3, r = lerp(.31, .336, j / along), a = (leaf + Math.min(v, 1)) * TAU / 8;
       position.push(hand * (GATE + r * Math.cos(a) * Math.cos(TOE)), gateY + r * Math.sin(a), r * Math.cos(a) * Math.sin(TOE));
       blade.push(leaf, v, Math.pow(j / along, .8), n ? 0 : .0042);
       tint.copy(n < 3 ? lip : leafSkin).multiplyScalar(tones[n]).toArray(color, k * 3);
-      finish.push(.93, n < 3 ? .24 : .34, PLAIN);
+      finish.push(.93, n < 3 ? .2 : .37, PLAIN);
       uv.push(j / along * .3, v * .11);
       if (j < along && n < across.length - 1) {
         const next = k + across.length;
-        index.push(k, k+1, next, next, k+1, next+1);
+        index.push(k, next, k+1, next, next+1, k+1);
       }
     });
   }
@@ -928,7 +947,7 @@ function movers(material) {
       ...[-.034, .034].flatMap(x => [-.029, .029].map(y => [gold, chamfer(.013, .012, .046, .003).translate(x, y, -.030)])),
     ],
     latch: [
-      [bright, slab([[-.026,-.014],[-.020,.020],[.030,.027],[.120,.027],[.180,.010],[.197,-.040],[.188,-.108],[.176,-.056],[.160,-.013],[.110,-.002],[.024,-.017]], -.009, .018, .0035)],
+      [bright, crowned(slab([[-.026,-.014],[-.020,.020],[.030,.027],[.120,.027],[.180,.010],[.197,-.040],[.188,-.108],[.176,-.056],[.160,-.013],[.110,-.002],[.024,-.017]], -.009, .018, .0035), .085, -.020, 7)],
       [bright, new THREE.CylinderGeometry(.0150, .0150, .034, 18).rotateX(Math.PI/2)],
       [night, new THREE.CylinderGeometry(.0055, .0055, .037, 12).rotateX(Math.PI/2)],
     ],
@@ -942,6 +961,12 @@ function movers(material) {
       [tile, pane(.104, .128).translate(0, -.073, .0049)],
       [slate, pane(.104, .128).rotateY(Math.PI).translate(0, -.073, -.0049)],
       [bright, new THREE.CylinderGeometry(.0052, .0052, .112, 10).rotateZ(Math.PI/2)],
+    ],
+    // Holds a retired report beside the spine, clear of its rail.
+    tray: [
+      [steel, chamfer(.060, .030, .150, .003).translate(0, 0, -.080)],
+      [gold, chamfer(.152, .062, .014, .003)],
+      [night, chamfer(.138, .048, .005, .001).translate(0, 0, .0065)],
     ],
     bar: [
       [gold, chamfer(.108, .015, .014, .004).translate(.050, 0, 0)],
@@ -996,8 +1021,9 @@ export function createInstrument(scene, { exterior = false } = {}) {
   const gather = list => (skin, geometry) => list.push(dress(geometry, skin));
   const beam = list => (geometry, color, channel) => {
     const plain = geometry.index ? geometry : dress(geometry, night), count = plain.attributes.position.count;
-    const tint = new THREE.Color(color);
-    plain.setAttribute('color', new THREE.Float32BufferAttribute(Array.from({ length: count * 3 }, (_, i) => tint.toArray()[i % 3]), 3));
+    const tint = new THREE.Color(color), tints = new Float32Array(count * 3);
+    for (let i = 0; i < tints.length; i += 3) tint.toArray(tints, i);
+    plain.setAttribute('color', new THREE.BufferAttribute(tints, 3));
     plain.setAttribute('channel', new THREE.Float32BufferAttribute(new Float32Array(count).fill(channel), 1));
     plain.deleteAttribute('finish');
     plain.deleteAttribute('normal');
@@ -1050,7 +1076,7 @@ export function createInstrument(scene, { exterior = false } = {}) {
     reports: [...(sign ? 'ABC' : 'AB')].map(key => [make('report'), make('tag' + key)]),
     latch: make('latch'), stamps: ['A', 'B'].map(key => make('stamp' + key)),
     lids: sign ? [0,1,2].map(() => make('lid')) : [make('lid')],
-    bead: sign ? make('bead') : null, bar: sign ? null : make('bar'),
+    bead: sign ? make('bead') : null, bar: sign ? null : make('bar'), tray: sign ? null : make('tray'),
   }));
 
   const matrix = new THREE.Matrix4(), at = new THREE.Vector3(), scale = new THREE.Vector3();
@@ -1106,10 +1132,11 @@ export function createInstrument(scene, { exterior = false } = {}) {
     runner[near + 1].copy(run);
   }
 
-  function poseSpine({ reports, latch, stamps, lids, bar }, value, active) {
+  function poseSpine({ reports, latch, stamps, lids, bar, tray }, value, active) {
     const small = .82;
+    put(tray, .163, 1.768, .100, .57, 0, active);
     put(lids[0], 0, 2.133 + .0635, .186, 0, -2.6 * Math.max(value[CH.lids], value[CH.lids + 1]), .86);
-    const open = 1.45 * (1 - value[CH.latch]);
+    const open = .74 * (1 - value[CH.latch]);
     put(latch, -.078, 1.846, .198, Math.PI/2 + open, 0, small * active);
     put(bar, .054, 2.026, .176, lerp(Math.PI, Math.PI/2, value[CH.gate]), 0, active);
     for (let i = 0; i < 2; i++) {
@@ -1119,16 +1146,16 @@ export function createInstrument(scene, { exterior = false } = {}) {
       const y = s < 1 ? lerp(1.85, 1.922, s) : s < 2 ? lerp(1.922, 2.045, s - 1) : lerp(2.045, 2.13, s - 2);
       const size = small * smoothstep(s, .1, .8) * (1 - smoothstep(s, 2.4, 2.9));
       const lift = smoothstep(clear, 0, .45), swing = smoothstep(clear, .3, 1);
-      const x = .168 * swing, z = .205 + .06 * lift * (1 - swing) - .075 * swing;
-      put(reports[i][0], x, lerp(y, 1.775, swing), z, Math.PI/2 - 1.0 * swing, 0, size);
-      put(reports[i][1], x, lerp(y, 1.775, swing), z + .0355*small, 0, 0, size);
+      const x = .163 * swing, z = .205 + .06 * lift * (1 - swing) - .058 * swing;
+      put(reports[i][0], x, lerp(y, 1.768, swing), z, Math.PI/2 - 1.0 * swing, 0, size);
+      put(reports[i][1], x, lerp(y, 1.768, swing), z + .0355*small, 0, 0, size);
     }
     level[4].set(active * value[CH.glow] * .95 + .05, value[CH.dash]);
   }
 
-  let last = -1, seenState, seenLanes;
+  let last, seenState, seenLanes;
   function update(time, state, lanes, mood, reduced = false) {
-    const step = last < 0 ? 0 : Math.max(0, time - last);
+    const step = last === undefined ? 0 : Math.max(0, time - last);
     last = time;
     if (state !== seenState || lanes !== seenLanes) {
       seenState = state;

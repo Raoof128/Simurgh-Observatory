@@ -116,7 +116,7 @@ const ease = t => t * t * (3 - 2 * t);
 export function createMotion() {
   const from = new Float32Array(COUNT), to = new Float32Array(COUNT), values = new Float32Array(COUNT);
   const begin = new Float32Array(COUNT), end = new Float32Array(COUNT);
-  let key = null, clock = SETTLE;
+  let key = null, seen = null, clock = SETTLE;
 
   // Order the parts so nothing passes through something shut: the gate opens
   // before a report crosses it and closes behind one that returns, a lid lifts
@@ -148,6 +148,9 @@ export function createMotion() {
   }
 
   function aim(host, still = false) {
+    // Hosts are frozen, so the same object needs no comparison or garbage.
+    if (host === seen && !(still && clock < SETTLE)) return false;
+    seen = host;
     let next = '';
     for (const field in nothing) next += host[field] + '|';
     if (next === key && !(still && clock < SETTLE)) return false;
