@@ -193,7 +193,7 @@ export function renderMission(container, state, dispatch, archiveOK, figure, { c
           button("CHECK", "Check receivers", "button", undefined, true)),
       ...sources(state),
       note(state.row !== 1 ? "Complete Middle to file. This timing is for comparison." :
-        finished ? "Both records are complete. Check them at the receiver archive." :
+        finished ? "Choose Check receivers here, then visit the archive." :
           "Pending means the final inbox record is still hidden."));
   } else if (scene === "proof") {
     const option = (action, text) => button(action, text, "option", action === reason || action === pick);

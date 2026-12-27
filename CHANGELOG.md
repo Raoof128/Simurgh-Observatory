@@ -15,6 +15,19 @@ This is work in progress on the `art/last-slot-edition` branch. The public build
 - The interface styles are split into title, HUD and journal files.
 - **Verification** · 75 automated tests passed. The full mission passed in Chromium at 1280 × 720 and 390 × 844. The landing test, Low quality, Firefox and WebKit have not been rerun on this revision.
 
+### The Gate and the three endings
+
+- Finishing Middle keeps the pilot at the Gate until **Check receivers** opens the archive. An early visit points back to the console. Vega skips recordings the player already found.
+- In the fictional rehearsal, trusting the credential gives Vesper control of the station. [The sequence](game/src/incursion.js) emits one attack per failed decision. Reduced motion goes directly to the aftermath. Leaving the window pauses the attack, and retrying clears it. The journal can receive the outcome while open.
+- The [station counter](game/src/slot.js) tracks the live reservation independently of the saved comparison. The [ending checks](tests/incursion.py) verify the timeline, dismissal, retry and isolation from the other choices. The 3D effects and counter display require the corresponding visual integration.
+
+### Recoverable repairs and receiver drills
+
+- A missed acknowledgement can now be investigated through **L → Receiver drills**. The optional exercises have ten paths through three situations. The sender and receiver keep separate state. Explore an in-flight cancellation or a duplicate delivery without changing the historical evidence.
+- **Decisions this shift** remembers the pilot’s first prediction, corrected diagnoses and dispatch choices. Back restores the evidence boundary for an unfinished timing.
+- Returning to the rover preserves the current wiring. Undo reverses a turn and Hint uses the current board. The tape reader distinguishes the wrong signature from an outdated revision.
+- [The circuit tests](tests/circuit.test.cjs) check all 16,384 orientations against a shortest-path search. [The browser exercise](tests/practice.py) covers muted keyboard and touch play, interrupted repairs, retries and a clean restart.
+
 ### Radio, flight and score
 
 - Vega gained 11 recorded lines, bringing the total to 28. She now distinguishes the intercom from a visit to the window and gives directions to each missing log. Vesper’s ten messages follow her promise to the owner through all three endings.

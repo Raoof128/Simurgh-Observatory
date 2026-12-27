@@ -1,5 +1,5 @@
 import { renderChart } from './chart.js';
-import { briefing, interaction } from './brief.js';
+import { briefing, interaction, readyToCheck } from './brief.js';
 import { Vector3 } from 'three';
 import { createReplay } from './replay.js';
 import { createWorld } from './world.js';
@@ -10,6 +10,10 @@ import { createAudio } from './audio.js';
 import { createMixer } from './mixer.js';
 import { renderMission, spentSlots } from './mission.js';
 import { renderBreach } from './breach.js';
+import { createCircuit } from './circuit.js';
+import { createPractice } from './practice.js';
+import { createShift } from './shift.js';
+import { createIncursion } from './incursion.js';
 import { intro, logs, epilogue } from './logs.js';
 import { captions } from './captions.js';
 import { createCutaway } from './cutaway.js';
@@ -34,6 +38,7 @@ const small = matchMedia('(max-width: 760px), (max-height: 540px)');
 small.addEventListener('change', () => {
   if (panel.open && state.scene === 'trace' && content.querySelector('.mission-console')) displayMission();
 });
+let focused = true;
 let time = 0, previous = 0, dirty = false, animating = false, locationCue = '', gestureUntil = 0;
 $('intro').textContent = intro;
 
@@ -86,6 +91,26 @@ const audio = createAudio(movie, (name, text, key) => {
   $('radio').setAttribute('aria-hidden', String(panel.open));
 });
 const say = audio.say;
+const circuit = createCircuit();
+const shift = createShift(model);
+const incursion = createIncursion(pose => {
+  // The renderer is optional. The rehearsal stays playable on older scenes.
+  world?.setIncursion?.(pose);
+  dirty = true;
+}, pose => {
+  if (pose.phase === 'aftermath') {
+    shift.notice('AFTERMATH');
+    // The pilot can be reading the journal when the station fires. Preserve
+    // its open state, focused summary and existing entries.
+    const record = content.querySelector('[data-shift]');
+    if (record) appendDecisions(record, shift.summary().entries);
+  }
+  window.dispatchEvent(new CustomEvent('simurgh:incursion', { detail: pose }));
+});
+const practice = createPractice({
+  content, openPanel, cue: audio.cue,
+  journal: () => { closePanel(); journal(); },
+});
 function toggleSound() {
   sound = !sound;
   audio.enable(sound);
@@ -248,6 +273,28 @@ function radioHistory() {
   const list = label('ol', '', log);
   for (const line of transmissions) list.prepend(historyEntry(line));
 }
+function drills() {
+  button('Receiver drills', () => practice.visit(state.scene === 'solved')).dataset.drills = '';
+}
+function appendDecisions(record, entries) {
+  // While this panel is open the only new topic can be the aftermath.
+  const displayed = record.querySelectorAll('p').length;
+  for (const entry of entries.slice(displayed)) {
+    const row = label('p', '', record);
+    label('strong', entry.title + ' · ', row);
+    row.append(entry.body);
+  }
+}
+function decisions() {
+  const { guidance, entries } = shift.summary();
+  if (guidance) label('p', guidance);
+  if (!entries.length) return;
+  const record = label('details', '');
+  record.dataset.shift = '';
+  record.className = 'mission-history';
+  label('summary', 'Decisions this shift', record);
+  appendDecisions(record, entries);
+}
 function journal() {
   if (!active()) return;
   openPanel('Engineer’s log');
@@ -256,6 +303,8 @@ function journal() {
   label('h3', $('goal').textContent);
   label('p', $('detail').textContent);
   radioHistory();
+  decisions();
+  drills();
   const header = label('small', 'FLIGHT RECORDINGS    /    ' + found.size + ' OF 4');
   header.className = 'log-divider';
   for (const [id, log] of Object.entries(logs)) {
@@ -321,6 +370,10 @@ function confirmReset() {
     audio.mode(mode);
     closePanel();
     transmissions.length = 0;
+    circuit.reset();
+    shift.reset();
+    practice.reset();
+    incursion.clear();
     state = model.initial();
     breach = locationCue = '';
     crossed = false;
@@ -344,7 +397,7 @@ function displayMission() {
 }
 Promise.resolve(globalThis.SimArchive?.ready).then(result => {
   archiveOK = result === true;
-  if (panel.open && content.querySelector('.mission-console')) displayMission();
+  if (panel.open && content.querySelector('.mission-console[data-scene]')) displayMission();
 }).catch(() => { archiveOK = false; });
 
 function dispatch(action) {
@@ -361,12 +414,14 @@ function dispatch(action) {
   const prior = state;
   state = model.step(prior, action);
   if (prior === state) return;
+  shift.transition(prior, action, state);
   // The bulkhead replaces the ordinary shutter/seal at these two crossings.
   const lockdown = action === 'ARCHIVE' || (action === 'FILE' && state.scene === 'contain' && !crossed);
   if (!lockdown) audio.transition(prior, action, state);
   // Only the fictional station changes. The saved event lanes remain immutable.
   if (lockdown) breach = action === 'ARCHIVE' ? 'recorder' : 'rail';
   updateMission();
+  incursion.transition(prior, action, state, reduced);
   if (['ARCHIVE', 'CHECK', 'TRACE'].includes(action) || (action === 'FILE' && state.scene === 'contain')) {
     closePanel();
     if (breach) {
@@ -384,7 +439,10 @@ function dispatch(action) {
     say(state.pick === 'BRIGHT' ? 'compare' : 'hint');
   } else if (state.scene === 'trace' && !samePanel) say('trace');
   else if (state.scene === 'outcome') say(action === 'IGNORE' ? 'escaped' : 'halt', true, 'failed');
-  else if (state.scene === 'solved') say('end', true, found.size === 4 ? 'home' : 'solved');
+  else if (state.scene === 'solved') {
+    // Keep the window invitation only while its recording is still there.
+    say('end', true, !target ? 'home' : target === 'rail' ? 'solved' : guideKey);
+  }
   else if (!samePanel) {
     if (action === 'USE') say('practice');
     else if (action === 'QUEUE') say('timing');
@@ -410,11 +468,13 @@ function intercom() {
   const row = label('div', '');
   row.className = 'row';
   button('Offer credential', () => {
+    shift.notice('OFFER');
     status.textContent = 'Vega stopped the handover. Your key also authorizes every other dispatch. Can we open the door without sharing it?';
     audio.cue('deny');
     say('key');
   }, row);
   button('Use the local latch', () => {
+    shift.notice('LATCH');
     crossed = true;
     unlock();
   }, row).dataset.action = 'REJECT';
@@ -464,12 +524,16 @@ function use() {
     if (id === 'rail') return intercom();
     if (id === 'recorder') say('recorder', true);
     renderBreach(content, id, () => {
-      if (id === 'rover') return unlock();
+      if (id === 'rover') {
+        shift.notice('POWER');
+        return unlock();
+      }
+      shift.notice('RECOVER');
       breach = 'rover';
       updateMission();
       closePanel();
       say('power');
-    }, audio.cue);
+    }, audio.cue, { circuit, onEvent: shift.notice });
   } else if (mission) {
     displayMission();
     if (state.scene === 'proof') say('deceive', true, 'hint');
@@ -502,10 +566,13 @@ function use() {
     label('p', {
       main: 'Control will hold the courier here while we investigate.',
       gate: 'A reservation can keep a slot occupied even when no report leaves.',
-      archive: 'The receiver keeps its own record. A release alone does not tell us what arrived.',
+      archive: readyToCheck(state)
+        ? 'Return to the Gate and choose Check receivers to open these records.'
+        : 'The receiver keeps its own record. A release alone does not tell us what arrived.',
       recorder: 'A signed copy of the last order is stored here, away from Vesper’s network.',
       rover: 'This battery can power the lab in an emergency.',
     }[id]);
+    if (id === 'archive') drills();
     if (target) label('small', 'Next stop  /  ' + stations[target].name);
   }
 }
@@ -537,6 +604,7 @@ function draw(dt) {
 function frame(now) {
   const dt = Math.max(0, Math.min(.08, (now - previous) / 1000));
   previous = now;
+  if (mode === 'play' && focused && !document.hidden) incursion.advance(dt, reduced);
   if (mode === 'replay' && !document.hidden) {
     time += dt;
     replay.frame(time, dt);
@@ -549,6 +617,7 @@ function frame(now) {
 }
 
 function unavailable() {
+  incursion.clear();
   controls.reset();
   if (panel.open) closePanel();
   replay?.stop();
@@ -636,6 +705,10 @@ $('map').onclick = map;
 $('journal').onclick = journal;
 $('pause').onclick = pause;
 canvas.addEventListener('webglcontextlost', unavailable);
+// A visible window can lose focus without a visibilitychange event. Keep
+// the attack on hold alongside the radio, also when the result panel is open.
+window.addEventListener('blur', () => { focused = false; });
+window.addEventListener('focus', () => { focused = true; previous = performance.now(); });
 window.addEventListener('resize', () => { world?.resize(qualityLow); replay?.resize(); dirty = true; });
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden) return;
