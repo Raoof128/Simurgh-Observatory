@@ -2,14 +2,14 @@
 
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { Box3, Matrix4, Raycaster, Texture, Vector3 } = require('three');
+const { Box3, Matrix4, PCFShadowMap, PCFSoftShadowMap, Raycaster, Texture, Vector3 } = require('three');
 const { createLunarWorld } = require('../game/src/lunar-world.js');
 const { lunarStops, nearOnMoon } = require('../game/src/lunar-motion.js');
 
 function deck(t, width, height) {
   const environment = new Texture();
   const renderer = {
-    shadowMap: { enabled: false },
+    shadowMap: { enabled: false, type: PCFSoftShadowMap },
     setDrawingBufferSize() {},
     render(scene, camera) {
       // Keep the real view and projection matrices without opening a GPU context.
@@ -119,6 +119,7 @@ test('restarting releases lunar resources once and leaves the station environmen
   const atlas = scene.getObjectByName('Earth over the lunar horizon').material.uniforms.atlas.value;
   assert.equal(scene.environment, environment);
   assert.equal(renderer.shadowMap.enabled, true);
+  assert.equal(renderer.shadowMap.type, PCFShadowMap);
   const owned = [iris.geometry, iris.material, shutters, skin, atlas];
   const releases = new Map();
   for (const item of [...owned, environment]) {
@@ -130,6 +131,7 @@ test('restarting releases lunar resources once and leaves the station environmen
   for (const item of owned) assert.equal(releases.get(item), 1, item.name || item.type);
   assert.equal(releases.get(environment), 0);
   assert.equal(renderer.shadowMap.enabled, false);
+  assert.equal(renderer.shadowMap.type, PCFSoftShadowMap);
   assert.equal(scene.environment, null);
   assert.equal(scene.children.length, 0);
 });

@@ -4,9 +4,41 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 // Layer 0 is the player's view. The deck mirror and the two halves of the
 // shadow map select their own objects, so no pass redraws another's detail.
 export const MIRROR = 1, FIXED = 2, MOVING = 3, WARM = 4;
-const HORIZON = new THREE.Vector3(-.555, .049, -1).normalize();
 // Shadows sweep in steps of about two centimetres at the far end of the deck.
 const SWEEP = .002;
+// All sunlight in the hall passes one opening. Fit the shadow map to it, seen
+// along the beam. Only the height of that view changes as the Sun climbs.
+export function beam(elevation, out = {}) {
+  out.left = -10.4;
+  out.right = 3.24;
+  out.bottom = -.52 - 9 * elevation;
+  out.top = 5.79 - 5.04 * elevation;
+  return out;
+}
+
+// A low Sun stretches each texel of the shadow map several times along the
+// deck. The stock filter leaves those steps in every edge. This one averages
+// four texels each way, so a step of one is lost in the penumbra.
+export function soften(chunk) {
+  const from = chunk.indexOf('#elif defined( SHADOWMAP_TYPE_PCF_SOFT )', chunk.indexOf('float getShadow(')) + 40;
+  const to = chunk.indexOf('#elif defined( SHADOWMAP_TYPE_VSM )', from);
+  if (from < 40 || to < 0) return chunk;
+  return (chunk.slice(0, from) + /* glsl */`
+      vec2 spot = shadowCoord.xy * shadowMapSize - .5, corner = floor( spot ), t = spot - corner;
+      shadow = 0.;
+      for ( int j = 0; j < 5; j ++ ) for ( int i = 0; i < 5; i ++ ) {
+        vec2 share = vec2( i == 0 ? 1. - t.x : i == 4 ? t.x : 1., j == 0 ? 1. - t.y : j == 4 ? t.y : 1. );
+        shadow += share.x * share.y * texture2DCompare( shadowMap, ( corner + vec2( i, j ) - 1.5 ) / shadowMapSize, shadowCoord.z );
+      }
+      shadow /= 16.;
+    ` + chunk.slice(to)).replace('if ( frustumTest ) {', `
+    #ifdef SHADOWMAP_TYPE_PCF_SOFT
+      // Nothing beyond the edge of the beam sees the Sun.
+      if ( ! inFrustum ) return 1. - shadowIntensity;
+    #endif
+    if ( frustumTest ) {`);
+}
+THREE.ShaderChunk.shadowmap_pars_fragment = soften(THREE.ShaderChunk.shadowmap_pars_fragment);
 
 // Each row holds linear values for Earth's shadow, the opening limb and the
 // full sunrise. The middle column is the approved look of the arrival shot.
@@ -22,7 +54,7 @@ const keys = {
   beacon: [15, 12, 6],
   bay: [30, 42, 48],
   exposure: [1.18, 1.22, 1.34],
-  shafts: [0, .29, 1],
+  shafts: [0, .45, 1],
 };
 
 function blend(row, dawn, i) {
@@ -70,18 +102,17 @@ export function createLight(scene) {
   const fill = new THREE.HemisphereLight();
   sun.castShadow = true;
   sun.shadow.autoUpdate = false;
-  sun.shadow.mapSize.set(1536, 1536);
+  sun.shadow.mapSize.set(2048, 2048);
   sun.shadow.normalBias = .025;
   sun.shadow.bias = -.0002;
-  Object.assign(sun.shadow.camera, { left: -11, right: 11, bottom: -8, top: 8, near: .1, far: 40 });
-  sun.shadow.camera.updateProjectionMatrix();
+  Object.assign(sun.shadow.camera, { near: .1, far: 40 });
   function lamp(color, range, x, y, z) {
     const light = new THREE.PointLight(color, 0, range);
     light.position.set(x, y, z);
     scene.add(light);
     return light;
   }
-  scene.add(sun, fill);
+  scene.add(sun, fill, shutter());
   const desk = lamp(0xffb86c, 7, 2.65, 3.15, 1.35);
   const beacon = lamp(0x4fcfff, 6, -.35, 1.1, -1.0);
   const bay = lamp(0xffc984, 11, -2.6, 5.3, 7.5);
@@ -91,13 +122,16 @@ export function createLight(scene) {
   const look = createLook(), wanted = new THREE.Vector3();
   const warm = desk.color.clone(), alarm = new THREE.Color(1, .115, .03);
   const home = desk.position.clone(), low = new THREE.Vector3(0, .8, -2.95);
-  function update(mood, visible = HORIZON) {
+  function update(mood, visible) {
     lookFor(mood.dawn, mood.alert, look);
     const flat = Math.hypot(visible.x, visible.z) || 1;
     // Light the deck from higher than the visible Sun, on the same bearing.
     const rise = Math.sin(look.elevation), reach = Math.cos(look.elevation) / flat;
     wanted.set(visible.x * reach, rise, visible.z * reach).multiplyScalar(16.4);
-    if (sun.position.distanceTo(wanted) > SWEEP * 16.4) sun.position.copy(wanted);
+    if (sun.position.distanceTo(wanted) > SWEEP * 16.4) {
+      sun.position.copy(wanted);
+      beam(look.elevation, sun.shadow.camera).updateProjectionMatrix();
+    }
     sun.color.fromArray(look.sun);
     sun.intensity = look.power;
     fill.color.fromArray(look.sky);
@@ -114,8 +148,11 @@ export function createLight(scene) {
     desk.intensity = swap * (siren ? look.alarm : look.desk);
     return look;
   }
-  return { sun, update, horizon: HORIZON };
+  return { sun, update };
 }
+
+// These paint their lamps into one shared material, so nothing marks them as lit.
+const LAMPED = ['Hangar aircraft', 'Hangar frames'];
 
 // Only light sources survive the deck's blur. Everything else is a silhouette.
 function glows(material) {
@@ -150,14 +187,41 @@ function silhouettes() {
   return mesh;
 }
 
+// Daylight enters by the window alone. The hall trims its own sunlight against
+// the glass with a soft edge, so this opening is a little wider than the real
+// one and only stops the Sun reaching props through the walls.
+function shutter() {
+  const wall = new THREE.Shape(), glass = new THREE.Path();
+  wall.moveTo(-24, -9).lineTo(24, -9).lineTo(24, 12).lineTo(-24, 12);
+  for (let i = 0; i < 48; i++) {
+    const a = -2 * Math.PI * (i + .5) / 48, c = Math.cos(a), d = Math.sin(a);
+    const x = 5.82 * Math.sign(c) + 1.9 * c;
+    glass[i ? 'lineTo' : 'moveTo'](x, 2.94 + 1.03 * Math.sign(d) + 1.9 * d - .0104 * x * x);
+  }
+  glass.closePath();
+  wall.holes.push(glass);
+  // The second wall stands between the hall and the bay.
+  const bay = new THREE.Shape(), door = new THREE.Path();
+  bay.moveTo(-12, -4).lineTo(12, -4).lineTo(12, 9).lineTo(-12, 9);
+  door.moveTo(-4.6, -1).lineTo(-4.6, 5.6).lineTo(4.6, 5.6).lineTo(4.6, -1).closePath();
+  bay.holes.push(door);
+  const parts = [new THREE.ShapeGeometry(wall).translate(0, 0, -7.38), new THREE.ShapeGeometry(bay).translate(0, 0, 4.05)];
+  const mesh = new THREE.Mesh(mergeGeometries(parts), new THREE.MeshBasicMaterial());
+  for (const part of parts) part.dispose();
+  mesh.name = 'Daylight shutter';
+  mesh.layers.set(FIXED);
+  mesh.castShadow = true;
+  return mesh;
+}
+
 // The renderer culls by sphere, which keeps a merged wing, hall or cabinet
 // alive from almost anywhere. Test boxes for the large ones, once per frame.
 export function createVisibility(scene) {
   const items = [], frustum = new THREE.Frustum(), clip = new THREE.Matrix4(), below = new THREE.Box3();
   scene.updateMatrixWorld(true);
   scene.traverse(mesh => {
-    if (!mesh.isMesh || mesh.isSkinnedMesh) return;
-    if (mesh.isInstancedMesh || !mesh.frustumCulled) {
+    if (!mesh.isMesh || mesh.isSkinnedMesh || !mesh.layers.isEnabled(0)) return;
+    if (mesh.isInstancedMesh || mesh.isBatchedMesh || !mesh.frustumCulled) {
       if (glows(mesh.material)) mesh.layers.enable(MIRROR);
       return;
     }
@@ -167,7 +231,7 @@ export function createVisibility(scene) {
     const box = geometry.boundingBox.clone().applyMatrix4(mesh.matrixWorld);
     const size = geometry.boundingSphere.radius * mesh.matrixWorld.getMaxScaleOnAxis();
     // Inlays and contact shading lie in the mirror's own plane.
-    const mirrored = box.max.y > .06 && size > .09 && glows(mesh.material);
+    const mirrored = box.max.y > .06 && size > .09 && (glows(mesh.material) || LAMPED.includes(mesh.name));
     if (mirrored) mesh.layers.enable(MIRROR);
     if (size > .7) items.push({ mesh, mirrored, box, at: mesh.matrixWorld.clone() });
   });
@@ -217,13 +281,19 @@ export function createShadows(renderer, scene, sun) {
   quad.frustumCulled = false;
   const flat = new THREE.Camera();
   const casters = [];
+  // Rises whenever the part changes shape rather than place.
+  function edition(mesh) {
+    const { version } = mesh.geometry.attributes.position;
+    if (mesh.isBatchedMesh) return version + mesh._matricesTexture.version;
+    return mesh.isInstancedMesh ? version + mesh.instanceMatrix.version : version;
+  }
   scene.traverse(mesh => {
     if (!mesh.isMesh || !mesh.castShadow) return;
-    const { geometry } = mesh;
-    if (mesh.isInstancedMesh) mesh.computeBoundingSphere();
+    const { geometry } = mesh, many = mesh.isInstancedMesh || mesh.isBatchedMesh;
+    if (many) mesh.computeBoundingSphere();
     else if (!geometry.boundingSphere) geometry.computeBoundingSphere();
     casters.push({
-      mesh, sphere: mesh.isInstancedMesh ? mesh.boundingSphere : geometry.boundingSphere,
+      mesh, many, sphere: many ? mesh.boundingSphere : geometry.boundingSphere,
       at: new THREE.Matrix4(), shown: null, version: -1, moving: false, stale: false,
       now: new THREE.Vector4(), before: new THREE.Vector4(0, 0, 0, -1),
     });
@@ -257,7 +327,8 @@ export function createShadows(renderer, scene, sun) {
     const r = sphere.radius * mesh.matrixWorld.getMaxScaleOnAxis() + .05;
     probe.set(center, r + 1.2);
     center.applyMatrix4(shadow.matrix);
-    return out.set(center.x, center.y, r / 22, r / 16);
+    const { left, right, bottom, top } = shadow.camera;
+    return out.set(center.x, center.y, r / (right - left), r / (top - bottom));
   }
   function visible(frustum) {
     // Follow the caster's shadow a few metres down the beam as well.
@@ -299,13 +370,14 @@ export function createShadows(renderer, scene, sun) {
     }
     for (const caster of casters) {
       const { mesh } = caster, on = shown(mesh);
-      const version = mesh.geometry.attributes.position.version + (mesh.isInstancedMesh ? mesh.instanceMatrix.version : 0);
+      const version = edition(mesh);
       if (caster.shown === null) {
         caster.at.copy(mesh.matrixWorld);
         caster.version = version;
         caster.shown = on;
         locate(caster, caster.before);
       }
+      if (caster.many && version !== caster.version) mesh.computeBoundingSphere();
       const changed = on !== caster.shown || version !== caster.version;
       caster.stale = changed || drift(caster) > (caster.moving ? .004 : 1e-5);
       if (caster.stale && !caster.moving) caster.moving = rebuild = true;
@@ -363,7 +435,7 @@ export function createShadows(renderer, scene, sun) {
       mesh.layers.enable(MOVING);
       caster.before.copy(caster.now);
       caster.at.copy(mesh.matrixWorld);
-      caster.version = mesh.geometry.attributes.position.version + (mesh.isInstancedMesh ? mesh.instanceMatrix.version : 0);
+      caster.version = edition(mesh);
       caster.shown = shown(mesh);
     }
     if (any) submit(map, MOVING);

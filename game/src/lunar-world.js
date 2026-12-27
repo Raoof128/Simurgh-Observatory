@@ -19,6 +19,7 @@ export function createLunarWorld(renderer, environment, low = false) {
   camera.position.set(0, 1.6, 12);
   let disposed = false;
   const shadowEnabled = renderer.shadowMap.enabled;
+  const shadowType = renderer.shadowMap.type;
   const lights = createLunarLight(scene);
   const optics = createLunarOptics(renderer);
 
@@ -32,6 +33,9 @@ export function createLunarWorld(renderer, environment, low = false) {
     const ratio = Math.min(Math.max(window.devicePixelRatio || 1, low ? 1 : 1.18),
       low ? 1 : 1.65, Math.sqrt(pixelLimit / (width * height)));
     renderer.setDrawingBufferSize(width, height, ratio);
+    // The station's custom soft filter assumes all daylight enters through
+    // a window. The open lunar deck needs ordinary directional shadows.
+    renderer.shadowMap.type = THREE.PCFShadowMap;
     renderer.shadowMap.enabled = !low;
     lights.quality(low);
     optics.quality(low);
@@ -54,6 +58,7 @@ export function createLunarWorld(renderer, environment, low = false) {
     disposed = true;
     // The station owns the renderer and its environment across shift restarts.
     renderer.shadowMap.enabled = shadowEnabled;
+    renderer.shadowMap.type = shadowType;
     optics.dispose();
     scene.environment = null;
     releaseScene(scene);

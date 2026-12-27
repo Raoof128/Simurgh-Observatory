@@ -65,6 +65,14 @@ export function createOptics(renderer, scene) {
   if (!renderer.extensions.has('EXT_color_buffer_float')) return null;
   const { mesh: mirror, reflect } = deckReflection(scene);
   const dome = scene.getObjectByName('Orbital sunrise')?.material;
+  // Alpha says how solid the room is. Light added over the sky covers nothing.
+  scene.traverse(({ material }) => {
+    if (material?.blending !== THREE.AdditiveBlending) return;
+    material.blending = THREE.CustomBlending;
+    material.blendSrc = material.premultipliedAlpha ? THREE.OneFactor : THREE.SrcAlphaFactor;
+    material.blendDst = material.blendDstAlpha = THREE.OneFactor;
+    material.blendSrcAlpha = THREE.ZeroFactor;
+  });
   const view = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   const size = new THREE.Vector2();
   const extract = pass({ src: { value: null }, texel: { value: new THREE.Vector2() } }, /* glsl */`
@@ -135,7 +143,7 @@ export function createOptics(renderer, scene) {
       vec4 scene = texture2D(source, st);
       vec3 lit = scene.rgb + .42 * texture2D(haze, st).rgb;
       // Air scatters inside the room. Keep the sky behind it nearly clean.
-      lit += beam * texture2D(rays, st).r * mix(.14, 1., min(scene.a, 1.));
+      lit += beam * texture2D(rays, st).r * mix(.06, 1., min(scene.a, 1.));
       gl_FragColor = vec4(lit * aperture, 1.);
       #include <tonemapping_fragment>
       // A gentle contrast and chroma lift that leaves black and white in place.
@@ -214,7 +222,7 @@ export function createOptics(renderer, scene) {
     extract.uniforms.texel.value.set(1 / size.x, 1 / size.y);
     run(extract, hdr, a);
     const strength = aim(camera, sun, look.shafts);
-    finish.uniforms.beam.value.setRGB(1, .5, .16).multiplyScalar(strength * .32);
+    finish.uniforms.beam.value.setRGB(1, .5, .16).multiplyScalar(strength * .17);
     if (strength > .002) {
       const { elements } = camera.projectionMatrix;
       shafts.uniforms.lens.value.set(2 / elements[0], 2 / elements[5]);

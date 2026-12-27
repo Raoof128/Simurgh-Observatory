@@ -107,6 +107,9 @@ function* assemble(canvas, lowQuality) {
     const ratio = Math.min(Math.max(window.devicePixelRatio || 1, low ? 1 : 1.18), low ? 1 : 1.65,
       Math.sqrt(pixels / (width * height)));
     renderer.setDrawingBufferSize(width, height, ratio);
+    // The canvas size is rounded down but its viewport up. Binding it again
+    // makes them agree, so no quality change can stretch the view by a pixel.
+    renderer.setRenderTarget(null);
     camera.aspect = width / height;
     camera.fov = THREE.MathUtils.clamp(61 + (1.6 - camera.aspect) * 25, 61, 90);
     camera.updateProjectionMatrix();
@@ -157,10 +160,6 @@ function* assemble(canvas, lowQuality) {
     }
     scene.traverse(mesh => {
       if (mesh.material?.isMeshStandardMaterial) mesh.receiveShadow = true;
-    });
-    // The gallery shell casts as well, so daylight enters only by the window.
-    room.traverse(mesh => {
-      if (mesh.isMesh && !mesh.material.transparent) mesh.castShadow = true;
     });
     light.sun.castShadow = !lowQuality;
     const flock = createFlock(scene, instrument.perches);
@@ -217,7 +216,7 @@ function* assemble(canvas, lowQuality) {
       return terminals.press(id, landing, reduced) && landing;
     }
 
-    let look, daylight = light.horizon;
+    let look;
     function advance(time, step, tone, reduced) {
       const ambient = reduced ? 0 : time;
       sky.update(ambient, tone);
@@ -229,13 +228,12 @@ function* assemble(canvas, lowQuality) {
       instrument.update(time, state, lanes, tone, reduced);
       flock.update(time, step, tone, reduced, Math.tan(camera.fov * Math.PI / 360) * camera.aspect);
       lock.update(ambient, reduced ? 1 : step, locked, tone);
-      daylight = sky.sun ?? light.horizon;
-      look = light.update(tone, daylight);
+      look = light.update(tone, sky.sun);
       scene.updateMatrixWorld();
     }
     // Choose what this view needs and refresh the shadows that it can see.
     function prepare(view) {
-      const frustum = visibility.update(view, !lowQuality);
+      const frustum = visibility.update(view, Boolean(optics) && !lowQuality);
       if (!lowQuality) shadows.draw(frustum);
     }
     function draw(view) {
@@ -243,7 +241,7 @@ function* assemble(canvas, lowQuality) {
       const previous = renderer.toneMappingExposure;
       try {
         renderer.toneMappingExposure = look.exposure;
-        if (optics) optics.draw(view, lowQuality, look, daylight);
+        if (optics) optics.draw(view, lowQuality, look, sky.sun);
         else renderer.render(scene, view);
       } finally {
         renderer.toneMappingExposure = previous;
@@ -273,13 +271,14 @@ function* assemble(canvas, lowQuality) {
     const inspector = new THREE.PerspectiveCamera(lens.fov, 1, .1, 48);
     inspector.position.set(...lens.eye);
     inspector.lookAt(...lens.look);
+    // Parts thin themselves out for cameras that are not in the scene.
+    scene.add(inspector);
     function inspect(time, dt, reduced, shape) {
       const { width, height } = canvas;
       const view = frameLens(coverLens(lens, range, shape), width / height, shape);
       inspector.aspect = width / height;
       inspector.fov = view.fov;
       inspector.updateProjectionMatrix();
-      inspector.updateMatrixWorld();
       if (!disposed) {
         const step = THREE.MathUtils.clamp(dt, 0, .1);
         // A press that began before the panel opened still runs to its end.
