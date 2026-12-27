@@ -43,7 +43,6 @@ h1 {
   font:400 var(--letter)/.86 Georgia,serif; letter-spacing:.085em; color:var(--paper)
 }
 h1 span {
-  background:linear-gradient(#fffaf0 24%,#fff0cf 52%,#eec888 88%); background-clip:text; -webkit-text-fill-color:transparent;
   filter:drop-shadow(0 .015em .02em #01060ce6) drop-shadow(0 .03em .16em #01060cb3)
 }
 /* One line under the name, from the edge of the S to the edge of the H. */

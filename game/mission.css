@@ -111,7 +111,7 @@
 .mission-filing .mission-history {border:0}
 
 /* The hint scrolls into view together with the button that asked for it. */
-.mission-alert {scroll-margin-bottom:9rem; padding:.7em 1em; color:#ffe2c2; background:#4a2718; border:1px solid var(--copper); border-inline-start-width:6px; border-radius:3px; font-weight:480}
+.mission-alert {scroll-margin-bottom:9rem; padding:.7em 1em; color:#ffe2c2; background:#4a2718; border:1px solid var(--copper); border-radius:3px; font-weight:480}
 .mission-history {border-top:1px solid var(--line); color:#c3d3db}
 .mission-console summary,.mission-history summary {display:flex; align-items:center; gap:.7em; min-height:44px; cursor:pointer; list-style:none; font-size:var(--note); scroll-margin-top:5rem}
 summary::-webkit-details-marker {display:none}
@@ -176,7 +176,7 @@ summary::-webkit-details-marker {display:none}
 [data-practice] > p[role="status"] {font-size:1.12em; font-weight:500; color:#fff}
 [data-practice] > [data-relay="JOURNAL"] {justify-self:start}
 [data-result] {position:relative; padding:1rem 1.2rem 1rem 4.2rem}
-[data-practice] [data-result="safe"] {border:1px solid var(--ice); border-inline-start-width:6px; border-radius:3px; background:#103a47}
+[data-practice] [data-result="safe"] {border:1px solid var(--ice); border-radius:3px; background:#103a47}
 [data-result] strong {display:block; font-size:var(--title); font-weight:580; line-height:1.2}
 [data-result]::before {content:""; position:absolute; left:1.2rem; top:1.05rem; width:2rem; height:2rem; background:currentColor}
 [data-result="safe"]::before {clip-path:polygon(0 55%,14% 41%,37% 63%,86% 12%,100% 26%,37% 91%)}
@@ -184,8 +184,7 @@ summary::-webkit-details-marker {display:none}
 
 /* The intercom at the window rail has two voices and two equal answers. */
 #content:has(> .row [data-action="REJECT"]) > h3 {font-size:min(var(--signal),2.2rem); font-weight:540}
-#content:has(> .row [data-action="REJECT"]) > p {padding:.8rem 1rem; border-inline-start:3px solid var(--ice); background:#0a2031b3; color:var(--white)}
-#content:has(> .row [data-action="REJECT"]) > h3 + p {border-color:var(--copper)}
+#content:has(> .row [data-action="REJECT"]) > p {padding:.8rem 1rem; background:#0a2031b3; color:var(--white)}
 #content:has(> .row [data-action="REJECT"]) > [role="status"] {border:1px solid var(--gold); font-weight:480}
 #content:has(> .row [data-action="REJECT"]) > [role="status"]:empty {display:none}
 #content:has(> .row [data-action="REJECT"]) > .row {display:grid; grid-template-columns:repeat(auto-fit,minmax(13rem,1fr))}
