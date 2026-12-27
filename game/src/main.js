@@ -25,6 +25,8 @@ import { captions } from './captions.js';
 import { createCutaway } from './cutaway.js';
 import { glyph } from './glyphs.js';
 import { createHud } from './hud.js';
+import { createPreferences, renderSettings } from './settings.js';
+import { discovery, lead, latest, rack, settle, tile } from './rack.js';
 
 const $ = id => document.getElementById(id);
 const model = globalThis.SimGame;
@@ -38,11 +40,13 @@ let replay, approach, dismissBrief, moonWindow, moonbase, lunarWorld;
 let shutdownUntil = 0;
 const tasks = createLunarTasks();
 const incident = () => lunarWorld ? tasks.phase() !== 'secure' : !!breach;
+const prefs = createPreferences();
 // Small touch devices can opt into the reflection and shadow passes in Settings.
-let qualityLow = matchMedia('(pointer:coarse)').matches && innerWidth < 900;
+let qualityLow = prefs.detail ? prefs.detail === 'low' : matchMedia('(pointer:coarse)').matches && innerWidth < 900;
 const motion = matchMedia('(prefers-reduced-motion: reduce)');
-let reduced = motion.matches, sound = true;
-motion.addEventListener('change', event => { reduced = event.matches; dirty = true; });
+// A saved Full never overrules a system that asks for less motion.
+let reduced = motion.matches || prefs.motion === 'reduced', sound = true;
+motion.addEventListener('change', event => { reduced = event.matches || prefs.get('motion') === 'reduced'; dirty = true; });
 const cutaway = createCutaway();
 const hud = createHud({ panel, reduced: () => reduced });
 // Phones in either orientation read the trace from the compact pair of gates.
@@ -103,6 +107,7 @@ const audio = createAudio(movie, (name, text, key) => {
   $('radio').setAttribute('aria-hidden', String(panel.open));
 });
 const say = audio.say;
+for (const [key, level] of Object.entries(prefs.levels ?? {})) audio.setLevel(key, level);
 const circuit = createCircuit();
 const shift = createShift(model);
 const incursion = createIncursion(pose => {
@@ -126,6 +131,7 @@ const practice = createPractice({
 function toggleSound() {
   sound = !sound;
   audio.enable(sound);
+  prefs.set({ sound });
   for (const el of document.querySelectorAll('[data-sound]')) {
     el.textContent = sound ? 'Sound on' : 'Sound off';
     el.setAttribute('aria-pressed', String(sound));
@@ -135,6 +141,7 @@ for (const el of document.querySelectorAll('[data-sound]')) {
   el.setAttribute('aria-pressed', 'true');
   el.onclick = toggleSound;
 }
+if (prefs.sound === false) toggleSound();
 
 function updateMission() {
   const transfer = state.scene === 'solved' && !breach;
@@ -287,10 +294,12 @@ function jump(id) {
   closePanel();
   audio.cue('shutter');
 }
-function showMemory(play = false) {
-  label('h3', epilogue.title);
-  label('p', epilogue.body);
-  button('Play the window recording', audio.memory);
+function showMemory(play = false, parent = content) {
+  const sheet = label('article', '', parent);
+  sheet.className = 'page memory';
+  label('h3', epilogue.title, sheet);
+  label('p', epilogue.body, sheet);
+  button('Play the window recording', audio.memory, sheet);
   if (play) audio.memory();
 }
 
@@ -309,61 +318,75 @@ function historyEntry({ name, text, key }) {
   replayLine.setAttribute('aria-label', 'Replay ' + name + ' · ' + text);
   return item;
 }
-function radioHistory() {
-  const log = label('details', '');
+function radioHistory(parent = content) {
+  const log = label('details', '', parent);
   log.id = 'transmissions';
+  // A phone keeps the recordings in view and opens the radio on request.
+  log.open = !small.matches;
   const header = label('summary', 'Radio history', log);
   label('span', String(transmissions.length), header);
   const list = label('ol', '', log);
   for (const line of transmissions) list.prepend(historyEntry(line));
+  settle(list);
 }
-function drills() {
-  button('Receiver drills', () => practice.visit(state.scene === 'solved')).dataset.drills = '';
+function drills(parent = content) {
+  button('Receiver drills', () => practice.visit(state.scene === 'solved'), parent).dataset.drills = '';
 }
 function appendDecisions(record, entries) {
   // While this panel is open the only new topic can be the aftermath.
   const displayed = record.querySelectorAll('p').length;
   for (const entry of entries.slice(displayed)) {
     const row = label('p', '', record);
-    label('strong', entry.title + ' · ', row);
+    label('strong', entry.title + ' ', row);
     row.append(entry.body);
   }
+  record.querySelector('summary span').textContent = String(entries.length);
 }
-function decisions() {
-  const { guidance, entries } = shift.summary();
-  if (guidance) label('p', guidance);
+function decisions(parent = content) {
+  const { entries } = shift.summary();
   if (!entries.length) return;
-  const record = label('details', '');
+  const record = label('details', '', parent);
   record.dataset.shift = '';
-  record.className = 'mission-history';
-  label('summary', 'Decisions this shift', record);
+  label('span', '', label('summary', 'Decisions this shift', record));
   appendDecisions(record, entries);
 }
 function journal() {
   if (!active()) return;
   openPanel('Engineer’s log', true, 'log');
-  content.classList.add('journal');
-  label('small', 'CURRENT ORDER');
-  label('h3', $('goal').textContent);
-  label('p', $('detail').textContent);
-  radioHistory();
-  if (lunarWorld && tasks.phase() === 'secure') button('Read the last message', endLunar);
-  decisions();
-  if (!lunarWorld) drills();
-  const header = label('small', 'FLIGHT RECORDINGS    /    ' + found.size + ' OF 4');
-  header.className = 'log-divider';
-  for (const [id, log] of Object.entries(logs)) {
-    const entry = label(found.has(id) ? 'details' : 'div', '');
-    entry.className = 'entry';
-    const title = label(found.has(id) ? 'summary' : 'span', '', entry);
-    label('b', stations[id].name, title);
-    label('span', found.has(id) ? log.title : 'Unrecovered', title);
-    if (found.has(id)) label('p', log.body, entry);
+  const screen = label('div', '');
+  screen.className = 'folio log';
+  const { words, actions } = lead(screen, {
+    place: target, title: $('goal').textContent, detail: $('detail').textContent,
+  });
+  const { guidance } = shift.summary();
+  if (guidance) label('p', guidance, words).className = 'hint';
+  const last = lunarWorld && tasks.phase() === 'secure';
+  if (last) button('Read the last message', endLunar, actions).className = 'prime';
+  const chart = button('Open deck map', () => { closePanel(); map(); }, actions);
+  if (!last) chart.className = 'prime';
+
+  const board = label('div', '', screen);
+  board.className = 'board';
+  const complete = found.size === 4 && state.scene === 'solved';
+  const shelf = rack(board, {
+    found, breach, away: !!lunarWorld, still: reduced, open: complete ? null : latest(found),
+    find(id) {
+      closePanel();
+      map();
+      content.querySelector(`[data-jump="${id}"]`)?.focus();
+    },
+  });
+  if (complete) showMemory(false, shelf);
+  const ledger = label('div', '', board);
+  ledger.className = 'ledger';
+  radioHistory(ledger);
+  decisions(ledger);
+  if (!lunarWorld) {
+    const practiceRow = label('div', '', ledger);
+    practiceRow.className = 'practice';
+    drills(practiceRow);
+    label('span', 'Try a dispatch and check what the crew receives.', practiceRow);
   }
-  if (found.size === 4 && state.scene === 'solved') {
-    showMemory();
-  }
-  button('Open deck map', () => { closePanel(); map(); }).className = 'prime';
 }
 function guide() {
   if (!active()) return;
@@ -382,37 +405,32 @@ function pause() {
   mode = 'paused';
   audio.stop();
   openPanel('Shift paused', true, 'settings');
-  label('h3', 'Engineer’s field guide');
-  label('p', 'Move with WASD and hold Shift to run. Drag or use the arrow keys to look. Press F for mouse look and Esc to release it. On touchscreens, hold the directional buttons and swipe the view.');
-  label('p', 'Press E to inspect a nearby station. M opens the map. V turns you toward your objective. L opens the log. Your progress lasts until you restart or reload.');
-  const actions = label('div', '');
-  actions.className = 'row';
-  button('Resume', closePanel, actions).className = 'prime';
-  const volume = button(sound ? 'Sound on' : 'Sound off', toggleSound, actions);
-  volume.dataset.sound = '';
-  volume.setAttribute('aria-pressed', String(sound));
-  button(qualityLow ? 'Detail · Low' : 'Detail · High', event => {
-    qualityLow = !qualityLow;
-    (lunarWorld || world).resize(qualityLow);
-    event.currentTarget.textContent = qualityLow ? 'Detail · Low' : 'Detail · High';
-  }, actions);
-  button(reduced ? 'Motion · Reduced' : 'Motion · Full', event => {
-    reduced = !reduced;
-    event.currentTarget.textContent = reduced ? 'Motion · Reduced' : 'Motion · Full';
-  }, actions);
-  button('Restart…', confirmReset, actions);
-  createMixer(content, audio);
-  label('small', 'Fictional incident. Vega and Vesper use scripted dialogue and synthetic voices. Vesper speaks aloud at the lunar base.');
+  renderSettings(content, {
+    prefs, audio, resume: closePanel, restart: confirmReset,
+    sound: { on: () => sound, toggle: toggleSound },
+    detail: {
+      low: () => qualityLow,
+      toggle() { qualityLow = !qualityLow; (lunarWorld || world).resize(qualityLow); },
+    },
+    motion: { reduced: () => reduced, toggle() { reduced = !reduced; } },
+    room: { canvas, draw: () => draw(0) },
+  });
 }
 function confirmReset() {
   mode = 'paused';
   audio.stop();
   openPanel('Restart shift?');
-  label('p', 'This clears the investigation and your flight logs.');
-  const row = label('div', '');
+  const screen = label('div', '');
+  screen.className = 'restart';
+  const held = label('div', '', screen);
+  held.className = 'held';
+  for (const id of Object.keys(logs)) held.append(tile(id, found.has(id)));
+  label('p', 'This clears the investigation and your flight logs.', screen);
+  label('p', 'Your settings stay as they are.', screen);
+  const row = label('div', '', screen);
   row.className = 'row';
-  button('Keep playing', closePanel, row);
-  button('Clear and return to title', resetShift, row);
+  button('Keep playing', closePanel, row).className = 'prime';
+  button('Clear and return to title', resetShift, row).className = 'clears';
 }
 
 function resetShift() {
@@ -713,9 +731,7 @@ function use() {
     const fresh = !found.has(id);
     found.add(id);
     updateMission();
-    label('h3', logs[id].title);
-    label('p', logs[id].body);
-    label('small', 'Engineer’s journal  ·  ' + found.size + ' of 4 logs recovered');
+    discovery(content, { id, found, still: reduced });
     if (id === 'plane') {
       label('h3', 'Lunar transfer');
       if (state.scene === 'solved' && !breach) {

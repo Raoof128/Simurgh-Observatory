@@ -1,0 +1,93 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const { test } = require('node:test');
+const { clean, cover, createPreferences, dress, keep, parts, recall, scales } = require('../game/src/settings.js');
+
+function page() {
+  const style = new Map();
+  return { style: { setProperty: (key, value) => style.set(key, value), get: key => style.get(key) }, dataset: {} };
+}
+function disk(text = null) {
+  const kept = new Map(text === null ? [] : [['simurgh.last-slot.settings', text]]);
+  return { kept, open: () => ({ getItem: key => kept.get(key) ?? null, setItem: (key, value) => kept.set(key, value) }) };
+}
+
+test('saved settings are read back only when every value is one the game offers', () => {
+  const good = { scale: 1.3, backing: 'strong', hide: ['keys', 'bearing'], detail: 'low', motion: 'reduced', sound: false,
+    levels: { voice: .5, music: 0 } };
+  assert.deepEqual(clean(good), { ...good, hide: ['bearing', 'keys'] });
+  for (const junk of [null, undefined, 7, 'text', [], [good], true]) assert.deepEqual(clean(junk), {});
+  assert.deepEqual(clean({
+    scale: 40, backing: 'none', hide: 'keys', detail: 'ultra', motion: 1, sound: 'on',
+    levels: { voice: 2, music: -1, effects: NaN, ambience: '1', master: 1, toString: 1 },
+  }), {});
+  assert.deepEqual(clean({ hide: ['goal', 'keys', 'keys', '__proto__', null] }).hide, ['keys']);
+  assert.equal(clean(JSON.parse('{"__proto__":{"scale":1.5}}')).scale, undefined);
+});
+
+test('nothing about the shift can reach storage', () => {
+  const { kept, open } = disk();
+  keep(open, { scale: 1.15, found: ['plane'], scene: 'solved', breach: 'rail', name: 'pilot' });
+  assert.deepEqual([...kept.values()].map(JSON.parse), [{ scale: 1.15 }]);
+});
+
+test('blocked, damaged or oversized storage falls back without an error', () => {
+  const blocked = () => { throw new Error('SecurityError'); };
+  assert.deepEqual(recall(blocked), {});
+  assert.deepEqual(recall(() => undefined), {});
+  assert.doesNotThrow(() => keep(blocked, { scale: 1.5 }));
+  for (const text of ['{', 'null', '[]', '"x"', JSON.stringify({ scale: 1.5, pad: 'x'.repeat(4000) })]) {
+    assert.deepEqual(recall(disk(text).open), {}, text.slice(0, 20));
+  }
+  const root = page();
+  const prefs = createPreferences({ root, storage: blocked, contrast: false });
+  prefs.set({ scale: 1.5, backing: 'strong' });
+  assert.equal(root.style.get('--scale'), '1.5');
+  assert.equal(prefs.get('backing'), 'strong');
+});
+
+test('each choice reaches the page at once and survives a reload', () => {
+  const { open } = disk(), root = page();
+  const prefs = createPreferences({ root, storage: open, contrast: false });
+  // The defaults leave no attribute, which is how the display reads them.
+  assert.deepEqual([root.style.get('--scale'), root.dataset], ['1', {}]);
+  for (const scale of scales) {
+    prefs.set({ scale });
+    assert.equal(root.style.get('--scale'), String(scale));
+  }
+  prefs.set({ hide: ['keys', 'bearing'] });
+  prefs.set({ backing: 'strong' });
+  assert.deepEqual(root.dataset, { backing: 'strong', hide: 'bearing keys' });
+  const after = page(), next = createPreferences({ root: after, storage: open, contrast: false });
+  assert.deepEqual(after.dataset, root.dataset);
+  assert.equal(next.scale, 1.5);
+  next.set({ hide: [], backing: 'soft' });
+  assert.deepEqual(after.dataset, {});
+  prefs.set({ scale: 9 });
+  assert.equal(prefs.get('scale'), 1.5);
+});
+
+test('a system that asks for more contrast starts with the solid plate, and a saved choice wins', () => {
+  assert.equal(createPreferences({ root: page(), storage: disk().open, contrast: true }).backing, 'strong');
+  assert.equal(createPreferences({ root: page(), storage: disk('{"backing":"soft"}').open, contrast: true }).backing, 'soft');
+});
+
+test('no switch can take away the goal, the reticle, the prompt or the radio', () => {
+  assert.deepEqual(parts, {
+    bearing: 'Direction strip', slot: 'Slot counter', slab: 'Event plates', detail: 'Objective detail', keys: 'Key hints',
+  });
+  const root = page();
+  dress(root, { hide: Object.keys(parts) });
+  assert.equal(root.dataset.hide, 'bearing slot slab detail keys');
+});
+
+test('the sample window fills itself from the middle of any view', () => {
+  for (const [w, h] of [[1510, 849], [390, 844], [844, 390], [720, 405]]) {
+    const plate = { width: 720, height: 405 };
+    const [x, y, cw, ch] = cover({ width: w, height: h }, plate);
+    assert.ok(x >= -1e-9 && y >= -1e-9 && x + cw <= w + 1e-9 && y + ch <= h + 1e-9);
+    assert.ok(Math.abs(cw / ch - plate.width / plate.height) < 1e-9);
+    assert.ok(Math.abs(x * 2 + cw - w) < 1e-9 && Math.abs(y * 2 + ch - h) < 1e-9);
+  }
+});

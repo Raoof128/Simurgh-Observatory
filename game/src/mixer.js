@@ -1,13 +1,14 @@
-const channels = { voice: 'Voice', music: 'Music', effects: 'Effects', ambience: 'Ambience' };
+export const channels = Object.freeze({ voice: 'Voice', music: 'Music', effects: 'Effects', ambience: 'Ambience' });
 
-// The pause panel is rebuilt each time. Read the session mix without changing
+// The settings are rebuilt each time. Read the session mix without changing
 // the master sound switch or starting any players while the game is paused.
-export function createMixer(parent, audio) {
+export function createMixer(parent, audio, changed) {
   const levels = audio.levels();
   const mixer = document.createElement('details');
   mixer.className = 'audio-mixer';
+  mixer.open = true;
   const summary = document.createElement('summary');
-  summary.textContent = 'Audio mixer';
+  summary.textContent = 'Levels';
   mixer.append(summary);
 
   const reset = document.createElement('button');
@@ -39,6 +40,8 @@ export function createMixer(parent, audio) {
     }
     display();
     slider.addEventListener('input', apply);
+    // A drag ends in one change event, so storage is written once per move.
+    slider.addEventListener('change', () => changed?.(audio.levels()));
     reset.addEventListener('click', () => {
       slider.value = slider.max;
       apply();
@@ -46,6 +49,7 @@ export function createMixer(parent, audio) {
     label.append(name, slider, reading);
     mixer.append(label);
   }
+  reset.addEventListener('click', () => changed?.(audio.levels()));
   mixer.append(reset);
   parent.append(mixer);
 }
