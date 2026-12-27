@@ -625,7 +625,7 @@ export function createApproach(scene) {
   strip(amber, 30, .22, .1, 0, -7.55, -2.36, { pane: .8 });
   strip(candle, 13.6, .2, .1, 0, -10.8, -4.96, { pane: .8 });
   const keel = (name, w, top, tip, front, depth) =>
-    slab(name, [[-w, top], [0, top + 1.6], [w, top], [w * .34, top - 6], [0, tip], [-w * .34, top - 6]], front, depth, .12, { point: [top - 3, tip] });
+    slab(name, [[-w, top], [0, top + 1.6], [w, top], [w * .34, top - 6], [0, tip], [-w * .34, top - 6]], front, depth, .12, { point: [-13.6, -25] });
   keel('ivory', 3.5, -10.9, -23.6, -7.4, 3.4);
   keel('brass', 1.9, -10.6, -25, -7, 4.2);
   keel('lapis', .62, -11.4, -18, -6.8, 4.6);
