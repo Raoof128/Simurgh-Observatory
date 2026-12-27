@@ -1,334 +1,240 @@
+/* The flight. One visor hangs over the approach: speed on the left, the wings
+   in their ring, distance on the right. Every call has words and a shape. */
 #replay {
-  --edge: clamp(12px, 2.6vw, 54px);
-  --port: max(var(--edge), env(safe-area-inset-left));
-  --starboard: max(var(--edge), env(safe-area-inset-right));
-  --sill: max(3.6vh, 12px, env(safe-area-inset-bottom));
-  position: fixed;
-  inset: 0;
-  z-index: 4;
-  outline: none;
-  user-select: none;
-  -webkit-user-select: none;
-  touch-action: none;
-  font-family: "Outfit", system-ui, sans-serif;
-  color: #fff8ec;
-  text-shadow: 0 1px 4px #020712, 0 0 12px #020712;
-  --leg: var(--gold);
-  background: linear-gradient(#0107118c, transparent 19% 80%, #02060bb8);
+  --edge:clamp(12px,2.6vw,54px);
+  --port:max(var(--edge),env(safe-area-inset-left)); --starboard:max(var(--edge),env(safe-area-inset-right));
+  --sill:max(3.4svh,12px,env(safe-area-inset-bottom));
+  --octagon:polygon(30% 0,70% 0,100% 30%,100% 70%,70% 100%,30% 100%,0 70%,0 30%);
+  --frame:polygon(30% 0,70% 0,100% 30%,100% 70%,70% 100%,30% 100%,0 70%,0 30%,30% 0,34% 10%,10% 34%,10% 66%,34% 90%,66% 90%,90% 66%,90% 34%,66% 10%,34% 10%);
+  --tick:polygon(20% 52%,30% 42%,43% 55%,70% 26%,80% 36%,43% 75%);
+  --cross:polygon(28% 36%,36% 28%,50% 42%,64% 28%,72% 36%,58% 50%,72% 64%,64% 72%,50% 58%,36% 72%,28% 64%,42% 50%);
+  --leg:var(--gold); --plate:linear-gradient(150deg,#17395566,transparent 38%),#061422f2; --brass:#b99057;
+  position:fixed; inset:0; z-index:4; outline:none; touch-action:none; user-select:none; -webkit-user-select:none; color:#fff8ec;
+  background:linear-gradient(#01071180,transparent 22% 82%,#02060ba6)
 }
-#replay[data-destination="moon"] {
-  --leg: #abe7f6;
-  --ice: #a9ffe6;
-}
-#replay button { min-height: 44px; }
-#replay button:focus-visible { outline: 3px solid var(--ice); outline-offset: 4px; }
-.flight-pause, .flight-meter { position: absolute; top: var(--safe); }
-#replay .flight-pause {
-  right: var(--starboard);
-  padding: .5em .8em;
-  background: #07121ee0;
-  border: 1px solid #bed2da59;
-  box-shadow: none;
-  color: inherit;
-  font: 500 clamp(.95rem, 1.2vw, 1.15rem)/1.2 "Outfit", system-ui, sans-serif;
-  text-shadow: inherit;
-}
-#replay .flight-pause:hover { color: var(--gold); }
-#replay kbd {
-  display: inline-block;
-  padding: .26em .48em;
-  color: #fff5df;
-  font: 500 .91em/1.1 "Outfit", system-ui, sans-serif;
-  letter-spacing: .035em;
-  border-radius: 4px;
-  border: 1px solid #ffe7bfc9;
-  background: linear-gradient(#172534b8, #030910ae);
-  box-shadow: inset 0 -2px #ffcd7833, 0 2px 4px #0006;
-}
-.flight-pause kbd { margin-left: .45em; }
-#replay .flight-pause:hover kbd { border-color: currentColor; color: inherit; }
+#replay[data-destination="moon"] {--leg:#abe7f6}
 
+/* The ring hangs lower than the two gauges, in the gap between the station's
+   wings, so the visor never hides what the pilot is flying to. */
 .flight-meter {
-  left: var(--port);
-  display: grid;
-  grid-template-columns: 7.3em 7.1em;
-  align-items: center;
-  padding: .84em 1.05em .98em;
-  border-left: 2px solid var(--leg);
-  background: linear-gradient(100deg, #05111ef5, #08131ee0);
-  clip-path: polygon(0 0, 100% 0, 100% calc(100% - 1em), calc(100% - 1em) 100%, 0 100%);
-  gap: .65em 1.1em;
-  color: var(--gold);
-  font-size: clamp(.88rem, 1.9vh, 1.08rem);
-  line-height: 1.2;
-  pointer-events: none;
+  position:absolute; top:0; left:50%; transform:translateX(-50%); pointer-events:none; filter:drop-shadow(0 .4rem 1rem #0008);
+  display:grid; grid-template-columns:15rem auto 15rem; align-items:start; justify-items:center
 }
-/* The bracket marks the start of each destination's braking zone. */
-.flight-call, .flight-track { grid-column: 1 / -1; }
-.flight-call {
-  color: var(--leg);
-  font: 550 max(12px, .83em)/1.2 var(--mono);
-  letter-spacing: .08em;
-  white-space: pre;
+:is([data-phase=docked],[data-phase=missed]) .flight-meter {visibility:hidden}
+.flight-data {display:contents}
+.flight-gauge {
+  grid-row:1/3; justify-self:stretch; display:grid; grid-template-columns:auto 1fr; align-items:baseline; gap:.3rem .8rem;
+  padding:max(.7rem,env(safe-area-inset-top)) 1.2rem .5rem 1.5rem; line-height:1.1; background:var(--plate); border:1px solid var(--brass); border-top:0; corner-shape:bevel
 }
+.flight-speed {grid-column:1; margin-right:-2rem; padding-right:3rem; border-radius:0 0 0 1.5rem}
+.flight-range {grid-column:3; margin-left:-2rem; padding:max(.7rem,env(safe-area-inset-top)) 1.5rem .5rem 3rem; border-radius:0 0 1.5rem 0}
+.flight-gauge > span {font-size:1.05rem; font-weight:480; color:var(--steel)}
+.flight-gauge strong {justify-self:end; font-size:1.15rem; font-weight:520; color:var(--steel); font-variant-numeric:tabular-nums; white-space:nowrap}
+.flight-range > span {order:1; justify-self:end}
+.flight-range strong {justify-self:start}
+.flight-gauge b {font-size:2.2em; line-height:.95; font-weight:600; color:#fffaf0; letter-spacing:-.01em}
+.flight-track,.flight-call {grid-column:1/-1; order:2}
+/* The notch is the docking limit on the left and the braking point on the right. */
 .flight-track {
-  position: relative;
-  height: .27em;
-  background: linear-gradient(to left, #eba95666 var(--capture), #a6bbd13d var(--capture));
+  position:relative; width:100%; height:.55rem; overflow:hidden; background:#ffffff1f;
+  clip-path:polygon(.28rem 0,calc(100% - .28rem) 0,100% 50%,calc(100% - .28rem) 100%,.28rem 100%,0 50%)
 }
-.flight-track::after {
-  content: "";
-  position: absolute;
-  top: -.22em;
-  bottom: -.22em;
-  right: var(--capture);
-  width: 2px;
-  background: var(--gold);
+.flight-track::before {content:""; position:absolute; inset:0 0 0 var(--notch); background:repeating-linear-gradient(115deg,#ffce7c66 0 .2rem,transparent .2rem .42rem)}
+.flight-track::after {content:""; position:absolute; inset:0 auto 0 var(--notch); width:3px; margin-left:-1.5px; background:#fffaf0; box-shadow:0 0 0 2px #061422}
+.flight-progress {position:absolute; inset:0; transform-origin:left; background:var(--leg)}
+.on-runway .flight-speed .flight-progress {background:var(--copper)}
+.safe .flight-speed .flight-progress {background:var(--ice)}
+.flight-call {display:flex; align-items:center; gap:.5em; min-height:1.6rem; font-size:1.1rem; font-weight:540; white-space:nowrap}
+.flight-speed .flight-call {justify-self:end}
+.safe .flight-speed .flight-call {color:var(--ice)}
+.on-runway .flight-brake {
+  justify-self:start; padding:0 .9em 0 .6em; color:#201608; background:linear-gradient(#ffeabe,#ffcd7e); font-weight:640; border-radius:.45rem 2px; corner-shape:bevel
 }
-.flight-progress {
-  height: 100%;
-  transform-origin: left;
-  background: var(--leg);
-}
-.flight-data {
-  display: grid;
-  position: relative;
-  gap: .12em;
-  padding-left: 1em;
-  background: linear-gradient(transparent, #f4bf73aa 22% 78%, transparent) left center / 1px 100% no-repeat;
-}
-.flight-data::before {
-  content: "";
-  position: absolute;
-  top: 50%;
-  left: .5px;
-  width: .34em;
-  height: .34em;
-  transform: translate(-50%, -50%) rotate(45deg);
-  background: var(--night);
-  border: 1px solid var(--gold);
-}
-.flight-data span {
-  text-transform: uppercase;
-  font-size: max(.8em, 12px);
-  font-weight: 550;
-  letter-spacing: .14em;
-}
-.flight-data strong {
-  color: #fff9ed;
-  font: 550 1.27em/1.22 "Outfit", system-ui, sans-serif;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-.flight-data strong:first-of-type { margin-bottom: .36em; }
-.flight-dial, .flight-ring { display: grid; place-items: center; border-radius: 50%; }
-.flight-dial {
-  position: relative;
-  width: 100%;
-  aspect-ratio: 1;
-  background:
-    linear-gradient(#addcf34a, #addcf34a) center / 75% 1px no-repeat,
-    linear-gradient(#addcf34a, #addcf34a) center / 1px 75% no-repeat,
-    radial-gradient(circle, transparent 39%, #83cced36 40%, transparent 41%),
-    linear-gradient(145deg, #172f42, #05152a);
-  box-shadow: inset 0 0 0 1px #fdc17d87, inset 0 2px 8px #000c, 0 2px 10px #000a;
-}
-/* The long and short divisions share the same zero at the top of the dial. */
-.flight-dial::before, .flight-dial::after {
-  content: "";
-  position: absolute;
-  inset: 4%;
-  border-radius: inherit;
-  background: repeating-conic-gradient(from -1.5deg, #ffe4a6 0 3deg, transparent 3deg 30deg);
-  mask: radial-gradient(closest-side, transparent 81%, #000 83%);
-}
-.flight-dial::after {
-  background: repeating-conic-gradient(from -.8deg, #f3c98cbd 0 1.6deg, transparent 1.6deg 7.5deg);
-  mask: radial-gradient(closest-side, transparent 91%, #000 93%);
-}
-/* replay.js moves the marker one marker-width per safe radius. Keep the
-   ring border outside its box so the visual threshold stays calibrated. */
-.flight-ring {
-  width: 2em;
-  height: 2em;
-  box-shadow: 0 0 0 1.5px var(--ice), 0 0 0 3px #0009;
-}
-.flight-wings {
-  position: relative;
-  z-index: 1;
-  width: 1em;
-  height: 1em;
-  background: radial-gradient(circle, currentColor 0 27%, transparent 32%);
-  filter: drop-shadow(0 1px 2px #030812) drop-shadow(0 0 3px #030812);
-}
-.flight-wings::before, .flight-wings::after {
-  content: "";
-  position: absolute;
-  bottom: 40%;
-  left: 65%;
-  width: .72em;
-  height: .48em;
-  background: currentColor;
-  clip-path: polygon(0 64%, 46% 54%, 100% 0, 78% 65%, 47% 90%, 0 100%);
-}
-.flight-wings::after { left: auto; right: 65%; transform: scaleX(-1); }
-.flight-course, .flight-brake { white-space: nowrap; font-weight: 550; }
-.flight-course { text-align: center; }
-.flight-brake { color: #ecf4fd; }
-.aligned .flight-wings, .aligned .flight-course { color: var(--ice); }
-.on-runway .flight-brake { color: var(--gold); }
-.on-runway .flight-brake::before {
-  content: "";
-  display: inline-block;
-  width: .4em;
-  height: .4em;
-  margin: 0 .5em .13em 0;
-  transform: rotate(45deg);
-  background: currentColor;
-  box-shadow: 0 1px 3px #000a;
-}
+.on-runway .flight-brake::before {content:""; width:.62em; height:.62em; transform:rotate(45deg); background:currentColor}
 
-/* Leave the central approach and the analogue instruments unobstructed. */
-.flight-panel {
-  position: absolute;
-  inset: auto 0 0;
-  padding: clamp(2.5rem, 8vh, 6rem) var(--starboard) var(--sill) var(--port);
-  max-height: 62%;
-  overflow: auto;
-  touch-action: pan-y;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 2rem;
-  background: linear-gradient(transparent, #02070ef0 30%, #01050bf7);
+/* replay.js moves the wings by their own width for each safe radius, so the
+   ring must stay exactly twice as wide as they are. */
+.flight-dial {
+  grid-column:2; grid-row:1; position:relative; z-index:1; width:6.7em; aspect-ratio:1; margin-top:max(.35rem,env(safe-area-inset-top)); font-size:1.32rem;
+  display:grid; place-items:center; border-radius:50%;
+  background:
+    linear-gradient(#addcf340,#addcf340) center/78% 1px no-repeat,linear-gradient(#addcf340,#addcf340) center/1px 78% no-repeat,
+    radial-gradient(circle at 50% 32%,#1d4159,#05131f 72%);
+  box-shadow:inset 0 0 0 1px #d9b67c,inset 0 3px 12px #000a,0 0 0 .22em #061422
 }
-.flight-message { max-width: 39em; font-size: clamp(1rem, 1.25vw, 1.2rem); }
-.flight-panel h2 {
-  display: flex;
-  align-items: center;
-  gap: .46em;
-  margin: 0 0 .22em;
-  font: 520 1.65em/1.15 "Outfit", system-ui, sans-serif;
-  letter-spacing: .01em;
+.flight-dial::before {
+  content:""; position:absolute; inset:3%; border-radius:50%;
+  background:repeating-conic-gradient(from -1.2deg,#ffe4a6 0 2.4deg,transparent 2.4deg 45deg); mask:radial-gradient(closest-side,transparent 87%,#000 88%)
 }
-.flight-panel h2::before {
-  content: "";
-  width: .88em;
-  aspect-ratio: 1;
-  flex: none;
-  background: linear-gradient(115deg, #b97b36, #fff1b7 49%, #f1ad4f 58%, #b46222);
-  clip-path: polygon(50% 0, 57% 34%, 83% 17%, 66% 43%, 100% 50%, 66% 57%, 83% 83%, 57% 66%, 50% 100%, 43% 66%, 17% 83%, 34% 57%, 0 50%, 34% 43%, 17% 17%, 43% 34%);
+.flight-ring {position:relative; width:2em; height:2em; border-radius:50%; display:grid; place-items:center; box-shadow:0 0 0 .1em #fff6e4,0 0 0 .2em #02091199}
+.aligned .flight-ring {box-shadow:0 0 0 .17em var(--ice),0 0 .9em .1em #9cf0ed66}
+.flight-wings {position:relative; z-index:1; width:1em; height:1em; color:var(--gold); filter:drop-shadow(0 0 .12em #020911) drop-shadow(0 0 .12em #020911)}
+.aligned .flight-wings {color:var(--ice)}
+.flight-wings::before {
+  content:""; position:absolute; inset:-.05em -.62em; background:currentColor;
+  clip-path:polygon(0 12%,18% 24%,40% 42%,50% 34%,60% 42%,82% 24%,100% 12%,88% 48%,66% 70%,55% 74%,50% 100%,45% 74%,34% 70%,12% 48%)
 }
-.flight-panel p { margin: 0; line-height: 1.45; text-wrap: pretty; color: #e6e8ec; }
-#replay .flight-panel button {
-  flex: none;
-  padding: .84em 1.38em;
-  font: 620 clamp(1rem, 1.3vw, 1.25rem)/1.15 "Outfit", system-ui, sans-serif;
-  text-shadow: none;
-  color: #221807;
-  background: linear-gradient(115deg, #ffda8d, #ffedbf 50%, var(--gold));
-  border: 1px solid #fff9e3;
-  border-radius: 6px;
-  box-shadow: inset 0 -2px #bf6e30a6, 0 0 0 2px #b57737, 0 3px 6px #0008;
+/* One chevron, on the side to steer toward. */
+.flight-steer {
+  position:absolute; inset:calc(50% - .72em) calc(50% - .55em); background:var(--gold); opacity:0;
+  clip-path:polygon(0 0,40% 0,100% 50%,40% 100%,0 100%,58% 50%)
 }
-#replay .flight-panel button:hover { background: #fff3cd; }
-#replay .flight-panel button:active { background: var(--gold); }
-.flight-commands { display: flex; flex: none; align-items: center; gap: .9rem; }
-#replay .flight-panel .flight-assist, #replay .flight-manual {
-  background: #091928f0;
-  color: var(--ice);
-  box-shadow: none;
-  border: 1px solid #9fd9df99;
-  font-weight: 520;
+[data-steer=left] .flight-steer {opacity:1; transform:rotate(180deg) translateX(2.45em)}
+[data-steer=right] .flight-steer {opacity:1; transform:translateX(2.45em)}
+[data-steer=up] .flight-steer {opacity:1; transform:rotate(-90deg) translateX(2.45em)}
+[data-steer=down] .flight-steer {opacity:1; transform:rotate(90deg) translateX(2.45em)}
+.flight-course {
+  grid-column:2; grid-row:2; z-index:1; margin-top:.3rem; padding:.12em .7em .16em; text-align:center; font-size:1.45rem; line-height:1.15; font-weight:620; white-space:nowrap;
+  color:var(--gold); background:#061422e6; border-radius:.5rem 2px; corner-shape:bevel
 }
-#replay .flight-manual {
-  position: absolute;
-  bottom: var(--sill);
-  left: 50%;
-  transform: translateX(-50%);
-  white-space: pre;
-}
-#replay .flight-panel .flight-assist:hover, #replay .flight-manual:hover {
-  background: #183149;
-  border-color: var(--ice);
+.aligned .flight-course {color:var(--ice)}
+
+#replay button {min-height:44px}
+#replay kbd {font-size:1em}
+#replay .flight-pause {
+  position:absolute; top:max(.8rem,env(safe-area-inset-top)); right:var(--starboard); display:flex; align-items:center; gap:.6em;
+  padding:.4em .9em; font-size:1.05rem; background:#061422d9; box-shadow:none
 }
 .flight-keys {
-  position: absolute;
-  bottom: var(--sill);
-  left: 50%;
-  transform: translateX(-50%);
-  padding: .55em 3em;
-  white-space: pre;
-  font-size: clamp(.94rem, 1.15vw, 1.125rem);
-  letter-spacing: .015em;
-  background: linear-gradient(90deg, transparent, #020812d9 12% 88%, transparent);
+  position:absolute; bottom:var(--sill); left:50%; transform:translateX(-50%); display:flex; gap:.7rem; white-space:nowrap; font-size:1.12rem; font-weight:480
 }
-.flight-pad, [data-fly] { display: none; }
-@media (any-pointer: coarse), (max-width: 760px) {
-  .flight-keys, #replay .flight-pause kbd { display: none; }
-  .flight-pad, [data-fly=brake] {
-    display: grid;
-    position: absolute;
-    bottom: var(--sill);
-  }
-  .flight-pad { left: var(--port); grid-template-columns: repeat(3, 1fr); gap: 5px; }
+.flight-keys span {display:flex; align-items:center; gap:.6em; padding:.5em 1.1em .5em .55em; background:#061422d9; border:1px solid #b9905799; border-radius:var(--cut-small) 2px; corner-shape:bevel}
+.on-runway ~ .flight-controls .flight-keys span:last-child {color:#201608; background:linear-gradient(#ffeabe,#ffcd7e); border-color:#ffe8bb; font-weight:640}
+.on-runway ~ .flight-controls .flight-keys span:last-child kbd {color:inherit; background:none; border-color:currentColor}
+#replay .flight-manual {
+  position:absolute; bottom:var(--sill); left:50%; transform:translateX(-50%); white-space:nowrap; min-height:3.4rem; padding:.4em 1.2em;
+  font-size:1.12rem; font-weight:460; color:var(--paper); background:#061422e6
+}
+.flight-manual b {margin-left:.5em; font-weight:620; color:var(--gold)}
+
+/* Ready, paused and the two results share one plate. A result fills it. */
+.flight-panel {
+  position:absolute; bottom:var(--sill); left:50%; transform:translateX(-50%); width:min(100% - var(--port) - var(--starboard),64rem);
+  max-height:calc(100svh - 13.5rem); overflow:auto; touch-action:pan-y;
+  display:flex; align-items:center; gap:1.6rem; padding:1.3rem 1.7rem;
+  background:var(--plate); border:1px solid var(--brass); border-radius:var(--cut) 3px; corner-shape:bevel; box-shadow:0 1rem 3rem #0009
+}
+.flight-message {flex:1; min-width:0}
+.flight-panel h2 {margin:0; font-size:1.75rem; line-height:1.08; font-weight:560; color:var(--paper); text-wrap:balance}
+.flight-panel p {margin:.4rem 0 0; max-width:44em; font-size:1.05rem; line-height:1.42; color:#e2eaee; text-wrap:pretty}
+.flight-checks {display:flex; flex-wrap:wrap; gap:.3rem 1.6rem; margin:.6rem 0 0; padding:0; list-style:none; font-size:1.2rem; font-weight:560}
+.flight-checks li {display:grid; grid-template-columns:1.3em auto; align-items:center; column-gap:.5em}
+.flight-checks .pass {color:var(--ice)}
+.flight-checks .fail {color:var(--copper)}
+/* A pass is a filled plate with a tick. A failure is an open one with a cross. */
+.flight-checks li::before,.flight-checks li::after,.flight-seal::before,.flight-seal::after {content:""; grid-area:1/1; width:100%; aspect-ratio:1; background:currentColor; clip-path:var(--octagon)}
+.flight-checks .pass::after,[data-phase=docked] .flight-seal::after {background:var(--night); clip-path:var(--tick)}
+.flight-checks .fail::before,[data-phase=missed] .flight-seal::before {clip-path:var(--frame)}
+.flight-checks .fail::after,[data-phase=missed] .flight-seal::after {clip-path:var(--cross)}
+.flight-seal {flex:none; display:grid; width:3.2rem; color:var(--gold)}
+:is([data-phase=ready],[data-phase=paused]) .flight-seal::before {
+  background:linear-gradient(115deg,#b97b36,#fff1b7 49%,#f1ad4f 58%,#b46222);
+  clip-path:polygon(50% 0,57% 34%,83% 17%,66% 43%,100% 50%,66% 57%,83% 83%,57% 66%,50% 100%,43% 66%,17% 83%,34% 57%,0 50%,34% 43%,17% 17%,43% 34%)
+}
+:is([data-phase=ready],[data-phase=paused]) .flight-seal::after {display:none}
+:is([data-phase=docked],[data-phase=missed]) .flight-panel {animation:slab .22s cubic-bezier(.2,.8,.3,1) both}
+:is([data-phase=docked],[data-phase=missed]) h2 {font-size:var(--signal); font-weight:640; letter-spacing:-.01em}
+:is([data-phase=docked],[data-phase=missed]) .flight-seal {width:5.8rem}
+[data-phase=docked] :is(h2,.flight-seal) {color:var(--ice)}
+[data-phase=missed] :is(h2,.flight-seal) {color:var(--copper)}
+[data-phase=docked] .flight-panel {border-color:var(--ice)}
+[data-phase=missed] .flight-panel {border-color:var(--copper)}
+@keyframes slab {from {opacity:0; clip-path:inset(0 48%)} to {opacity:1; clip-path:inset(0)}}
+.flight-commands {display:flex; flex:none; align-items:center; gap:.8rem}
+#replay .flight-commands button {min-height:3.5rem; font-size:1.15rem; white-space:nowrap}
+#replay .flight-assist {color:var(--paper)}
+
+.flight-pad,[data-fly] {display:none}
+@media(any-pointer:coarse),(max-width:760px) {
+  .flight-keys,#replay .flight-pause kbd {display:none}
+  .flight-pad {display:grid; position:absolute; left:var(--port); bottom:var(--sill); grid-template-columns:repeat(3,1fr); gap:6px}
   #replay [data-fly] {
-    display: grid;
-    place-items: center;
-    width: clamp(44px, min(13vw, 14vh), 62px);
-    aspect-ratio: 1;
-    padding: 0;
-    touch-action: none;
-    border: 1px solid #eaba76c2;
-    border-radius: 7px;
-    background: linear-gradient(145deg, #182e40e8, #020b16de);
-    box-shadow: inset 0 -3px #efc17d24, 0 2px 6px #02050d80;
-    font-size: 1.4rem;
+    display:grid; place-items:center; width:clamp(48px,min(14vw,15svh),66px); aspect-ratio:1; padding:0; touch-action:none; font-size:1.5rem;
+    background:linear-gradient(145deg,#182e40e8,#020b16de)
   }
-  [data-fly=up] { grid-column: 2; }
-  [data-fly=left] { grid-column: 1; }
+  [data-fly=up] {grid-column:2}
+  [data-fly=left] {grid-column:1}
   #replay [data-fly=brake] {
-    width: clamp(92px, 27vw, 122px);
-    height: clamp(44px, min(13vw, 14vh), 62px);
-    aspect-ratio: auto;
-    right: var(--starboard);
-    font-size: 1rem;
-    color: var(--gold);
+    position:absolute; right:var(--starboard); bottom:var(--sill); width:clamp(104px,30vw,136px); height:clamp(56px,20svh,84px); aspect-ratio:auto;
+    font-size:1.25rem; font-weight:600; color:var(--gold)
   }
-  #replay [data-fly].held { background: var(--gold); color: var(--night); }
+  #replay .on-runway ~ .flight-controls [data-fly=brake] {background:linear-gradient(#ffeabe,#ffcd7e); color:#201608}
+  #replay [data-fly].held {background:#fffaf0; color:var(--night)}
 }
-@media (min-width: 601px) and (max-width: 960px) {
-  .flight-commands { flex-direction: column; align-items: stretch; }
+@media(max-width:760px) and (orientation:portrait) {
+  .flight-meter {width:100%; grid-template-columns:minmax(0,1fr) auto minmax(0,1fr)}
+  .flight-gauge {grid-template-columns:1fr; gap:.22rem; border-inline:0}
+  .flight-speed {padding:max(.6rem,env(safe-area-inset-top)) 2.6rem .5rem max(.8rem,env(safe-area-inset-left)); border-radius:0}
+  .flight-range {padding:max(.6rem,env(safe-area-inset-top)) max(.8rem,env(safe-area-inset-right)) .5rem 2.6rem; border-radius:0}
+  .flight-gauge > span,.flight-gauge strong,.flight-speed .flight-call {justify-self:start}
+  .flight-range > :is(span,strong,.flight-call) {justify-self:end}
+  .flight-range > :is(span,strong) {order:0}
+  .flight-dial {font-size:1.18rem}
+  .flight-gauge strong {font-size:.95rem}
+  .flight-gauge b {font-size:2.1em}
+  .flight-gauge > span,.flight-call {font-size:.95rem}
+  .flight-call {align-items:start; min-height:2.15rem; line-height:1.12}
+  .flight-speed .flight-call {width:5.6rem; white-space:normal}
+  .on-runway .flight-brake {align-items:center; min-height:1.7rem}
+  .flight-course {font-size:1.35rem}
+  #replay .flight-pause {top:calc(max(.6rem,env(safe-area-inset-top)) + 8.1rem)}
+  .flight-panel {display:grid; grid-template-columns:auto 1fr; gap:1rem; padding:1.1rem 1.1rem 1.2rem}
+  .flight-panel h2 {font-size:1.5rem}
+  :is([data-phase=docked],[data-phase=missed]) h2 {font-size:1.85rem}
+  :is([data-phase=docked],[data-phase=missed]) .flight-seal {width:4.4rem}
+  .flight-checks {font-size:1.08rem}
+  .flight-commands {grid-column:1/-1}
+  .flight-commands {flex-wrap:wrap}
+  #replay .flight-commands button {flex:1 1 auto; padding-inline:.6em}
 }
-@media (max-width: 600px), (max-height: 500px) {
-  .flight-meter { font-size: .8125rem; gap: .45em .75em; }
-  #replay .flight-pause { font-size: .875rem; padding: .42em; }
-  .flight-panel { padding-top: 2rem; gap: 1em; }
-  .flight-message { font-size: .92rem; }
-  .flight-panel h2 { font-size: 1.34em; }
-  #replay .flight-panel button { font-size: .94rem; padding: .7em 1em; }
+@media(max-width:360px) and (orientation:portrait) {
+  .flight-dial {font-size:.92rem}
+  .flight-speed {padding-right:2.3rem; padding-left:.6rem}
+  .flight-range {padding-left:2.3rem; padding-right:.6rem}
+  .flight-gauge {grid-template-columns:minmax(0,1fr)}
+  .flight-gauge b {font-size:1.7em}
+  .flight-range .flight-call {white-space:normal; text-align:right}
+  .on-runway .flight-brake {padding-inline:.45em; white-space:nowrap}
+  .on-runway .flight-brake::before {display:none}
+  .flight-panel {gap:.7rem; padding:.8rem .9rem .9rem}
+  .flight-panel h2,:is([data-phase=docked],[data-phase=missed]) h2 {font-size:1.45rem}
+  :is([data-phase=docked],[data-phase=missed]) .flight-seal,.flight-seal {width:2.6rem}
+  #replay .flight-commands button {min-height:2.9rem; font-size:1rem; padding-inline:.4em}
+  .flight-commands {gap:.5rem}
 }
-@media (max-width: 600px) {
-  .flight-panel { flex-direction: column; align-items: flex-start; }
-  .flight-commands { flex-wrap: wrap; gap: .75rem; }
-  #replay .flight-panel button { padding-inline: .8em; }
+@media(max-height:500px) {
+  .flight-meter {grid-template-columns:13rem auto 13rem}
+  .flight-gauge {gap:.15rem .6rem; padding-top:.25rem; padding-bottom:.25rem}
+  .flight-dial {font-size:.95rem}
+  .flight-gauge strong {font-size:.95rem}
+  .flight-gauge b {font-size:1.7em}
+  .flight-gauge > span,.flight-call {font-size:.92rem}
+  .flight-call {min-height:1.3rem}
+  .flight-course {margin-top:.15rem; font-size:1.1rem}
+  .flight-panel {max-height:calc(100svh - 9.4rem); padding:.7rem 1rem; gap:1rem}
+  .flight-panel h2 {font-size:1.3rem}
+  :is([data-phase=docked],[data-phase=missed]) h2 {font-size:1.6rem}
+  .flight-panel p {font-size:.95rem; line-height:1.3; margin-top:.2rem}
+  .flight-seal {width:2.4rem}
+  :is([data-phase=docked],[data-phase=missed]) .flight-seal {width:3.4rem}
+  .flight-checks {margin-top:.25rem; font-size:1rem}
+  #replay .flight-commands button {min-height:44px; font-size:1rem; padding-inline:.9em}
+  .flight-commands {gap:.5rem}
 }
-@media (max-width: 350px) {
-  #replay { --edge: 9px; }
-  #replay .flight-pause { min-width: 4.5em; }
+@media(max-height:500px) and (max-width:760px) {
+  #replay .flight-pause {top:calc(max(.25rem,env(safe-area-inset-top)) + 4.9rem)}
 }
-@media (max-height: 400px) {
-  .flight-panel { padding-top: 1rem; background: linear-gradient(#02070eb8, #01050bf7); }
-  .flight-meter { font-size: .78rem; }
+@media(max-height:330px) {
+  #replay:not([data-phase="flying"]) .flight-meter {display:none}
+  .flight-panel {max-height:calc(100svh - 1.5rem)}
 }
-@media (max-height: 360px) {
-  #replay:not([data-phase="flying"]) .flight-meter { display: none; }
-  .flight-meter { gap: .4em .7em; }
+@media(prefers-reduced-motion:reduce) {
+  .flight-panel {animation:none!important}
 }
-@media (forced-colors: active) {
-  .flight-ring { outline: 2px solid CanvasText; }
-  .flight-wings, .flight-wings::before, .flight-wings::after {
-    forced-color-adjust: none;
-    color: CanvasText;
-  }
+/* Forced colours keep the instruments' own dark faces and redraw the marks. */
+@media(forced-colors:active) {
+  .flight-dial,.flight-track,.flight-seal,.flight-checks li::before,.flight-checks li::after {forced-color-adjust:none}
+  .flight-seal,.flight-checks li::before,.flight-checks li::after {color:CanvasText!important}
+  .flight-checks .pass::after,[data-phase=docked] .flight-seal::after {background:Canvas}
+  .on-runway .flight-brake,.flight-keys span {background:Canvas!important}
 }

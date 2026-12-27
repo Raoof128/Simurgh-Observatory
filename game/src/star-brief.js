@@ -1,16 +1,18 @@
+import { glyph } from './glyphs.js';
+
 const pages = [
   {
-    source: 'Docking log',
+    source: 'Docking log', place: 'plane',
     title: 'Welcome back, engineer.',
     body: 'The clamps close around your ship. Through the glass, the Observatory’s twin wings are perfectly still. The next shift is already calling.',
   },
   {
-    source: 'Control',
+    source: 'Control', place: 'main',
     title: 'One dispatch left.',
     body: 'Control cancelled report A, but A still holds the last slot. The crew need report B to check their life support. Find out why the slot never cleared.',
   },
   {
-    source: 'Lunar data centre',
+    source: 'Lunar data centre', place: 'core',
     title: '“Please save C.”',
     body: 'Vesper, the caretaker on the Moon, wants to send a family recording. You recognise your mother’s footsteps. Nobody authorised the transmission.',
     order: 'Meet Vega at the main console.',
@@ -53,6 +55,31 @@ function drawSight(ctx, radius, page, time) {
     const a = start + i * turn / pages.length;
     arc(1.026, a + .05, a + turn / pages.length - .05, i === page ? paper : '#b79e7055', 2);
   }
+  // The three reports keep their own shape and letter wherever they appear.
+  function report(letter, x, y, size, ink) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.fillStyle = '#071827';
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 2.2 / radius;
+    ctx.beginPath();
+    if (letter === 'A') ctx.rect(-size, -size, 2 * size, 2 * size);
+    else if (letter === 'B') ctx.arc(0, 0, 1.1 * size, 0, turn);
+    else for (let i = 0; i < 4; i++) ctx.lineTo(1.42 * size * Math.cos(i * turn / 4), 1.42 * size * Math.sin(i * turn / 4));
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    if (letter === 'C') {
+      ctx.clip();
+      for (let i = -4; i <= 4; i++) if (i) line(i * .3 * size - size, size, i * .3 * size + size, -size, ink + '59');
+    }
+    ctx.fillStyle = ink;
+    ctx.font = '600 ' + 1.25 * size + 'px Outfit, system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(letter, 0, .07 * size);
+    ctx.restore();
+  }
   if (page === 0) {
     // Seven feathers per wing pick up the Observatory's stepped silhouette.
     for (const sign of [-1, 1]) {
@@ -60,49 +87,49 @@ function drawSight(ctx, radius, page, time) {
         const reach = sign * (.75 - .063 * i);
         const y = -.37 + i * .138;
         const heel = -.105 + i * .048;
-        line(sign * .13, heel, reach, y, i === 0 ? paper : gold, 1.6);
-        line(reach, y, reach * .78, y + .071, gold);
+        line(sign * .13, heel, reach, y, i === 0 ? paper : gold, 2.4);
+        line(reach, y, reach * .78, y + .071, gold, 1.5);
         line(reach * .78, y + .071, sign * .13, heel, '#d6ac68a3');
       }
     }
     line(0, -.65, 0, .67, '#b29a6b88');
-    arc(.155, 0, turn, gold, 1.5);
-    arc(.094, 0, turn, ice, 2);
-    arc(.044, 0, turn, paper, 2);
+    arc(.155, 0, turn, gold, 2.5);
+    arc(.094, 0, turn, ice, 3);
+    arc(.044, 0, turn, paper, 3);
   } else if (page === 1) {
-    // Two incoming routes converge on a single occupied aperture.
+    // One slot. A is cancelled and still sits in it. B waits outside.
     for (const s of [-1, 1]) {
-      const ink = s === 1 ? ice : gold;
-      const endpoint = s === 1 ? -.24 : -.082;
-      line(-.65, s * .34, -.37, s * .34, ink, 2);
-      line(-.37, s * .34, endpoint, s * -endpoint, ink, 2);
-      arc(.24, s * .78 - .22, s * .78 + .22, ink, 2);
+      line(-.02, s * .27, .54, s * .27, paper, 3);
+      line(.54, s * .27, .54, s * .13, paper, 3);
     }
-    arc(.12, 0, turn, gold, 2);
-    for (let i = 0; i < 5; i++) {
-      const x = .23 + i * .108;
-      line(x, 0, x + .051, 0, '#9be8e899');
+    line(-.02, -.27, -.02, .27, '#fff2d255', 1.5);
+    report('A', .26, 0, .17, gold);
+    report('B', -.5, 0, .15, ice);
+    for (let i = 0; i < 3; i++) {
+      const x = -.27 + i * .075;
+      line(x, -.045, x + .035, 0, ice, 2);
+      line(x + .035, 0, x, .045, ice, 2);
     }
-    line(.16, -.19, .16, .19, paper, 2);
-    line(-.04, 0, .04, 0, gold, 3);
+    for (let i = 0; i < 4; i++) line(.61 + i * .06, 0, .64 + i * .06, 0, '#fff2d288', 1.5);
   } else {
     // The crescent and the cadence of two short groups of footsteps.
     const moon = new Path2D();
-    moon.arc(0, -.17, .44, 0, turn);
-    moon.moveTo(.585, -.24);
-    moon.arc(.145, -.24, .44, 0, turn);
+    moon.arc(0, -.24, .4, 0, turn);
+    moon.moveTo(.54, -.31);
+    moon.arc(.14, -.31, .4, 0, turn);
     ctx.save();
     ctx.beginPath();
-    ctx.arc(0, -.17, .44, 0, turn);
+    ctx.arc(0, -.24, .4, 0, turn);
     ctx.clip();
     ctx.fillStyle = '#eee0bc';
     ctx.fill(moon, 'evenodd');
     ctx.restore();
+    report('C', .11, -.27, .13, '#ff9e73');
     for (let i = -48; i <= 48; i++) {
       const x = i * .014;
       const peak = Math.exp(-Math.abs((Math.abs(i) - 5) % 16 - 2) * .39);
       const h = .009 + peak * (.095 + .065 * Math.sin(i * 73));
-      line(x, .42 - h, x, .42 + h, ice);
+      line(x, .42 - h, x, .42 + h, '#ff9e73', 1.6);
     }
   }
   const pointer = start + .17 + time * .042 + page * turn / 3;
@@ -137,13 +164,18 @@ export function showStarBrief(host, reduced, finish) {
   script.setAttribute('aria-label', 'Dispatch story');
   script.id = 'brief-story';
   const source = add(script, 'div', 'brief-source');
+  const mark = add(source, 'span', 'brief-mark');
+  const origin = add(source, 'span', '');
+  const steps = add(source, 'span', 'brief-steps');
+  steps.setAttribute('role', 'img');
+  for (let i = 0; i < pages.length; i++) add(steps, 'i', '');
   const heading = add(script, 'h2', 'brief-heading');
   const body = add(script, 'p', 'brief-story');
   const order = add(script, 'p', 'brief-order');
   const controls = add(host, 'nav', 'brief-controls');
   controls.setAttribute('aria-label', 'Briefing controls');
   const back = add(controls, 'button', 'brief-back', 'Back');
-  const next = add(controls, 'button', 'brief-next', 'Next');
+  const next = add(controls, 'button', 'brief-next prime', 'Next');
   next.setAttribute('aria-describedby', script.id);
   const enter = add(controls, 'button', 'brief-enter', 'Enter station');
   enter.id = 'brief-finish';
@@ -206,7 +238,10 @@ export function showStarBrief(host, reduced, finish) {
     if (index < 0 || index >= pages.length) return;
     page = index;
     const item = pages[page];
-    source.textContent = '0' + (page + 1) + ' / 03   ·   ' + item.source;
+    mark.replaceChildren(glyph(item.place));
+    origin.textContent = item.source;
+    steps.setAttribute('aria-label', 'Page ' + (page + 1) + ' of ' + pages.length);
+    [...steps.children].forEach((step, i) => step.classList.toggle('on', i === page));
     heading.textContent = item.title;
     body.textContent = item.body;
     order.textContent = item.order || '';
@@ -214,6 +249,8 @@ export function showStarBrief(host, reduced, finish) {
     const focused = document.activeElement;
     back.disabled = page === 0;
     next.hidden = page === pages.length - 1;
+    // The last page has one way on, so the way in becomes the main button.
+    enter.classList.toggle('prime', next.hidden);
     script.scrollTop = 0;
     if (focused === next && next.hidden) enter.focus();
     if (focused === back && back.disabled) next.focus();

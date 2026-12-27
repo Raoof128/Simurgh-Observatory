@@ -309,6 +309,42 @@ function* assemble(canvas, lowQuality) {
       return { x: (width - cropWidth) / 2, y: (height - cropHeight) / 2, width: cropWidth, height: cropHeight };
     }
 
+    // The title's own lens. `box` is the place the page keeps for the wings, so
+    // the painting and the room behind it agree. The eye wanders slowly while
+    // the wings hold still, and only the room beyond them turns. The shift's
+    // mood is never touched, and Vega goes back to the waiting place each time.
+    const crown = { x: 2.043, y: 3.12, z: -1.32 }, eye = { x: 0, y: 1.6, z: 0, looking: true };
+    const welcome = { dawn: .62, alert: 0, homing: 0 };
+    const scenic = new THREE.PerspectiveCamera(45, 1, .1, 48);
+    scene.add(scenic);
+    function backdrop(clock, dt, reduced, box) {
+      if (disposed) return;
+      const step = THREE.MathUtils.clamp(dt, 0, .1);
+      eye.x = .3 * Math.sin(.09 * clock);
+      eye.z = 3.35 + .2 * (1 - Math.cos(.063 * clock));
+      const width = window.innerWidth, height = window.innerHeight;
+      const reach = box.width / (2 * crown.x), focal = reach * (eye.z - crown.z);
+      scenic.fov = 2 * THREE.MathUtils.radToDeg(Math.atan(height / 2 / focal));
+      scenic.setViewOffset(width, height, width / 2 - eye.x * reach - (box.left + box.width / 2),
+        height / 2 - (box.top + (crown.y - eye.y) * reach), width, height);
+      scenic.position.set(eye.x, eye.y, eye.z);
+      const { position, rotation } = vega.root, { x, z } = position, turn = rotation.y;
+      if (width > height) position.set(1.3, 0, 1.05);
+      else position.set(-1.27, 0, -.9);
+      rotation.y = Math.atan2(eye.x - position.x, eye.z - position.z);
+      // The first picture may be the only one, so Vega already looks up in it.
+      for (let i = dt ? 1 : 40; i--;) vega.animate(clock, dt ? step : .1, 0, false, welcome, eye);
+      advance(clock, step, welcome, reduced);
+      look.exposure *= 1.25;
+      look.shafts = .38;
+      prepare(scenic);
+      camera.visible = false;
+      draw(scenic);
+      camera.visible = true;
+      position.set(x, 0, z);
+      rotation.y = turn;
+    }
+
     // Everything a first frame would otherwise build one piece at a time with
     // the page frozen. Low and High need different shaders.
     let prepared = null, preparing = null;
@@ -335,7 +371,7 @@ function* assemble(canvas, lowQuality) {
     const ready = (calm = () => true) => preparing ??= prepareAll(calm).finally(() => { preparing = null; });
 
     const settled = () => mood.settled(state.scene, locked) && instrument.settled() && flock.settled() && horizon.settled();
-    return { ready, render, inspect, configure, setIncursion: horizon.set, snapMood: mood.snap, settled, resize, interact, dispose, renderer, camera, resetVega, environment: environment.texture };
+    return { ready, render, inspect, backdrop, configure, setIncursion: horizon.set, snapMood: mood.snap, settled, resize, interact, dispose, renderer, camera, resetVega, environment: environment.texture };
   } catch (error) {
     dispose();
     throw error;
