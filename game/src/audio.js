@@ -2,74 +2,131 @@ import { lines } from './lines.js';
 import { vesperLines } from './vesper.js';
 
 const effects = Object.freeze({
-  press: .45, step: .55, deny: .7, free: .8, reserve: .75, send: .75,
-  receive: .9, seal: .8, error: .65, success: .8, guide: .7, shutter: .7,
+  press: .55, step: .55, deny: .57, free: 1, reserve: .65, send: .72,
+  receive: 1, seal: .8, error: .70, success: .8, guide: 1, shutter: .7,
 });
 const local = Object.freeze({
-  foot1: .78, foot2: .61, lockdown: .89, unlock: .95, vesper: .86,
+  foot1: .78, foot2: .61, lockdown: .78, unlock: 1, vesper: .82,
+  brake: .82, dock: .86, buckle: .95,
 });
-const beds = ['music', 'room'];
 const has = (table, key) => typeof key === 'string' && Object.hasOwn(table, key);
 
-// Native media elements can stream local files without fetch or a server.
-// Each allowed URL owns at most one player, including repeated key presses.
+// Keep native media playback for file://. One envelope clock handles changing
+// targets, even when the player leaves a console halfway through a crossfade.
+function envelopes() {
+  const pending = new Map();
+  let frame;
+  function step(now) {
+    frame = undefined;
+    for (const [audio, ramp] of pending) {
+      const t = Math.min(1, Math.max(0, (now - ramp.start) / ramp.ms));
+      audio.volume = ramp.from + (ramp.to - ramp.from) * t;
+      if (t === 1) {
+        pending.delete(audio);
+        if (!ramp.to) audio.pause();
+      }
+    }
+    if (pending.size) frame = requestAnimationFrame(step);
+  }
+  function to(audio, level, ms) {
+    if (ms && pending.get(audio)?.to === level) return;
+    pending.delete(audio);
+    if (!ms || typeof requestAnimationFrame !== 'function' || audio.volume === level) {
+      audio.volume = level;
+      if (!level) audio.pause();
+      return;
+    }
+    pending.set(audio, { from: audio.volume, to: level, start: performance.now(), ms });
+    if (frame === undefined) frame = requestAnimationFrame(step);
+  }
+  function reset() {
+    if (frame !== undefined) cancelAnimationFrame(frame);
+    pending.clear();
+    frame = undefined;
+  }
+  return { to, cancel: audio => pending.delete(audio), reset };
+}
+
 export function createAudio(movie, caption) {
-  const players = new Map();
-  let enabled = false, scene = 'title', blurred = false;
-  let speaker = '', voice = null, timer = 0;
-  let distance = 0, left = true;
+  const players = new Map(), activeFX = new Map(), fade = envelopes();
+  const levels = { music: 1, ambience: 1, effects: 1, voice: 1 };
+  let enabled = false, scene = 'title', blurred = false, locked = false, reading = false;
+  let speech = null, voice = null, timer, distance = 0, left = true;
+  let thrust = null, coda = null;
   movie.muted = true;
 
-  function playable() {
-    return scene === 'play' && !blurred && !document.hidden;
-  }
-
+  const playable = () => scene === 'play' && !blurred && !document.hidden;
   function player(path) {
     if (!players.has(path)) {
-      try {
-        players.set(path, new Audio(path + '.mp3'));
-      } catch {
-        players.set(path, null);
-      }
+      try { players.set(path, new Audio(path + '.mp3')); }
+      catch { players.set(path, null); }
     }
     return players.get(path);
   }
 
   function pause(audio, rewind = true) {
     if (!audio) return;
+    fade.cancel(audio);
     try {
       audio.pause();
       if (rewind) audio.currentTime = 0;
-    } catch { /* No seekable samples yet. */ }
+    } catch { /* A decoder can fail before the first seekable sample. */ }
   }
 
-  function start(audio, level, loop = false) {
-    if (!audio) return;
+  function start(audio, level, loop = false, failure) {
     try {
       audio.volume = level;
       audio.loop = loop;
       if (!loop) audio.currentTime = 0;
-      if (!loop || audio.paused) audio.play()?.catch(() => {});
-    } catch { /* Text and controls remain available without a decoder. */ }
+      audio.play()?.catch(() => failure?.());
+    } catch { failure?.(); }
+  }
+
+  function bed(path, level, ms) {
+    const audio = level ? player(path) : players.get(path);
+    if (!audio) return;
+    if (level && audio.paused) start(audio, 0, true);
+    fade.to(audio, level, ms);
   }
 
   function mix() {
     if (!enabled || !playable()) return;
-    const gain = speaker === 'Vega' ? .34 : speaker ? .65 : 1;
-    for (const name of beds) start(player('plan/audio/' + name), .8 * gain, true);
+    const talking = !!voice;
+    const gain = talking ? .23 : speech?.enemy ? .38 : reading ? .47 : .77;
+    const ramp = talking ? 75 : 410;
+    const music = coda ? 0 : gain * levels.music;
+    bed('plan/audio/music', locked ? 0 : music, levels.music ? ramp : 0);
+    bed('game/assets/tension', locked ? music : 0, levels.music ? ramp : 0);
+    const room = thrust !== null ? 0 : (talking ? .32 : reading ? .6 : .82) * levels.ambience;
+    bed('plan/audio/room', room, levels.ambience ? ramp : 0);
+    if (coda) fade.to(coda, levels.music * (talking ? .29 : .74), ramp);
+    if (voice) fade.to(voice, levels.voice * .94, 0);
+    // Already playing latches and alarms also make space for a reply.
+    for (const [fx, base] of activeFX) {
+      if (fx.paused || fx.ended) activeFX.delete(fx);
+      else fade.to(fx, base * levels.effects * (talking ? .48 : 1), 55);
+    }
   }
 
   function clear() {
     clearTimeout(timer);
-    pause(voice);
-    voice = null;
-    if (speaker === 'Vesper') pause(players.get('game/assets/vesper'));
-    if (speaker) caption('', '');
-    speaker = '';
+    if (voice) {
+      voice.onended = voice.onerror = null;
+      pause(voice);
+      voice = null;
+    }
+    if (speech?.enemy) pause(players.get('game/assets/vesper'));
+    if (speech) caption('', '');
+    speech = null;
   }
 
   function silence() {
+    fade.reset();
     for (const audio of players.values()) pause(audio, !audio?.loop);
+    activeFX.clear();
+    if (voice) voice.onended = voice.onerror = null;
+    if (coda) coda.onended = coda.onerror = null;
+    coda = voice = thrust = null;
     distance = 0;
   }
 
@@ -80,27 +137,50 @@ export function createAudio(movie, caption) {
     else silence();
   }
 
-  function enable(on) {
-    enabled = on === true;
-    sync();
-  }
-
   function mode(name) {
     if (!['title', 'film', 'play', 'paused'].includes(name)) return;
     scene = name;
+    if (scene === 'title') locked = reading = false;
     sync();
   }
 
-  function cue(name) {
-    if (!enabled || !playable()) return;
-    const custom = has(local, name);
-    if (!custom && !has(effects, name)) return;
-    const level = (custom ? local : effects)[name];
-    const path = (custom ? 'game/assets/' : 'plan/audio/') + name;
-    start(player(path), level * (speaker === 'Vega' ? .53 : 1));
+  function setLevel(key, value) {
+    if (!has(levels, key) || !Number.isFinite(value)) return;
+    levels[key] = Math.max(0, Math.min(1, value));
+    // Some mobile media elements ignore volume. Zero must stop the player.
+    if (!levels.voice && voice) {
+      voice.onended = voice.onerror = null;
+      pause(voice);
+      voice = null;
+    }
+    if (!levels.effects) {
+      for (const fx of activeFX.keys()) pause(fx);
+      activeFX.clear();
+    }
+    if (!levels.music && coda) {
+      coda.onended = coda.onerror = null;
+      pause(coda);
+      coda = null;
+    }
+    if (key === 'effects' && thrust !== null) flight(thrust);
+    mix();
   }
 
-  function say(key, enemy = false) {
+  function cue(name) {
+    if (!enabled || !playable() || !levels.effects) return;
+    const custom = has(local, name);
+    if (!custom && !has(effects, name)) return;
+    const fx = player((custom ? 'game/assets/' : 'plan/audio/') + name);
+    if (!fx) return;
+    const base = (custom ? local : effects)[name];
+    activeFX.set(fx, base);
+    fade.cancel(fx);
+    start(fx, base * levels.effects * (voice ? .48 : 1));
+  }
+
+  // Only the active transmission owns the next line. A new action, blur or
+  // pause invalidates late decoder callbacks as well as the waiting reply.
+  function say(key, enemy = false, next = '', force = false) {
     if (!playable()) return;
     if (key === 'clear' || !key) {
       clear();
@@ -109,28 +189,88 @@ export function createAudio(movie, caption) {
     }
     const script = enemy ? vesperLines : lines;
     if (!has(script, key)) return;
+    if (!force && speech?.key === key && speech.enemy === enemy && (voice || enemy)) return;
     clear();
     const text = script[key];
-    speaker = enemy ? 'Vesper' : 'Vega';
-    caption(speaker, text);
-    mix();
+    const message = { key, enemy, next };
+    speech = message;
+    caption(enemy ? 'Vesper' : 'Vega', text, key);
     if (enemy) cue('vesper');
-    else if (enabled) {
+    else if (enabled && levels.voice) {
       voice = player('plan/audio/vega/' + key);
-      start(voice, .94);
+      if (voice) {
+        const finished = () => {
+          if (speech !== message || !voice) return;
+          voice.onended = voice.onerror = null;
+          voice = null;
+          mix();
+        };
+        voice.onended = voice.onerror = finished;
+        start(voice, .94 * levels.voice, false, finished);
+      }
     }
-    // Retain readable captions on mute, failed playback, and short recordings.
-    // Bound the extra time in case a decoder stalls or never signals ended.
+    mix();
     const deadline = performance.now() + 8000;
     function finish() {
+      if (speech !== message) return;
       if (voice && !voice.paused && !voice.ended && performance.now() < deadline) {
-        timer = setTimeout(finish, 150);
+        timer = setTimeout(finish, 120);
         return;
       }
       clear();
-      mix();
+      if (message.next && playable()) say(message.next);
+      else mix();
     }
-    timer = setTimeout(finish, Math.max(3200, 800 + text.length * 66));
+    timer = setTimeout(finish, Math.max(3000, 700 + text.length * 63));
+  }
+
+  function arrive(key) {
+    if (speech?.next === key) speech.next = '';
+    if (key !== 'welcome' && speech?.key === key && !speech.enemy) say('clear');
+  }
+
+  function flight(power) {
+    if (power !== null && !Number.isFinite(power)) return;
+    const wasFlying = thrust !== null;
+    thrust = power === null ? null : Math.max(0, Math.min(1, power));
+    const path = 'game/assets/motor';
+    if (thrust === null || !levels.effects || !enabled || !playable()) {
+      pause(players.get(path));
+    } else {
+      const motor = player(path);
+      if (motor) {
+        const level = (.42 + .48 * thrust) * levels.effects;
+        if (motor.paused) start(motor, 0, true);
+        motor.preservesPitch = false;
+        motor.playbackRate = .78 + .34 * thrust;
+        fade.to(motor, level, 100);
+      }
+    }
+    if (wasFlying !== (thrust !== null)) mix();
+  }
+
+  function memory() {
+    if (!playable()) return;
+    cue('buckle');
+    if (enabled && levels.music) {
+      if (coda) {
+        coda.onended = coda.onerror = null;
+        pause(coda);
+      }
+      const track = player('game/assets/remembrance');
+      if (track) {
+        coda = track;
+        const finish = () => {
+          if (coda !== track || track.onended !== finish) return;
+          track.onended = track.onerror = null;
+          coda = null;
+          mix();
+        };
+        track.onended = track.onerror = finish;
+        start(track, 0, false, finish);
+      }
+    }
+    say('memory', false, 'permission', true);
   }
 
   function tick(dt, speed) {
@@ -155,10 +295,11 @@ export function createAudio(movie, caption) {
   window.addEventListener('blur', () => { blurred = true; sync(); });
   window.addEventListener('focus', () => { blurred = false; sync(); });
   document.addEventListener('visibilitychange', sync);
-
   return Object.freeze({
-    enable, mode, say, cue, tick, transition,
-    talking: () => Boolean(speaker),
+    enable(on) { enabled = on === true; sync(); },
+    context(alert, panel) { locked = !!alert; reading = !!panel; mix(); },
+    levels: () => ({ ...levels }), setLevel, mode, say, arrive, cue, tick, transition, flight, memory,
+    talking: () => Boolean(speech),
     stop: () => mode('paused'),
   });
 }

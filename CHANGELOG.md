@@ -4,6 +4,38 @@
 
 ## 27 December 2026
 
+### Raouf: Visual edition, first integration
+
+This is work in progress on the `art/last-slot-edition` branch. The public build on `main` is unchanged.
+
+- The trace panel now shows the station’s own instrument, live, between the two saved records. The Left and Right arrow keys step back and forward.
+- On phones, upright or sideways, each record carries a compact gate instead. OpenAI Codex designed and tested that pair in its gameplay lab. At 390 × 844 the whole trace fits on one screen.
+- One tested mood now links the orbit, the deck and the instrument. Mechanisms finish their movement behind an open panel, and walking, flying and the trace share one motion setting.
+- After a successful handover the result sits low on the screen, leaving the sunrise and both wings in view.
+- The interface styles are split into title, HUD and journal files.
+- **Verification** · 75 automated tests passed. The full mission passed in Chromium at 1280 × 720 and 390 × 844. The landing test, Low quality, Firefox and WebKit have not been rerun on this revision.
+
+### The Gate and the three endings
+
+- Finishing Middle keeps the pilot at the Gate until **Check receivers** opens the archive. An early visit points back to the console. Vega skips recordings the player already found.
+- In the fictional rehearsal, trusting the credential gives Vesper control of the station. [The sequence](game/src/incursion.js) emits one attack per failed decision. Reduced motion goes directly to the aftermath. Leaving the window pauses the attack, and retrying clears it. The journal can receive the outcome while open.
+- The [station counter](game/src/slot.js) tracks the live reservation independently of the saved comparison. The [ending checks](tests/incursion.py) verify the timeline, dismissal, retry and isolation from the other choices. The 3D effects and counter display require the corresponding visual integration.
+
+### Recoverable repairs and receiver drills
+
+- A missed acknowledgement can now be investigated through **L → Receiver drills**. The optional exercises have ten paths through three situations. The sender and receiver keep separate state. Explore an in-flight cancellation or a duplicate delivery without changing the historical evidence.
+- **Decisions this shift** remembers the pilot’s first prediction, corrected diagnoses and dispatch choices. Back restores the evidence boundary for an unfinished timing.
+- Returning to the rover preserves the current wiring. Undo reverses a turn and Hint uses the current board. The tape reader distinguishes the wrong signature from an outdated revision.
+- [The circuit tests](tests/circuit.test.cjs) check all 16,384 orientations against a shortest-path search. [The browser exercise](tests/practice.py) covers muted keyboard and touch play, interrupted repairs, retries and a clean restart.
+
+### Radio, flight and score
+
+- Vega gained 11 recorded lines, bringing the total to 28. She now distinguishes the intercom from a visit to the window and gives directions to each missing log. Vesper’s ten messages follow her promise to the owner through all three endings.
+- **L → Radio history** replays up to 40 transmissions in the current shift. **Pause → Audio mixer** separates voice, effects, music and ambience. The [sound guide](plan/audio/README.md) covers the controls and credits.
+- Lockdowns change the score. The hangar simulator has a responsive engine, a brake and a docking sound. The sound of a loose buckle returns in the memorial scene.
+- Seven effects were remastered. Five now begin within 10–14 ms of the start of their files at the measured threshold of −45 dBFS. This measures the recordings alone. Device and browser latency vary.
+- **Verification** · 65 automated tests passed. Chromium runs at 1280 × 720 and 390 × 844 covered the mission, mix controls, muted captions, history, replay and restart. The landing test exercised a failed approach, braking and successful docking. The fixed-view player passed eight viewport runs, twelve pause trials and both archive fault tests.
+
 ### Offline artwork review · [76e178c](https://github.com/Raoof128/Simurgh-Observatory/commit/76e178ceba0319fb228997f448b16c94e82517ca)
 
 The [review](Art-review.html) pairs eight game captures with concept art and indexes all 32 original plates. The images travel with the game. Open the HTML file after extracting the whole folder to compare the designs with the geometry, materials and lighting seen from the player’s camera. The review shows where the team adapted the designs for movement and legibility.
@@ -19,7 +51,7 @@ The compass tracks the current objective. Open the [deck chart](game/views/chart
 - The [soundtrack](plan/audio/README.md) includes an original score, room tone, interaction cues and 17 spoken Vega lines. Vesper communicates through captions and a mechanical signal.
 - The [fixed-view edition](plan/prototype/index.html) remains playable. Both editions check the packaged record before accepting evidence. The [audit](plan/audit/README.md) documents what changed after the original storyboard tests.
 
-## Verification for this build
+## Earlier verification at the HUD milestone
 
 | Check | Observed result |
 |---|---|
