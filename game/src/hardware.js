@@ -10,8 +10,8 @@ export const ink = { brass: '#ffce7c', ivory: '#e9dfc8', dark: '#0b1a28' };
 
 // Colour, metalness, roughness, brushed grain, glaze, own light.
 export const finishes = {
-  graphite: [0x1a2a39, 0, .5, .12], shadow: [0x060a10, 0, .6], enamel: [0x12304a, 0, .16],
-  trim: [0xffce7c, 1, .26, .16], alloy: [0x5a6a78, .85, .36, .3], ceramic: [0xe6d9bd, 0, .3],
+  graphite: [0x081624, 0, .5, .12], shadow: [0x010204, 0, .9], enamel: [0x0e2940, 0, .36],
+  trim: [0xf0b45e, 1, .3, .16], alloy: [0x465462, .85, .38, .3], ceramic: [0xa3977e, 0, .36],
   hose: [0x10141a, 0, .7],
 };
 // Engraving keeps a faint light of its own so it can be read in a dark bay.
@@ -60,7 +60,8 @@ export function createSheet(width, height) {
       x += w + 6;
     }
   }
-  // Two cells every device needs: a crossed screw head and the one girih band.
+  // Cells every device needs: the girih band, a crossed screw head and the
+  // corners of an engraved outline.
   function stock(y) {
     cell('band', 0, y, 1024, 40, (w, h) => {
       const count = Math.round(w / h);
@@ -82,6 +83,13 @@ export function createSheet(width, height) {
       ctx.fillStyle = '#050a10';
       ctx.fillRect(w * .2, w / 2 - 2, w * .6, 4);
       ctx.fillRect(w / 2 - 2, w * .2, 4, w * .6);
+    });
+    cell('frame', 34, y + 46, 28, 28, w => {
+      ctx.strokeStyle = '#71879a';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.roundRect(2, 2, w - 4, w - 4, 11);
+      ctx.stroke();
     });
   }
   function print() {
@@ -144,10 +152,10 @@ export function createHardware(kit, veil, art) {
   }
 
   // Face plate with a dark two millimetre gap round it. Holes show their walls.
-  function panel(w, h, { x = 0, y = 0, z = 0, r = .018, depth = .009, edge = 'trim', holes = [], fixed = true, name = 'graphite' } = {}) {
+  function panel(w, h, { x = 0, y = 0, z = 0, r = .018, depth = .009, edge = 'trim', bevel = .003, holes = [], fixed = true, name = 'graphite' } = {}) {
     const outline = round(w, h, r, 3, x, y);
     kit.loft('shadow', outline, [[.0025, z + .0008], [-.004, z + .0008]]);
-    kit.slab(name, outline, depth, { edge, holes, at: [0, 0, z] });
+    kit.slab(name, outline, depth, { edge, bevel, holes, at: [0, 0, z] });
     for (const hole of holes) {
       kit.sheet('shadow', hole, z + .001);
       kit.loft('alloy', hole, [[0, z + depth], [0, z + .001]], { shade: .7 });
@@ -158,14 +166,22 @@ export function createHardware(kit, veil, art) {
   // Aligned slats inside one recess.
   function vent(w, h, { x = 0, y = 0, z = 0, margin = .045, top = 0, title = null, em = .05 } = {}) {
     const n = Math.round((h - .048) / .044), mid = y - top / 2;
-    const hole = round(w - 2 * margin, h, .018, 3, x, mid);
+    const hole = round(w - 2 * margin, h, .006, 2, x, mid);
     const face = panel(w, h + 2 * margin + top, { x, y, z, holes: [hole], edge: 'alloy' });
     for (let i = 0; i < n; i++) kit.slab('alloy', round(w - 2 * margin - .03, .02, .004, 1), .0075, { at: [x, mid + (i - (n - 1) / 2) * .044, z + .001], shade: .8 });
     if (title) mark(title, em, x, y + (h + margin) / 2, face);
   }
-  // A thin engraved outline with one heading, set to one left edge.
+  // A thin engraved outline with one heading, set to one left edge. The line is
+  // printed, so it stays whole when it is narrower than a pixel. Only the
+  // corners keep the shape of their cell; the sides are drawn out between them.
   function group(w, h, title, { x = 0, y = 0, z = 0, em = .02 } = {}) {
-    kit.loft('alloy', round(w, h, .006, 2, x, y), [[0, z + .0006], [-.0016, z + .0006]]);
+    const g = new THREE.PlaneGeometry(w, h, 3, 3), { position, uv } = g.attributes, [u0, v0, u1, v1] = art.frame;
+    for (let i = 0; i < 16; i++) {
+      const column = i % 4, row = i >> 2, inset = k => k % 3 ? .007 : 0, share = k => k % 3 ? .5 : k / 3;
+      position.setXY(i, (column < 2 ? -1 : 1) * (w / 2 - inset(column)), (row < 2 ? 1 : -1) * (h / 2 - inset(row)));
+      uv.setXY(i, u0 + (u1 - u0) * share(column), v1 + (v0 - v1) * share(row));
+    }
+    veil.add('engraved', g, { at: [x, y, z + .0007] });
     if (title) mark('<' + title, em, x - w / 2 + .011, y + h / 2 - .008 - em * .5, z);
   }
   // Three named positions on one slot. The blade lies flush in the slot, because
@@ -187,7 +203,8 @@ export function createHardware(kit, veil, art) {
     turn('graphite', [[.106, 0], [.106, .01]]);
     turn('trim', [[.106, .01], [.101, .015]]);
     turn('graphite', [[.101, .015], [.089, .015], [.0862, .012], [.0862, 0]]);
-    turn(lamp, [[.0862, .003], [.0772, .003]]);
+    turn('shadow', [[.0862, .001], [.0745, .001]]);
+    turn(lamp, [[.0826, .003], [.0784, .003]]);
     turn('alloy', [[.0745, 0], [.0745, .024]]);
     turn('trim', [[.0745, .024], [.0745, .029], [.0695, .034], [.06, .034], [.057, .031], [.057, .028]]);
     turn('enamel', [[.057, .028], [0, .028]]);
