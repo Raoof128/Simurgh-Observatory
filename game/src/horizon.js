@@ -61,22 +61,18 @@ const placing = /* glsl */ `
   }
 `;
 
-// One slab: a ragged plate with a level top, broken walls and a narrower root.
+// One slab: a piece of a continent with a level top, bays and headlands round
+// its edge, a thin crust and a narrower root.
 function slab({ bearing, arc, size, thick, lift, spin, delay, upper = false, seed }) {
-  const next = sequence(seed), corners = 7 + Math.floor(next() * 3), split = 5, points = corners * split;
-  const long = 1.2 + .4 * next(), heading = (next() - .5) * 1.2;
-  const corner = Array.from({ length: corners }, (_, i) => {
-    const a = (i + .55 * (next() - .5)) / corners * Math.PI * 2, reach = size * (.78 + .42 * next());
+  const next = sequence(seed), points = 96, long = 1.25 + .3 * next(), heading = (next() - .5) * .8;
+  const waves = [2, 3, 5, 8, 13, 21, 34].map((n, i) => [n, next() * Math.PI * 2, .20 / (1 + i * .62)]);
+  const outline = Array.from({ length: points }, (_, i) => {
+    const a = i / points * Math.PI * 2;
+    const reach = size * (.86 + waves.reduce((sum, [n, phase, gain]) => sum + gain * Math.sin(n * a + phase), 0) * .62);
     const x = Math.cos(a) * reach * long, y = Math.sin(a) * reach / long;
     return [x * Math.cos(heading) - y * Math.sin(heading), x * Math.sin(heading) + y * Math.cos(heading)];
   });
-  // Crust parts along straight joints with small ledges between them.
-  const outline = Array.from({ length: points }, (_, i) => {
-    const from = corner[Math.floor(i / split)], to = corner[(Math.floor(i / split) + 1) % corners], t = i % split / split;
-    const ledge = i % split ? .085 * (next() - .5) : 0;
-    return [lerp(from[0], to[0], t) * (1 + ledge), lerp(from[1], to[1], t) * (1 + ledge)];
-  });
-  const layers = [[1, 0], [.99, -.30], [.90, -.62], [.62, -1]];
+  const layers = [[1, 0], [.985, -.34], [.90, -.66], [.70, -1]];
   const rings = layers.map(([wide, deep]) => outline.map(([x, y]) => {
     const rough = deep ? 1 + .13 * (next() - .5) : 1;
     return [x * wide * rough, y * wide * rough, thick * deep * (deep ? 1 + .35 * (next() - .5) : 1)];
@@ -107,24 +103,11 @@ function slab({ bearing, arc, size, thick, lift, spin, delay, upper = false, see
 }
 
 const pieces = [
-  // Earth's own crust. The largest slabs stand where the wings leave the glass
-  // open, and lean toward the station so that their coasts still show.
-  { bearing: -.46, arc: 50, size: 5.4, thick: 1.7, lift: 4.6, spin: [.44, -.16, .10], delay: .02, seed: 11 },
-  { bearing: -.33, arc: 60, size: 4.0, thick: 1.4, lift: 7.2, spin: [.30, .22, -.2], delay: .12, seed: 23 },
-  { bearing: .47, arc: 48, size: 6.6, thick: 2.1, lift: 5.8, spin: [.42, .20, -.08], delay: .04, seed: 37 },
-  { bearing: .32, arc: 60, size: 4.4, thick: 1.6, lift: 10.0, spin: [.50, -.24, .3], delay: .14, seed: 41 },
-  { bearing: .00, arc: 54, size: 4.8, thick: 1.7, lift: 8.0, spin: [.36, .10, .2], delay: .10, seed: 59 },
-  { bearing: -.57, arc: 56, size: 1.3, thick: .7, lift: 6.2, spin: [.8, .5, .4], delay: .24, seed: 53 },
-  { bearing: .57, arc: 56, size: 1.7, thick: .8, lift: 10.0, spin: [.6, .9, .2], delay: .28, seed: 67 },
-  { bearing: .42, arc: 54, size: 1.1, thick: .6, lift: 13.0, spin: [.9, -.7, .5], delay: .34, seed: 71 },
-  { bearing: -.40, arc: 54, size: 1.0, thick: .5, lift: 9.2, spin: [-.8, -.5, .1], delay: .34, seed: 83 },
-  // The other world sheds fewer and darker ones. The nearest hangs between the
-  // two rings, the only clear glass in the middle of a tall screen.
-  { bearing: .01, arc: 26, size: 2.1, thick: .9, lift: .9, spin: [.34, -.22, .1], delay: .05, upper: true, seed: 151 },
-  { bearing: -.13, arc: 38, size: 3.4, thick: 1.3, lift: 3.2, spin: [.36, .24, .1], delay: .12, upper: true, seed: 101 },
-  { bearing: .42, arc: 36, size: 4.8, thick: 1.8, lift: 3.8, spin: [.34, -.24, -.1], delay: .06, upper: true, seed: 113 },
-  { bearing: .12, arc: 40, size: 1.4, thick: .7, lift: 4.6, spin: [.7, .6, .2], delay: .3, upper: true, seed: 127 },
-  { bearing: -.44, arc: 37, size: 2.4, thick: 1.1, lift: 2.4, spin: [.5, .4, .3], delay: .2, upper: true, seed: 131 },
+  // Few enough to be counted, and large enough to be countries.
+  { bearing: -.31, arc: 54, size: 9.5, thick: 1.9, lift: 6.0, spin: [.17, -.13, .06], delay: .02, seed: 11 },
+  { bearing: .30, arc: 50, size: 12., thick: 2.3, lift: 7.2, spin: [.20, .15, -.05], delay: .06, seed: 37 },
+  { bearing: .04, arc: 64, size: 7.5, thick: 1.6, lift: 10.4, spin: [.24, .05, .12], delay: .14, seed: 59 },
+  { bearing: .06, arc: 34, size: 6.4, thick: 1.5, lift: 1.9, spin: [.13, -.12, .06], delay: .04, upper: true, seed: 101 },
 ];
 
 function slabs(shared) {
@@ -160,7 +143,7 @@ function slabs(shared) {
     fragmentShader: /* glsl */ `
       uniform sampler2D clouds, surface;
       uniform vec3 sun;
-      uniform float approach;
+      uniform float approach, rift;
       varying vec3 at;
       varying vec4 rest;
       varying vec2 kind;
@@ -187,19 +170,20 @@ function slabs(shared) {
           float dry = smoothstep(.2, .6, ground.a);
           vec3 paint = mix(vec3(.012, .022, .034), pow(ground.rgb, vec3(1.8)) * .62, dry);
           paint = mix(paint, vec3(.66) * mix(.4, 1., cloud.g), cloud.r);
-          color = paint * (beam * (.10 + .50 * facing) + vec3(.030, .038, .052));
+          color = paint * (beam * (.03 + .22 * facing) + vec3(.012, .016, .023));
         } else {
           // Broken rock. Heat gathers toward the root that left the ground last.
           float layer = .5 + .5 * sin(rest.z * 21. + rest.x * .9 + rest.y * .7);
           vec3 rock = mix(vec3(.012, .010, .010), vec3(.026, .020, .017), layer);
           color = rock * (beam * (.10 + .9 * facing) + .05);
           float deep = clamp(-rest.z, 0., 1.);
-          color += vec3(1.05, .29, .045) * pow(deep, 7.) * mix(.7, .10, rest.w) * (kind.y > .5 ? .4 : 1.);
+          color += vec3(1.05, .29, .045) * pow(deep, 7.) * .5 * (1. - smoothstep(.45, 1., rift)) * (kind.y > .5 ? .4 : 1.);
         }
-        color += beam * brink * (.012 + .30 * warm);
+        color += beam * brink * (.03 + .30 * warm);
         float value = dot(color, vec3(.27, .60, .13));
         float heat = smoothstep(-.12, .42, (color.r - color.b) / max(color.r + color.b, .0001));
-        color = mix(color, value * mix(vec3(.80, 1.00, 1.36), vec3(1.72, .86, .36), heat), .72 * approach);
+        heat *= smoothstep(.004, .09, value);
+        color = mix(color, value * mix(vec3(.84, 1.00, 1.28), vec3(1.42, .93, .50), heat), .84 * approach);
         gl_FragColor = vec4(max(color, 0.), 1.);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -294,7 +278,8 @@ function fissures(shared) {
         // A thin seam of heat with a faint spill, brighter where the ground gapes.
         float x = path.y * path.y, gape = .35 + .65 * shelf(path.x * .9 + 7.);
         float heat = (exp(-x * 26.) + .10 * (1. - x) * (1. - x)) * gape;
-        gl_FragColor = vec4(vec3(1.5, .43, .072) * open * heat * mix(1., .6, crack), 0.);
+        vec3 hot = mix(vec3(1.7, .50, .09), vec3(4.2, 2.4, 1.0), exp(-x * 60.));
+        gl_FragColor = vec4(hot * open * heat * (1. - smoothstep(.55, 1., rift)), 0.);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`,
@@ -325,9 +310,9 @@ function lance(shared) {
       ${placing}
       void main() {
         vec3 line = mat3(viewMatrix) * normalize(settle(turned(landing, turn), 0., vec3(0.), false));
-        vec3 p = (viewMatrix * vec4(0., 2.12, -1.86, 1.)).xyz + line * position.x;
+        vec3 p = (viewMatrix * vec4(0., 2.345, -1.57, 1.)).xyz + line * position.x;
         vec3 side = normalize(cross(line, p) + vec3(0., 1e-6, 0.));
-        float wide = .055 + .0062 * max(-p.z, 0.);
+        float wide = (.062 + .0078 * max(-p.z, 0.)) * mix(.30, 1., smoothstep(0., .9, position.x));
         across = vec2(position.y, position.x);
         gl_Position = projectionMatrix * vec4(p + side * position.y * wide, 1.);
         gl_Position.z = min(gl_Position.z, gl_Position.w * .99983);
@@ -338,7 +323,7 @@ function lance(shared) {
       void main() {
         float x = across.x * across.x;
         float core = smoothstep(.055, .0, x), halo = pow(max(0., 1. - x), 5.);
-        vec3 light = vec3(3.4, 2.5, 1.6) * core + vec3(.62, .25, .075) * halo;
+        vec3 light = vec3(5.2, 4.3, 3.2) * core + vec3(.66, .38, .19) * halo;
         gl_FragColor = vec4(light * blast, 0.);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -374,7 +359,8 @@ export function createHorizon(scene, { sky, instrument } = {}) {
     for (const mesh of [parts.shade, parts.slabs, parts.fissures]) mesh.layers.disable(MIRROR);
     parts.shade.visible = approach.value > 0;
     parts.slabs.visible = rift.value > 0;
-    parts.fissures.visible = crack.value > 0;
+    // The fault is cold at the end, and a cold seam gives no light.
+    parts.fissures.visible = crack.value > 0 && rift.value < 1;
     parts.lance.visible = blast.value > 0;
     instrument?.hold?.(wingsFor(pose));
   }

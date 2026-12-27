@@ -624,11 +624,13 @@ function glass(uniforms) {
         lit = mix(lit, metal, shaft);
         cover = mix(cover, 1., shaft);
 
-        // Vesper's hold runs from the root to the tip and leaves a bare outline.
+        // Vesper's hold runs from the root to the tip. The light goes out and the
+        // glass clears, so a thin outline stands against whatever lies behind it.
         float grip = place.x < 0. ? hold.y : hold.z;
         grip = smoothstep(t - .12, t + .12, grip * 1.24 - .12);
-        lit = mix(lit, lit * vec3(.10, .09, .09) + vec3(.34, .30, .27) * rimLead * .5, grip);
-        cover = mix(cover, max(cover, body * .93), grip);
+        float wire = max(rimLead, rimTrail * .5);
+        lit = mix(lit, body * vec3(.0010, .0014, .0022) + wire * vec3(.150, .165, .190), grip);
+        cover = mix(cover, max(body * .12, wire * .6), grip);
 
         gl_FragColor = vec4(max(lit, 0.), cover);
         #include <tonemapping_fragment>
