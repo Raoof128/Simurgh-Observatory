@@ -1,0 +1,139 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { Scene, Vector3, Matrix4, Quaternion } = require('three');
+
+const STEP = 1 / 60;
+async function load() {
+  const [{ createFlight, createFlock }, { createInstrument }, { HOMECOMING }] = await Promise.all([
+    import('../game/src/flock.js'), import('../game/src/instrument.js'), import('../game/src/mood.js'),
+  ]);
+  const { perches } = createInstrument(new Scene());
+  return { createFlight, createFlock, HOMECOMING, perches };
+}
+const eachBird = (flight, visit) => {
+  for (let i = 0; i < flight.count; i++) visit(i);
+};
+
+test('thirty birds end on thirty separate perches', async () => {
+  const { createFlight, HOMECOMING, perches } = await load();
+  const flight = createFlight(perches), at = new Vector3();
+  assert.equal(flight.count, 30);
+  assert.equal(new Set(flight.order).size, 30);
+  eachBird(flight, i => {
+    flight.place(i, HOMECOMING, at);
+    assert.ok(at.distanceTo(perches[flight.order[i]]) < 1e-9);
+    assert.ok(flight.touch[i] > 9 && flight.touch[i] < 14, 'the last breath belongs to birds at rest');
+    assert.ok(flight.leave[i] < flight.touch[i]);
+  });
+});
+
+test('landings run from the lowest feather outward and up', async () => {
+  const { createFlight, perches } = await load();
+  const flight = createFlight(perches);
+  for (let i = 1; i < flight.count; i++) {
+    const before = perches[flight.order[i - 1]], here = perches[flight.order[i]];
+    assert.ok(flight.touch[i] > flight.touch[i - 1]);
+    assert.ok(here.feather <= before.feather);
+    if (here.feather === before.feather) assert.ok(here.t >= before.t);
+  }
+});
+
+test('every path is finite, continuous and flown at a believable speed', async () => {
+  const { createFlight, HOMECOMING, perches } = await load();
+  const flight = createFlight(perches), here = new Vector3(), last = new Vector3();
+  eachBird(flight, i => {
+    flight.place(i, 0, last);
+    for (let t = STEP; t <= HOMECOMING + STEP; t += STEP) {
+      flight.place(i, t, here);
+      assert.ok(Number.isFinite(here.x + here.y + here.z), `bird ${i} at ${t}`);
+      const speed = here.distanceTo(last) / STEP;
+      assert.ok(speed < (here.z > -7.4 ? 9 : 18), `bird ${i} at ${t.toFixed(2)} s flies ${speed.toFixed(1)} m/s`);
+      last.copy(here);
+    }
+  });
+});
+
+test('nobody is flown into, and the flock stays above the deck and console', async () => {
+  const { createFlight, HOMECOMING, perches } = await load();
+  const flight = createFlight(perches), at = new Vector3(), eye = new Vector3(0, 1.6, 1.45);
+  eachBird(flight, i => {
+    for (let t = 0; t <= HOMECOMING; t += STEP) {
+      flight.place(i, t, at);
+      assert.ok(at.distanceTo(eye) > 1.6, `bird ${i} at ${t.toFixed(2)}`);
+      if (at.z > -8.2) assert.ok(at.y > 1.3 && at.y < 5.4 && Math.abs(at.x) < 6, `bird ${i} at ${t.toFixed(2)}`);
+    }
+  });
+});
+
+test('scrubbing in any order gives the same pose as playing through', async () => {
+  const { createFlock, HOMECOMING, perches } = await load();
+  const played = createFlock(new Scene(), perches), scrubbed = new Scene();
+  const other = createFlock(scrubbed, perches);
+  const scene = new Scene(), flock = createFlock(scene, perches);
+  const root = scene.children[0], birds = root.children[0], lights = root.children[1];
+  const copy = scrubbed.children[0];
+  assert.equal(root.visible, false);
+  for (let t = 0; t <= 9.5; t += STEP) flock.update(t, STEP, { homing: t }, false);
+  flock.update(0, STEP, { homing: 9.5 }, false);
+  for (const homing of [15, 2, HOMECOMING, 0, 9.5]) other.update(99, 0, { homing }, false);
+  assert.ok(played.settled());
+  assert.deepEqual(copy.children[0].instanceMatrix.array, birds.instanceMatrix.array);
+  assert.deepEqual(copy.children[0].geometry.attributes.pose.array, birds.geometry.attributes.pose.array);
+  for (const name of ['position', 'along', 'power']) {
+    const { array } = lights.geometry.attributes[name];
+    assert.ok(array.every(Number.isFinite), name);
+    assert.deepEqual(copy.children[1].geometry.attributes[name].array, array);
+  }
+});
+
+test('the birds are hidden before B is home and after a rewind', async () => {
+  const { createFlock, HOMECOMING, perches } = await load();
+  const scene = new Scene(), flock = createFlock(scene, perches), [root] = scene.children;
+  for (const homing of [0, undefined, NaN, -3]) {
+    flock.update(1, STEP, { homing }, false);
+    assert.equal(root.visible, false);
+    assert.ok(flock.settled());
+  }
+  flock.update(1, STEP, { homing: 6 }, false);
+  assert.ok(root.visible && !flock.settled());
+  flock.update(1, STEP, { homing: 0 }, false);
+  assert.ok(!root.visible && flock.settled());
+  flock.update(1, STEP, { homing: HOMECOMING }, false);
+  assert.ok(root.visible && flock.settled());
+});
+
+test('no bird shows at the first instant and all thirty show at rest', async () => {
+  const { createFlock, HOMECOMING, perches } = await load();
+  const scene = new Scene(), flock = createFlock(scene, perches);
+  const birds = scene.children[0].children[0];
+  const matrix = new Matrix4(), at = new Vector3(), turn = new Quaternion(), size = new Vector3();
+  const spans = homing => {
+    flock.update(0, STEP, { homing }, false);
+    return Array.from({ length: birds.count }, (_, i) => {
+      birds.getMatrixAt(i, matrix);
+      matrix.decompose(at, turn, size);
+      return size.x;
+    });
+  };
+  assert.ok(spans(1e-6).every(span => span < 1e-6));
+  assert.ok(spans(HOMECOMING).every(span => span > .14 && span < .27));
+});
+
+test('reduced motion shows the settled birds at once and redraws nothing after', async () => {
+  const { createFlock, HOMECOMING, perches } = await load();
+  const scene = new Scene(), flock = createFlock(scene, perches), still = new Scene();
+  createFlock(still, perches).update(0, STEP, { homing: .1 }, true);
+  flock.update(0, STEP, { homing: HOMECOMING }, false);
+  const a = scene.children[0].children[0].instanceMatrix, b = still.children[0].children[0].instanceMatrix;
+  assert.deepEqual(a.array, b.array);
+  const { version } = a;
+  for (let i = 0; i < 9; i++) flock.update(i, STEP, { homing: HOMECOMING }, false);
+  assert.equal(a.version, version);
+});
+
+test('an instrument without perches needs no flock', async () => {
+  const { createFlock, HOMECOMING } = await load();
+  const scene = new Scene(), flock = createFlock(scene, []);
+  flock.update(0, STEP, { homing: HOMECOMING }, false);
+  assert.equal(scene.children[0]?.visible ?? false, false);
+});
