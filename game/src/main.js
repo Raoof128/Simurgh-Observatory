@@ -386,8 +386,8 @@ function confirmReset() {
 function displayMission() {
   cutaway.describe(model.lanes(state), spentSlots(state));
   renderMission(content, state, dispatch, archiveOK, cutaway.figure, { compact: small.matches, reduced });
-  // Leave the wings in view when the shift ends. The panel moves to the lower edge.
-  panel.classList.toggle('vista', state.scene === 'solved');
+  // Both consequences play out in the window, so their results move to the lower edge.
+  panel.classList.toggle('vista', state.scene === 'solved' || (state.scene === 'outcome' && state.policy === 'IGNORE'));
   dirty = true;
   const connect = content.querySelector('[data-action="ARCHIVE"]');
   if (connect && !archiveOK) {
