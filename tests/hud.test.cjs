@@ -1,0 +1,268 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const { test } = require('node:test');
+const v8 = require('node:v8');
+const vm = require('node:vm');
+const model = require('../plan/prototype/model.js');
+const { stations, objective, available } = require('../game/src/stations.js');
+const { lunarStops } = require('../game/src/lunar-motion.js');
+const { slotStatus } = require('../game/src/slot.js');
+const { places } = require('../game/src/glyphs.js');
+const {
+  VIEW, wrap, heading, bearing, offset, slotView, eventView, stepView, createEvents, createScale,
+} = require('../game/src/hud.js');
+
+const close = (a, b, message) => assert.ok(Math.abs(a - b) < 1e-6, message ?? `${a} is not ${b}`);
+
+test('turning until a place is ahead brings its mark to the middle of the scale', () => {
+  for (const spots of [stations, lunarStops]) {
+    for (const [id, { fx, fz }] of Object.entries(spots)) {
+      for (const [x, z] of [[0, 3.35], [-5, -1], [4, 9]]) {
+        // The same turn that Vega gives the pilot.
+        const yaw = Math.atan2(x - fx, z - fz);
+        close(wrap(bearing(fx - x, fz - z) - heading(yaw)), 0, id);
+        // A target to the pilot's right is right of the middle.
+        assert.ok(wrap(bearing(fx - x, fz - z) - heading(yaw + .3)) > 0, id);
+      }
+    }
+  }
+  close(heading(0), 0);
+  close(heading(-Math.PI / 2), 90);
+  // Yaw keeps its sign over whole turns, so both ends of the range must agree.
+  close(wrap(heading(5) - heading(5 - 2 * Math.PI)), 0);
+  for (const angle of [-540, -180, 180, 540]) assert.equal(wrap(angle), -180);
+});
+
+test('an objective outside the window waits at the nearer end and keeps its side behind the pilot', () => {
+  assert.equal(offset(12, 54), 12);
+  assert.equal(offset(-90, 54), -54);
+  assert.equal(offset(90, 54), 54);
+  assert.equal(offset(-178, 54, 1), 54);
+  assert.equal(offset(178, 54, -1), -54);
+  assert.equal(offset(-160, 54, 1), -54);
+});
+
+test('every scene shows the slot in words and never a free seat or a C', () => {
+  const todo = [model.initial()], seen = new Set(), words = new Set();
+  const actions = ['USE', 'PAIR', 'EXTRA', 'QUEUE', 'WITHDRAW', 'RELEASE', 'RETRY', 'ARCHIVE', 'LEFT', 'RIGHT',
+    'EARLY', 'MIDDLE', 'LATE', 'STEP', 'BACK', 'CHECK', 'BRIGHT', 'DENIED', 'FILE', 'TRACE', 'SHUTDOWN',
+    'IGNORE', 'ISOLATE', 'AGAIN'];
+  while (todo.length) {
+    const state = todo.pop(), key = JSON.stringify(state);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const view = slotView(slotStatus(state));
+    words.add(state.scene + ' ' + view.holder + ' ' + view.word);
+    assert.equal(view.word.toLowerCase(), view.status);
+    assert.match(view.label, /^Last slot, (held by A|frozen with A|spent on [AB])$/);
+    for (const action of actions) todo.push(model.step(state, action));
+  }
+  const scenes = ['deck', 'approved', 'pair', 'extra', 'queue', 'comparison', 'gate', 'trace', 'proof', 'contain'];
+  assert.deepEqual([...words].sort(), [...scenes.map(scene => scene + ' A Held'),
+    'outcome A Frozen', 'outcome A Spent', 'solved B Spent'].sort());
+});
+
+test('an unknown or impossible slot shows nothing at all', () => {
+  for (const slot of [undefined, null, {}, slotStatus({}), slotStatus({ scene: 'solved', policy: 'IGNORE' }),
+    { holder: 'C', status: 'held' }, { holder: 'A', status: 'free' }, { holder: '', status: 'spent' },
+    { holder: 'A', status: 'toString' }]) assert.equal(slotView(slot), null);
+});
+
+test('every station event has a plate with the same words and a mark that exists', () => {
+  const words = ['Lab sealed', 'Order recovered', 'Lab powered', 'Return sealed', 'Crossing open',
+    'Slot spent · A', 'Slot spent · B', 'Slot frozen · A', 'Log recovered'];
+  const source = require('node:fs').readFileSync(require.resolve('../game/src/slot.js'), 'utf8');
+  for (const [, text] of source.matchAll(/return '([A-Z][a-z]+ [a-z]+)/g)) {
+    assert.ok(words.some(word => word.startsWith(text)), 'No plate for ' + text);
+  }
+  for (const word of words) {
+    const event = eventView(word, 'fuel');
+    assert.equal(event.words, word);
+    assert.equal(event.text + (event.token && ' · ' + event.token), word);
+    if (event.token) assert.equal(event.tone, 'slot');
+    else assert.ok(places.includes(event.mark), word);
+    assert.equal(event.tone === 'sealed', word.endsWith('sealed'));
+  }
+  for (const word of ['', undefined, 'Slot spent · C', 'Slot freed · A', 'toString']) assert.equal(eventView(word), null);
+});
+
+test('the step counts the mission and never looks like the number of a place', async () => {
+  const { briefing } = require('../game/src/brief.js');
+  assert.deepEqual(stepView('04   /   Gate overlook', 8), { step: 'Step 4 of 8', place: 'Gate overlook' });
+  assert.deepEqual(stepView('Lunar data centre', 3), { step: '', place: 'Lunar data centre' });
+  const found = new Set();
+  for (const breach of ['', 'recorder', 'rover', 'rail']) {
+    for (const scene of ['deck', 'pair', 'queue', 'gate', 'proof', 'contain', 'outcome']) {
+      const [id] = objective(scene, breach, found);
+      const { step, place } = stepView(briefing({ scene }, breach, id, found)[0], 8);
+      assert.equal(place, stations[id].name);
+      assert.ok(Number(/^Step (\d) of 8$/.exec(step)[1]) < 8);
+    }
+  }
+});
+
+function clock() {
+  let time = 0, id = 0;
+  const jobs = new Map(), log = [];
+  return {
+    log,
+    options: {
+      hold: 900, rest: 200, read: 450, now: () => time,
+      later: (run, ms) => { jobs.set(++id, [time + ms, run]); return id; },
+      cancel: key => jobs.delete(key),
+    },
+    show: event => log.push([time, event.words]),
+    hide: () => log.push([time, '']),
+    pass(ms) {
+      const end = time + ms;
+      for (;;) {
+        const [key, job] = [...jobs].sort((a, b) => a[1][0] - b[1][0])[0] ?? [];
+        if (!job || job[0] > end) break;
+        jobs.delete(key);
+        time = job[0];
+        job[1]();
+      }
+      time = end;
+    },
+  };
+}
+const plate = words => eventView(words, 'rail');
+
+test('one plate shows at a time, for less than a second', () => {
+  const t = clock(), events = createEvents(t.show, t.hide, t.options);
+  events.block(false);
+  events.push(plate('Lab sealed'));
+  events.push(plate('Order recovered'));
+  t.pass(5000);
+  assert.deepEqual(t.log, [[0, 'Lab sealed'], [900, ''], [1100, 'Order recovered'], [2000, '']]);
+  events.push(null);
+  t.pass(5000);
+  assert.equal(t.log.length, 4);
+});
+
+test('a panel holds the news until it closes, and only the latest word on a subject', () => {
+  const t = clock(), events = createEvents(t.show, t.hide, t.options);
+  events.push(plate('Slot frozen · A'));
+  events.push(plate('Log recovered'));
+  events.push(plate('Slot spent · B'));
+  t.pass(9000);
+  assert.deepEqual(t.log, []);
+  events.block(false);
+  t.pass(5000);
+  assert.deepEqual(t.log.map(([, words]) => words), ['Log recovered', '', 'Slot spent · B', '']);
+});
+
+test('a panel that opens over a fresh plate brings it back later, but not one already read', () => {
+  const t = clock(), events = createEvents(t.show, t.hide, t.options);
+  events.block(false);
+  events.push(plate('Lab powered'));
+  t.pass(100);
+  events.block(true);
+  t.pass(3000);
+  events.block(false);
+  t.pass(700);
+  assert.deepEqual(t.log.map(([, words]) => words), ['Lab powered', '', 'Lab powered']);
+  events.block(true);
+  t.pass(3000);
+  events.block(false);
+  t.pass(3000);
+  assert.equal(t.log.filter(([, words]) => words).length, 2);
+});
+
+test('a withdrawn result and a new shift leave nothing behind', () => {
+  const t = clock(), events = createEvents(t.show, t.hide, t.options);
+  events.push(plate('Slot frozen · A'));
+  events.retract('Slot');
+  events.push(plate('Return sealed'));
+  events.clear();
+  events.block(false);
+  t.pass(3000);
+  assert.deepEqual(t.log, []);
+  events.push(plate('Slot spent · A'));
+  t.pass(300);
+  events.retract('Slot');
+  t.pass(3000);
+  assert.deepEqual(t.log.map(([, words]) => words), ['Slot spent · A', '']);
+});
+
+// Counts everything that would reach the page.
+function page(spots) {
+  let writes = 0;
+  const node = () => ({
+    folded: false,
+    style: { set transform(value) { writes++; this.x = Number(/\((-?[\d.]+)px/.exec(value)[1]); } },
+    classList: { toggle(name, on) { writes++; this[name] = on; } },
+    dataset: new Proxy({}, { set(data, key, value) { writes++; data[key] = value; return true; } }),
+  });
+  const parts = {
+    tape: node(), waypoint: node(),
+    distance: { set data(value) { writes++; this.text = value; } },
+  };
+  const marks = Object.entries(spots).map(([id, { fx: x, fz: z }]) => ({ id, x, z, node: node() }));
+  const scale = createScale(parts);
+  scale.set(marks);
+  scale.fit(5.6, 31, 55);
+  return { ...parts, marks, scale, count: () => writes };
+}
+
+test('the marks sit at their true bearings and the objective carries its distance', () => {
+  const { scale, tape, waypoint, distance, marks } = page(stations);
+  scale.aim(marks.findIndex(({ id }) => id === 'recorder'));
+  for (let yaw = -7; yaw < 7; yaw += .37) {
+    scale.update(0, 3.35, yaw);
+    for (const { x, z, node } of marks) {
+      const turn = wrap(bearing(x, z - 3.35) - heading(yaw));
+      assert.ok(Math.abs(tape.style.x + node.style.x - turn * 5.6) <= .5, `${turn} at ${yaw}`);
+    }
+    assert.ok(Math.abs(waypoint.style.x) <= VIEW / 2 * 5.6);
+  }
+  scale.update(0, 3.35, 0);
+  assert.equal(distance.text, '8 m');
+  assert.equal(waypoint.dataset.side, 'left');
+  scale.update(0, 3.35, .9);
+  assert.equal(waypoint.dataset.side, '');
+});
+
+test('two marks never overlap and the objective is never folded away', () => {
+  const { scale, marks } = page(stations);
+  marks.forEach((goal, index) => {
+    scale.aim(index);
+    for (let x = -6; x <= 6; x += 1.5) for (let z = -6; z <= 11; z += 1.7) {
+      scale.update(x, z, 0);
+      const open = marks.filter(({ node }) => !node.classList.folded);
+      assert.ok(open.includes(goal));
+      const angles = open.map(mark => bearing(mark.x - x, mark.z - z));
+      angles.forEach((a, i) => angles.slice(i + 1).forEach(b => assert.ok(Math.abs(wrap(a - b)) * 5.6 >= 31)));
+    }
+  });
+});
+
+test('a pilot who stands still costs no write and no memory', () => {
+  const { scale, count } = page(stations);
+  scale.aim(4);
+  assert.equal(scale.update(1.2, 3.35, .4), true);
+  const before = count();
+  // Less than half a pixel is not worth a write either.
+  scale.update(1.2, 3.35, .4 + 1e-5);
+  assert.equal(count(), before);
+  v8.setFlagsFromString('--expose-gc');
+  const collect = vm.runInNewContext('gc');
+  const idle = frames => { for (let i = 0; i < frames; i++) if (scale.update(1.2, 3.35, .4)) throw new Error('moved'); };
+  scale.update(1.2, 3.35, .4);
+  idle(2e5);
+  collect();
+  const start = process.memoryUsage().heapUsed;
+  idle(2e5);
+  const grown = process.memoryUsage().heapUsed - start;
+  assert.ok(grown < 2e5, `${grown} bytes over 200,000 frames`);
+  assert.equal(count(), before);
+});
+
+test('a sealed place is exactly one that the pilot cannot visit', () => {
+  for (const breach of ['', 'recorder', 'rover', 'rail']) {
+    const sealed = Object.keys(stations).filter(id => !available(id, breach));
+    assert.deepEqual(sealed, !breach ? [] : breach === 'rail'
+      ? ['recorder', 'main', 'orrery', 'fuel', 'plane', 'rover'] : ['gate', 'rail', 'archive']);
+  }
+});

@@ -63,10 +63,7 @@
   <section id="briefing" hidden aria-label="Station briefing"></section>
   <section id="hud" aria-label="Flight controls" hidden>
     <div class="mast">
-      <div class="insignia">
-        <svg aria-hidden="true"><use href="#rose"/></svg>
-        <span>Simurgh</span><b>The Last Slot</b>
-      </div>
+      <div class="insignia"><svg aria-hidden="true"><use href="#rose"/></svg></div>
       <nav id="tools" aria-label="Deck controls">
         <button id="map" aria-keyshortcuts="m">Map <kbd>M</kbd></button>
         <button id="journal" aria-keyshortcuts="l">Log <kbd>L</kbd></button>
@@ -74,25 +71,44 @@
         <button id="pause" aria-label="Pause and settings" aria-keyshortcuts="Escape">Pause <kbd>Esc</kbd></button>
       </nav>
     </div>
-    <div id="reticle" aria-hidden="true"></div>
-    <div id="marker" aria-hidden="true"><i></i><span></span></div>
-    <div id="radio" class="radio" role="status" hidden></div>
-    <div class="foot">
+    <div id="bearing" aria-hidden="true">
+      <div class="glass"><div id="tape"></div></div>
+      <div id="waypoint" hidden><span></span><b></b></div>
+    </div>
+    <div id="reticle" aria-hidden="true">
+      <svg viewBox="-24 -24 48 48" fill="none">
+        <g class="ring"><circle r="11.5" pathLength="8"/><circle r="11.5" pathLength="8"/></g>
+        <g class="ring"><circle r="11.5" pathLength="8"/><circle r="11.5" pathLength="8"/></g>
+        <circle class="point" r="1.9"/>
+      </svg>
+    </div>
+    <div id="marker" aria-hidden="true" hidden></div>
+    <p id="event" role="status"></p>
+    <div class="field">
+      <div id="slab" aria-hidden="true" hidden></div>
+      <div id="radio" class="radio" role="status" hidden></div>
       <div id="mission">
-        <div id="stage"></div>
-        <strong id="goal"></strong>
-        <span id="detail"></span>
+        <span id="mark" aria-hidden="true"></span>
+        <div>
+          <div id="stage"></div>
+          <strong id="goal"></strong>
+          <span id="detail"></span>
+        </div>
       </div>
       <div id="bottom">
         <button id="use" class="prime" aria-keyshortcuts="e" hidden><kbd>E</kbd> <span></span></button>
         <div id="keys"><kbd>WASD</kbd> Move <i></i> Drag to look</div>
       </div>
-    </div>
-    <div id="pad" aria-label="Touch movement">
-      <button data-walk="KeyW" aria-label="Forward">↑</button>
-      <button data-walk="KeyA" aria-label="Left">←</button>
-      <button data-walk="KeyS" aria-label="Back">↓</button>
-      <button data-walk="KeyD" aria-label="Right">→</button>
+      <div id="slot" role="img" hidden>
+        <span class="seat"><span class="token"></span></span>
+        <span class="reading"><small>Last slot</small><strong></strong></span>
+      </div>
+      <div id="pad" aria-label="Touch movement">
+        <button data-walk="KeyW" aria-label="Forward">↑</button>
+        <button data-walk="KeyA" aria-label="Left">←</button>
+        <button data-walk="KeyS" aria-label="Back">↓</button>
+        <button data-walk="KeyD" aria-label="Right">→</button>
+      </div>
     </div>
   </section>
   <dialog id="panel" aria-labelledby="heading">

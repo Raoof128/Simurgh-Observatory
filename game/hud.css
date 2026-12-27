@@ -1,59 +1,153 @@
-/* The heads-up display, radio line and touch controls. */
-/* The contact sheet puts the sight line and the instrument above the type. */
+/* The heads-up display, radio line and touch controls. Every reading carries its
+   own dark plate, so the room behind it stays free of gradients. */
 #hud {
-  pointer-events:none; user-select:none; -webkit-user-select:none; color:#fff7e9;
-  background:linear-gradient(#030609e8 0%,#02060b83 7%,transparent 16%,transparent 72%,#03060973 83%,#020408ee 100%);
-  text-shadow:0 1px 4px #000,0 1px 14px #000b
+  --plate:#050f1ae0; --hair:#e6b66d5c; --key:3rem;
+  pointer-events:none; user-select:none; -webkit-user-select:none; color:var(--paper)
 }
 #hud button {pointer-events:auto}
-.mast,.foot {position:absolute; left:var(--inset); right:var(--inset); display:flex; justify-content:space-between; gap:1rem}
-.mast {top:var(--safe); align-items:center}
-.insignia {font-size:clamp(.86rem,1.18vw,1.25rem); text-transform:uppercase; line-height:1; font-weight:450; letter-spacing:.32em}
-.insignia b {color:var(--gold); letter-spacing:.135em; padding:.12em 0 .12em 1.28em; margin-left:1.05em; border-left:1px solid #f0d7a5bd; font-weight:510; white-space:nowrap}
-#tools {gap:clamp(14px,2vw,36px)}
-.has-logs::after {content:""; position:absolute; width:5px; height:5px; background:var(--gold); transform:rotate(45deg); left:-10px; top:9px}
-.foot {bottom:max(3.25vh,env(safe-area-inset-bottom),20px); align-items:flex-end}
-#mission {max-width:62%}
-#stage {font-size:clamp(.86rem,1.18vw,1.24rem); text-transform:uppercase; letter-spacing:.109em; color:var(--gold); font-weight:540; white-space:pre-wrap}
-#goal {display:block; font-size:clamp(1.45rem,2.07vw,2.45rem); letter-spacing:.006em; font-weight:500; line-height:1.13; margin:.085em 0 .16em}
-#detail {display:block; font-weight:350; color:#ebe8e1; font-size:clamp(1rem,1.32vw,1.42rem); line-height:1.35; text-wrap:pretty}
-.danger #stage {color:#ff9d6d}
-.danger #stage::before {content:""; display:inline-block; width:.58em; height:.58em; margin:0 .8em .06em 0; background:currentColor; transform:rotate(45deg)}
-#bottom {flex-shrink:0; margin-bottom:.45em}
-#use {font-size:clamp(1.05rem,1.36vw,1.4rem); gap:.64em; padding:.64em 1.1em; line-height:1.1; border-radius:7px; min-height:46px; letter-spacing:.008em}
-#use kbd {padding:0; font-size:inherit; min-width:auto; color:inherit; border:0; display:inline; background:transparent}
-#use kbd::before {content:"["}
-#use kbd::after {content:"]"}
-#use:hover {color:#221500; background:#fff2d0; border-color:#fff}
-#keys {gap:.62em; color:#f2ede4; font-size:clamp(.93rem,1.17vw,1.15rem); font-weight:370}
-#keys i {width:1px; height:1.1em; background:#efd5a78c; margin:0 .28em}
-#keys kbd {letter-spacing:.09em}
-#use:not([hidden]) + #keys {display:none}
-#reticle,#marker {position:absolute; transform:translate(-50%,-50%)}
-#reticle {left:50%; top:50%; width:4px; height:4px; background:#fff; border-radius:50%; box-shadow:0 0 2px 1px #06131db5}
-#reticle::after,#marker i {position:absolute; left:50%; top:50%; border:1.5px solid; transform:translate(-50%,-50%) rotate(45deg); box-shadow:0 0 2px #01070e, inset 0 0 2px #01070e}
-#reticle::after {content:""; width:13px; height:13px; border-color:#fffdf0db}
-.in-reach #reticle::after {width:17px; height:17px; border-color:var(--gold)}
-#marker {display:flex; gap:.72em; font-size:.93rem; font-variant-numeric:tabular-nums; letter-spacing:.03em; font-weight:500; color:var(--gold); white-space:nowrap; text-shadow:0 1px 2px #000,0 0 8px #000}
-#marker i {width:.82em; height:.82em; background:#22140a57; left:0}
-#marker span {margin-left:1em}
-#marker.centered {display:none}
-#marker[data-bearing="left"] i,#marker[data-bearing="right"] i,#marker[data-bearing="up"] i,#marker[data-bearing="down"] i {border-width:0 0 2px 2px; background:transparent; box-shadow:none}
-#marker[data-bearing="right"] i {transform:translate(-50%,-50%) rotate(-135deg)}
-#marker[data-bearing="up"] i {transform:translate(-50%,-50%) rotate(135deg)}
-#marker[data-bearing="down"] i {transform:translate(-50%,-50%) rotate(-45deg)}
-#pad {display:none}
-/* Comms use a separate line of sight above the objective. */
-.radio {
-  --voice:var(--ice);
-  display:flex; align-items:baseline; gap:.8em; background:linear-gradient(90deg,transparent,#020912ee 8%,#020912ee 92%,transparent);
-  padding:.55em 2.25em; font-size:clamp(1rem,1.24vw,1.31rem); line-height:1.35; font-weight:400;
-  color:#fff9ed
+#tools,.glass,#mission,#slot,#keys,#radio,#marker,#waypoint b {background:var(--plate); border:1px solid var(--hair); corner-shape:bevel}
+.mast {position:absolute; top:var(--safe); left:var(--inset); right:var(--inset); display:flex; justify-content:space-between; align-items:center; gap:1rem}
+.insignia svg {width:2.3rem; height:2.3rem; margin:0; border-radius:50%; background:var(--plate)}
+#tools {gap:clamp(.9rem,1.5vw,1.7rem); padding:0 1.1rem; border-radius:.3rem .9rem}
+#tools kbd {font-size:.82em; border-color:#f9ecd480}
+.has-logs::after {content:""; position:absolute; width:.42rem; height:.42rem; background:var(--gold); transform:rotate(45deg); left:-.75rem; top:calc(50% - .21rem)}
+
+/* The bearing scale. The tape slides under two brass notches. Ticks are cut
+   every 5, 15 and 45 degrees and the window is at zero. */
+#bearing {position:absolute; top:var(--safe); left:0; right:0; margin:auto; width:min(34rem,100vw - 51rem); height:2.6rem}
+.glass {position:absolute; inset:0; overflow:hidden; contain:strict; border-radius:.9rem}
+#tape {position:absolute; left:50%; top:0; bottom:0; width:0; will-change:transform}
+#tape::before {
+  --cut:linear-gradient(90deg,#f3d9a8 1.5px,transparent 1.5px);
+  content:""; position:absolute; top:0; bottom:0; left:calc(var(--deg,6px)*-270 - .75px); width:calc(var(--deg,6px)*540);
+  background:var(--cut) 0 100%/calc(var(--deg,6px)*45) .8rem repeat-x,var(--cut) 0 100%/calc(var(--deg,6px)*15) .52rem repeat-x,var(--cut) 0 100%/calc(var(--deg,6px)*5) .26rem repeat-x;
+  opacity:.72
 }
-.radio.enemy {--voice:#ff9e73}
-.radio b {font-weight:580; color:var(--voice); letter-spacing:.14em; font-size:.82em; text-transform:uppercase; white-space:nowrap}
+.mark {position:absolute; left:-.775rem; top:.14rem; width:1.55rem; height:1.55rem; will-change:transform}
+.mark .glyph {width:100%; height:100%; stroke-width:1.7; transition:opacity .14s}
+.mark::after {content:""; position:absolute; left:50%; top:50%; opacity:0; transition:opacity .14s}
+.mark.folded::after {width:.34rem; height:.34rem; margin:-.17rem; background:var(--steel); transform:rotate(45deg); opacity:.8}
+.mark:is(.folded,.goal) .glyph,.mark.goal::after {opacity:0}
+/* Hatching always means sealed, here and on the event plate. */
+.mark.sealed:not(.folded,.goal)::after {
+  z-index:-1; width:1.95rem; height:1.7rem; margin:-.85rem -.975rem; opacity:1; border:1.5px solid var(--copper); border-radius:.42rem; corner-shape:bevel;
+  background:repeating-linear-gradient(115deg,#ff9e7380 0 .16rem,var(--night) .16rem .42rem)
+}
+.mark.sealed .glyph {stroke-width:2; filter:drop-shadow(0 0 .1rem var(--night)) drop-shadow(0 0 .1rem var(--night))}
+#bearing::before,#bearing::after {content:""; position:absolute; z-index:1; left:calc(50% - .3rem); border:.3rem solid transparent}
+#bearing::before {top:0; border-top-color:var(--gold)}
+#bearing::after {bottom:0; border-bottom-color:var(--gold)}
+#waypoint {position:absolute; z-index:2; left:50%; top:-.12rem; width:0; will-change:transform}
+#waypoint span {
+  position:absolute; left:-1.42rem; width:2.84rem; height:2.84rem; display:grid; place-items:center; color:var(--night);
+  background:linear-gradient(#ffeabe,#ffcd7e); border-radius:.75rem; corner-shape:bevel; box-shadow:0 0 0 .12rem var(--night)
+}
+#waypoint .glyph {width:2rem; height:2rem; stroke-width:1.8}
+#waypoint b {
+  position:absolute; top:2.75rem; left:-2.1rem; width:4.2rem; contain:strict; height:1.55rem; line-height:1.5rem; text-align:center;
+  font-size:1.05rem; font-weight:560; color:var(--gold); border-radius:.2rem .2rem .5rem .5rem; border-top:0; font-variant-numeric:tabular-nums
+}
+#waypoint span::before {content:""; position:absolute; top:.72rem; border:.7rem solid transparent; opacity:0}
+#waypoint[data-side="left"] span::before {right:100%; margin-right:.3rem; border-right-color:var(--gold); border-left-width:0; opacity:1}
+#waypoint[data-side="right"] span::before {left:100%; margin-left:.3rem; border-left-color:var(--gold); border-right-width:0; opacity:1}
+
+/* Two sets of arcs lie on top of each other. Over a usable console the second
+   set turns into the gaps of the first, so the ring closes. */
+#reticle {position:absolute; left:50%; top:50%; width:3.4rem; height:3.4rem; margin:-1.7rem}
+#reticle svg {display:block; width:100%; height:100%; transition:transform .11s cubic-bezier(.2,1.5,.4,1)}
+.ring {transform:rotate(22.5deg); transition:transform .11s ease-out; stroke-dasharray:1}
+.ring circle:first-child {stroke:var(--night); stroke-width:3.4; opacity:.6}
+.ring circle:last-child {stroke:var(--paper); stroke-width:1.3}
+.point {fill:#fff; stroke:var(--night); stroke-width:1.1; transition:transform .11s ease-out}
+.in-reach #reticle svg {transform:scale(1.32)}
+.in-reach .ring:nth-child(2) {transform:rotate(67.5deg)}
+.in-reach .ring circle:last-child {stroke:var(--gold); stroke-width:1.9}
+.in-reach .point {transform:scale(1.7); fill:var(--gold)}
+
+/* The objective's own mark, over the place itself. */
+#marker {position:absolute; left:0; top:0; width:2.3rem; height:2.3rem; margin:-1.15rem; display:grid; place-items:center; color:var(--gold); border-color:var(--gold); border-radius:.6rem; will-change:transform}
+
+/* One event, once. The plate opens from its middle and leaves. */
+#slab {
+  grid-area:slab; justify-self:center; margin-top:4.5vh; position:relative; max-width:94vw; display:flex; align-items:center; gap:1.1rem;
+  padding:.55rem 2rem .6rem 1.2rem; color:var(--night); background:linear-gradient(#ffe6b4,#ffc76c);
+  border-radius:1.5rem .3rem; corner-shape:bevel; box-shadow:0 0 0 .16rem var(--night),0 .9rem 2.4rem #000a;
+  animation:strike .13s cubic-bezier(.1,.85,.3,1)
+}
+#slab strong {font-size:var(--signal); font-weight:680; line-height:1.05; letter-spacing:-.012em; white-space:nowrap}
+#slab::before,#slab::after {content:""; position:absolute; top:calc(50% - .08rem); width:min(16vw,15rem); height:.16rem; background:var(--gold); animation:draw .22s ease-out}
+#slab::before {right:calc(100% + .7rem); transform-origin:right}
+#slab::after {left:calc(100% + .7rem); transform-origin:left}
+#slab[data-tone="sealed"] {background:repeating-linear-gradient(115deg,#0000 0 .5rem,#06121e2b .5rem 1rem),linear-gradient(#ffb390,#ff8f5e)}
+#slab[data-tone="sealed"]::before,#slab[data-tone="sealed"]::after {background:repeating-linear-gradient(90deg,var(--copper) 0 .6rem,transparent .6rem 1rem)}
+#slab[data-holder="B"] {background:linear-gradient(#c4fbf8,#86e4e1)}
+#slab[data-holder="B"]::before,#slab[data-holder="B"]::after {background:var(--ice)}
+.sign {display:grid; place-items:center; width:3.3rem; height:3.3rem; flex:none; position:relative; color:var(--gold); background:var(--night); border-radius:.8rem; corner-shape:bevel}
+.sign .glyph {width:2.3rem; height:2.3rem}
+[data-tone="sealed"] .sign {color:var(--copper)}
+@keyframes strike {from {transform:scaleX(.62); opacity:0}}
+@keyframes draw {from {transform:scaleX(0)}}
+#event {position:absolute; width:1px; height:1px; margin:0; overflow:hidden; clip-path:inset(50%); white-space:nowrap}
+
+/* A is a brass square and B a round piece of ice, always with the letter. */
+.token {display:grid; place-items:center; width:2.5rem; height:2.5rem; flex:none; font-size:1.7rem; font-weight:700; line-height:1; color:#1c1204; background:linear-gradient(#ffe3a8,#f2b551); border-radius:.22rem}
+[data-holder="B"] > .token,[data-holder="B"] .seat > .token {color:#04222a; background:linear-gradient(#cffcfa,#6fd3d6); border-radius:50%}
+#slab > .token {width:3.3rem; height:3.3rem; font-size:2.3rem; background:var(--night); color:var(--gold)}
+#slab[data-holder="B"] > .token {color:var(--ice); background:var(--night)}
+#slab[data-status="frozen"] > .token {background:var(--bars),var(--night)}
+#slab[data-status="spent"] > .token {background:none; color:var(--night); box-shadow:inset 0 0 0 .3rem var(--night)}
+
+/* Everything between the scale and the lower edge shares one grid. A long line
+   or a small screen moves its neighbours, so nothing can land on top of them. */
+.field {
+  position:absolute; left:var(--inset); right:var(--inset); top:calc(var(--safe) + 4.6rem); bottom:max(2.6vh,env(safe-area-inset-bottom),14px);
+  display:grid; grid-template:"slab slab slab" auto ". . ." 1fr "radio radio radio" auto "mission use slot" auto/minmax(0,1fr) auto minmax(0,1fr);
+  align-items:end; gap:.9rem 1.6rem
+}
+#mission {grid-area:mission; justify-self:start; max-width:min(100%,34rem); display:flex; align-items:center; gap:1rem; padding:.7rem 1.5rem .8rem .8rem; border-radius:1.2rem .3rem}
+#mark {display:grid; place-items:center; flex:none; width:4.4rem; height:4.4rem; color:var(--gold); background:linear-gradient(#17405a,#0b2436); border:1px solid var(--hair); border-radius:.9rem; corner-shape:bevel}
+#mark .glyph {width:3rem; height:3rem; stroke-width:1.3}
+#stage {font-size:1.05rem; line-height:1.25; color:var(--steel)}
+#stage b {color:var(--gold); font-weight:560}
+#goal {display:block; font-size:clamp(1.5rem,1.1rem + 1vw,2.2rem); font-weight:600; line-height:1.1; margin:.04em 0 .12em; letter-spacing:-.004em}
+#detail {display:block; font-size:1.1rem; line-height:1.3; color:#e9eae4; text-wrap:balance}
+.danger #mark {color:var(--copper); background:#241612; border-color:var(--copper)}
+.danger #stage b {color:var(--copper)}
+
+#bottom {grid-area:use; justify-self:center}
+#use {font-size:1.35rem; font-weight:620; gap:.7rem; padding:.3rem 1.4rem .3rem .5rem; min-height:max(var(--key),46px); line-height:1.1; border-radius:.9rem .25rem; box-shadow:0 0 0 .14rem var(--night),0 .4rem 1.4rem #0009; animation:offer .11s ease-out}
+#use kbd {width:2.1rem; height:2.1rem; padding:0; min-width:0; font-size:1.15rem; font-weight:640; color:var(--gold); background:var(--night); border:0; border-radius:.4rem; corner-shape:bevel}
+#use:hover {color:#221500; background:#fff2d0; border-color:#fff}
+@keyframes offer {from {transform:scale(.9)}}
+#keys {gap:.62em; padding:.45rem 1rem; border-radius:.8rem .2rem; font-size:1.05rem}
+#keys i {width:1px; height:1.1em; background:#efd5a78c; margin:0 .28em}
+#use:not([hidden]) + #keys {display:none}
+
+/* The last slot. The token sits between two clamps while it is held, behind bars
+   when it is frozen, and only its outline is left once it is spent. */
+#slot {grid-area:slot; justify-self:end; display:flex; align-items:center; gap:1rem; padding:.7rem 1.5rem .7rem .8rem; border-radius:.3rem 1.2rem}
+.seat {position:relative; display:grid; place-items:center; width:4.4rem; height:4.4rem; flex:none; background:radial-gradient(#0a2233,#02070c); border:1px solid var(--hair); border-radius:.9rem; corner-shape:bevel; box-shadow:inset 0 .25rem .7rem #000}
+.seat::before,.seat::after {content:""; position:absolute; top:.95rem; bottom:.95rem; width:.42rem; border:.17rem solid var(--paper)}
+.seat::before {left:.42rem; border-right:0}
+.seat::after {right:.42rem; border-left:0}
+.reading {display:grid; line-height:1.1}
+.reading small {font-size:1.05rem; color:var(--steel)}
+.reading strong {font-size:1.85rem; font-weight:620; min-width:3.6em}
+[data-status="frozen"] .seat::before {inset:.3rem; width:auto; border:0; z-index:1; background:var(--bars)}
+[data-status="frozen"] .seat::after {display:none}
+#hud {--bars:linear-gradient(90deg,transparent 14%,var(--paper) 14% 20%,transparent 20% 29%,var(--paper) 29% 35%,transparent 35% 65%,var(--paper) 65% 71%,transparent 71% 80%,var(--paper) 80% 86%,transparent 86%)}
+[data-status="spent"] .seat::before,[data-status="spent"] .seat::after {display:none}
+[data-status="spent"] .seat .token {background:none; color:var(--gold); box-shadow:inset 0 0 0 .16rem var(--gold); opacity:.8}
+[data-status="spent"][data-holder="B"] .seat .token {color:var(--ice); box-shadow:inset 0 0 0 .16rem var(--ice)}
+[data-status="spent"] .seat {background:repeating-linear-gradient(115deg,#0000 0 .35rem,#b4cad42b .35rem .5rem),#02070c}
+
+/* Vega speaks in soft bars and Vesper through a slit, so the voice is clear without its colour. */
+.radio {--voice:var(--ice); display:flex; align-items:baseline; gap:.8em; padding:.5em 1.5em .55em 1.1em; font-size:1.2rem; line-height:1.35; color:#fff9ed}
+.radio.enemy {--voice:var(--copper)}
+.radio span {text-wrap:pretty}
+.radio b {font-weight:600; color:var(--voice); white-space:nowrap}
 .radio b::before {
-  display:inline-block; content:""; margin:0 .65em -.12em 0; width:1.12em; height:.98em;
+  display:inline-block; content:""; margin:0 .55em -.1em 0; width:1.12em; height:.98em;
   background:linear-gradient(var(--voice),var(--voice)) left center/10% 37%,
     linear-gradient(var(--voice),var(--voice)) 25% center/10% 73%,
     linear-gradient(var(--voice),var(--voice)) 50% center/10% 100%,
@@ -61,63 +155,83 @@
     linear-gradient(var(--voice),var(--voice)) right center/10% 34%;
   background-repeat:no-repeat
 }
-#radio {position:absolute; bottom:max(17%,8.9rem); width:max-content; max-width:min(90vw,46rem); left:50%; transform:translateX(-50%); text-align:left}
-body:has(dialog.vista[open]) :is(#radio,.foot,#marker,#reticle,#pad) {visibility:hidden}
+.radio.enemy b::before {background:linear-gradient(90deg,var(--voice) 42%,transparent 42% 58%,var(--voice) 58%); clip-path:polygon(50% 0,100% 50%,50% 100%,0 50%)}
+#radio {grid-area:radio; justify-self:center; max-width:min(100%,46rem); border-radius:.9rem .25rem}
 
-@media(max-width:890px) {
-  .insignia b {display:none}
-  .insignia {font-size:.91rem; letter-spacing:.22em}
-  .insignia svg {margin-right:.62em}
-  #tools {gap:1.16rem}
-  #detail {font-size:.96rem}
-  #mission {max-width:58%}
+#pad {display:none}
+@media(max-width:1180px) {
+  #tools kbd {display:none}
+  #bearing {width:calc(100vw - 35rem)}
 }
+#hud.still :is(*,::before,::after) {transition:none; animation:none}
+body:has(dialog.vista[open]) :is(#bearing,.field,#marker,#reticle) {visibility:hidden}
 
 @media(pointer:coarse),(max-width:760px) {
+  #hud {--key:3.1rem}
   #tools kbd,#use kbd,#keys {display:none}
-  #tools {gap:clamp(.7em,3.5vw,1.25em)}
-  #tools button {font-size:.94rem}
-  #hud {background:linear-gradient(#010611ef,transparent 24%,transparent 57%,#020509d9)}
-  .mast {gap:.5rem}
-  .foot {bottom:max(3vh,env(safe-area-inset-bottom),14px)}
-  #mission {max-width:100%}
-  #stage {font-size:.8rem; letter-spacing:.08em}
-  #goal {font-size:clamp(1.2rem,4.8vw,1.6rem)}
-  #detail {font-size:.92rem}
-  #bottom {position:absolute; bottom:calc(100% + 1.65rem); right:0; max-width:46%}
-  #use {width:100%; padding:.6em 1em; font-size:1rem; justify-content:center}
-  #pad {
-    position:absolute; left:var(--inset); bottom:max(9rem,18vh); display:grid;
-    grid-template-columns:repeat(3,clamp(44px,12vw,58px)); gap:4px
-  }
-  #pad button {
-    padding:0; border-radius:50%; font-size:1.26rem; height:clamp(44px,12vw,58px); color:#ffe6b6;
-    background:radial-gradient(circle,#1a354590,#03121fcf);
-    border:1px solid #e0bf87d9; box-shadow:inset 0 0 0 3px #081a23aa, inset 0 0 0 4px #caa96f55
-  }
-  #pad button:active {background:var(--gold); color:#030c15}
+  #tools {gap:clamp(.7rem,4.2vw,1.3rem); padding:0 .9rem}
+  #tools button {font-size:1rem}
+  #use {justify-content:center; width:100%; padding:.4rem .9rem; font-size:1.1rem}
+  .field {top:calc(var(--safe) + 7.4rem); gap:.6rem .9rem; grid-template:"radio radio" auto "slab slab" auto ". ." 1fr "pad slot" auto "pad use" minmax(var(--key),auto) "mission mission" auto/auto minmax(0,1fr)}
+  #pad {grid-area:pad; display:grid; grid-template-columns:repeat(3,clamp(48px,14.4vw,60px)); gap:5px; justify-self:start}
+  #pad button {padding:0; height:clamp(48px,14.4vw,60px); font-size:1.5rem; color:var(--paper); background:#0a2233e0; border-color:#e6b66d8c; border-radius:.9rem; corner-shape:bevel}
+  #pad button:active {background:var(--gold); color:var(--night)}
   #pad button:first-child {grid-column:2}
   #pad button:nth-child(2) {grid-column:1}
-  .radio {font-size:.94rem; padding:.45em 1.2em; gap:.6em}
-  #radio {top:max(3.7rem,calc(env(safe-area-inset-top) + 3.3rem)); bottom:auto; max-width:98vw}
+  #slot {gap:.6rem; padding:.35rem .9rem .35rem .4rem}
+  .seat {width:3rem; height:3rem; border-radius:.65rem}
+  .seat::before,.seat::after {top:.6rem; bottom:.6rem; width:.3rem; border-width:.13rem}
+  .seat::before {left:.25rem}
+  .seat::after {right:.25rem}
+  .token {width:1.75rem; height:1.75rem; font-size:1.2rem}
+  .reading small {font-size:.9rem}
+  .reading strong {font-size:1.2rem; min-width:3.4em}
+  #bottom {justify-self:end; max-width:100%}
+  #mission {max-width:none; justify-self:stretch; gap:.7rem; padding:.55rem .9rem .6rem .55rem}
+  #mark {width:3.1rem; height:3.1rem; border-radius:.65rem; align-self:start}
+  #mark .glyph {width:2.1rem; height:2.1rem}
+  #stage {font-size:.92rem}
+  #goal {font-size:1.3rem}
+  #detail {font-size:1rem}
+  #bearing {top:calc(var(--safe) + 3.2rem); width:calc(100vw - 2*var(--inset)); height:2.3rem}
+  .mark {top:.16rem; width:1.25rem; height:1.25rem; left:-.625rem}
+  #waypoint span {width:2.5rem; height:2.5rem; left:-1.25rem}
+  #waypoint b {top:2.4rem; font-size:.95rem; height:1.35rem; line-height:1.3rem; width:3.6rem; left:-1.8rem}
+  #radio {font-size:1rem; padding:.4em .9em .45em .7em; gap:.6em}
+  #slab {margin-top:2.6vh; gap:.7rem; padding:.4rem 1.1rem .45rem .6rem; border-radius:1rem .25rem}
+  #slab::before,#slab::after {width:7vw}
+  .sign,#slab > .token {width:2.5rem; height:2.5rem}
+  .sign .glyph {width:1.8rem; height:1.8rem}
+  #slab > .token {font-size:1.7rem}
 }
 
-@media(max-width:550px) {
-  .insignia span {display:none}
-  .insignia svg {width:2.25rem; height:2.25rem; margin:0}
-  #tools {gap:clamp(.95rem,5.4vw,1.7rem)}
-  #tools button {font-size:1rem}
-  .has-logs::after {left:-7px}
+@media(max-width:350px) {
+  #pad {grid-template-columns:repeat(3,46px)}
+  .reading strong {min-width:0}
+  #detail {display:none}
 }
 
+/* A phone on its side, or a small window at 200% zoom. One row at each edge. */
 @media(max-height:550px) {
-  #detail,#keys {display:none}
-  .foot {bottom:max(12px,env(safe-area-inset-bottom))}
-  #goal {font-size:1.18rem}
-  #stage {font-size:.77rem}
-  #pad {bottom:4.85rem; grid-template-columns:repeat(3,44px)}
-  #pad button {height:44px}
-  #bottom {position:static; width:auto; max-width:39%; margin:0}
-  #use {font-size:.96rem; padding:.6em .8em}
-  #radio {bottom:auto; top:3rem; max-width:95vw; font-size:.9rem}
+  #bearing {top:var(--safe); width:calc(100vw - 35rem); height:2.3rem}
+  .field {
+    top:calc(var(--safe) + 4.25rem); bottom:max(10px,env(safe-area-inset-bottom)); gap:.5rem .9rem;
+    grid-template:"radio radio radio" auto "slab slab slab" auto ". . ." 1fr "mission use slot" auto/minmax(0,1fr) auto minmax(0,1fr)
+  }
+  #slab {margin:0; padding-block:.25rem .3rem}
+  #slab strong {font-size:1.6rem}
+  .sign,#slab > .token {width:2.2rem; height:2.2rem}
+  #mission {max-width:32rem}
+  #goal {font-size:1.25rem}
+  #detail {font-size:1rem; line-height:1.25}
+}
+@media(max-height:550px) and (pointer:coarse),(max-height:550px) and (max-width:760px) {
+  .field {grid-template:"radio radio radio" auto "slab slab slab" auto ". . ." 1fr "pad mission slot" auto "pad mission use" var(--key)/auto minmax(0,1fr) auto}
+  #pad {grid-template-columns:repeat(3,52px)}
+  #pad button {height:52px}
+  #mission {justify-self:center}
+}
+@media(max-height:550px) and (max-width:700px) {
+  #bearing {width:auto; margin:0; left:calc(var(--inset) + 2.9rem); right:calc(var(--inset) + 15.2rem)}
+  #detail {display:none}
 }
