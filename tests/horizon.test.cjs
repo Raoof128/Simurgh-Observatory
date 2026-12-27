@@ -111,7 +111,7 @@ test('each part is drawn only in its own phases', async () => {
   assert.deepEqual(at('approach'), ['Second limb', 'Two horizons']);
   assert.deepEqual(at('beam'), ['Fissures', 'Second limb', 'Station laser', 'Two horizons']);
   assert.deepEqual(at('fracture'), ['Broken crust', 'Fissures', 'Second limb', 'Two horizons']);
-  assert.deepEqual(at('aftermath'), ['Broken crust', 'Fissures', 'Second limb', 'Two horizons']);
+  assert.deepEqual(at('aftermath'), ['Broken crust', 'Second limb', 'Two horizons'], 'the fault has gone cold');
   assert.equal(horizon.settled(), true);
   horizon.set(idle);
   assert.deepEqual(visible(scene), ['Orbital sunrise']);

@@ -336,6 +336,8 @@ const fragmentShader = /* glsl */ `
       float bearing = atan(dir.x, dir.y);
       float bite = rift * torn(bearing, 3.), sunk = depth;
       float whole = 1. - smoothstep(.0, .016, bite);
+      // The heat of the break is gone by the time everything holds still.
+      float ember = 1. - smoothstep(.55, 1., rift);
       depth -= bite;
     #endif
     vec3 color = vec3(.0012, .0021, .0038);
@@ -372,6 +374,10 @@ const fragmentShader = /* glsl */ `
       float facing = max(-dot(d, up), .015);
       float stand = dot(sun, up);
       float bright = day * mix(.13, 1., smoothstep(-.36, .03, stand)) * mix(.80, 1.10, gold);
+      #ifdef STRAINED
+        // The other world takes the daylight away, and the towns come on.
+        bright *= mix(1., .11, approach);
+      #endif
       // Only the ground close to the Sun's bearing sees it through deep air.
       float warm = exp(-r * r * mix(6.8, 2.7, gold));
       vec3 beam = mix(vec3(.84, .84, .82), vec3(2.35, 1.42, .68), smoothstep(.04, .6, warm));
@@ -415,20 +421,20 @@ const fragmentShader = /* glsl */ `
       }
 
       #ifdef STRAINED
-        earth *= mix(1., .26 + .50 * warm, approach);
+        earth *= mix(1., .55, approach);
         float ring = (away - front) / (.55 + .035 * front);
         float passed = smoothstep(front + .5, front - 6., away) * step(.0001, crack);
         earth *= 1. - .45 * passed;
         earth += vec3(1.9, .72, .20) * exp(-ring * ring) * (.10 + cloud.r * cloud.b)
           * smoothstep(0., .06, crack) * (1. - smoothstep(.45, .95, crack));
-        earth += blast * (vec3(9., 5.6, 2.9) * exp(-away * away * 3.2) + vec3(.62, .27, .085) * exp(-away * away * .07) * (.35 + cloud.a));
-        earth += vec3(1.5, .46, .09) * exp(-away * away * .8) * smoothstep(.02, .2, crack);
+        earth += blast * (vec3(9., 6.4, 4.) * exp(-away * away * 3.2) + vec3(.95, .55, .28) * exp(-away * away * .030) * (.22 + cloud.a));
+        earth += ember * vec3(2.4, .95, .26) * exp(-away * away * .5) * smoothstep(.02, .2, crack);
         // The break shows the crust in section, with heat low in the wall.
         float deep = (.006 + .030 * shelf(bearing * 13.) * shelf(bearing * 41.)) * smoothstep(.004, .03, bite);
         float cut = smoothstep(deep, deep * .8 - .0004, depth);
         float bed = shelf(bearing * 130. + shelf(depth * 420.) * 3.), hot = smoothstep(.45, .95, shelf(bearing * 17. + 5.));
         vec3 wall = mix(vec3(.005, .004, .004), vec3(.022, .016, .012), bed) * (.5 + 2. * warm);
-        wall += vec3(.95, .25, .038) * pow(clamp(depth / max(deep, .0001), 0., 1.), 3.) * hot * (.4 + .6 * bed) * .5;
+        wall += vec3(.95, .25, .038) * pow(clamp(depth / max(deep, .0001), 0., 1.), 3.) * hot * (.4 + .6 * bed) * .5 * ember;
         earth = mix(earth, wall, cut);
       #endif
 
@@ -444,6 +450,9 @@ const fragmentShader = /* glsl */ `
     float lift = (ORBIT * min(flatness, 1.) - RADIUS) * 26.;
     if (along < TANGENT + .02 && along > -.2) {
       float high = max(depth > 0. ? 0. : lift, 0.);
+      #ifdef STRAINED
+        high *= mix(1., 2.6, approach);
+      #endif
       vec3 column = vec3(.55, 1.35, 3.3) * exp(-high / 8.5);
       vec3 path = 1. - exp(-column);
       float reach = smoothstep(-.17, .02, height - .12 * beside);
@@ -452,7 +461,7 @@ const fragmentShader = /* glsl */ `
       float power = reach * mix(.06, 1., exp(-beside * mix(5., 3., gold))) * mix(1., .30, night);
       float edge = depth > 0. ? exp(-depth * 260.) : 1.;
       #ifdef STRAINED
-        power *= whole;
+        power *= whole * mix(1., .34, approach);
       #endif
       color += power * (.55 + 2.1 * blaze) * path * through * edge * vec3(.80, .94, 1.12);
     }
@@ -466,14 +475,16 @@ const fragmentShader = /* glsl */ `
       float reach = atan(flank.x, flank.y) + .03, gash = rift * torn(reach, 17.);
       float under = over - edge - gash;
 
-      // Dust hangs in the gap and shows every dark shape in front of it.
+      // The last daylight is squeezed between the two limbs and hugs them both.
+      // What outlives the break is one low glow behind the dark shapes.
       vec2 gap = max(vec2(-depth, -under), 0.);
-      vec2 haze = exp(-gap * 15.);
-      color += approach * approach * mix(1., .22, rift) * vec3(.050, .027, .015) * (haze.x + haze.y) * (.10 + 1.6 * exp(-beside * 9.)) * step(depth, 0.);
+      float sliver = (exp(-gap.x * 64.) + .5 * exp(-gap.y * 64.)) * exp(-(gap.x + gap.y) * 9. - beside * 3.);
+      color += step(depth, 0.) * (approach * approach * (1. - rift) * vec3(1.20, .94, .70) * sliver
+        + rift * vec3(.30, .180, .092) * exp(-r * 9.5));
       vec2 raw = vec2(smoothstep(.0, .03, bite), smoothstep(.0, .03, gash));
       // The glow leaves a smooth line, or every ledge would throw a streak.
       vec2 off = max(rift * .085 * vec2(parted(bearing, 3.), parted(reach, 17.)) - vec2(sunk, over - edge), 0.);
-      color += step(depth, 0.) * (vec3(.092, .025, .0045) * raw.x * exp(-off.x * 38.) + vec3(.034, .010, .0025) * raw.y * exp(-off.y * 44.));
+      color += ember * step(depth, 0.) * (vec3(.092, .025, .0045) * raw.x * exp(-off.x * 38.) + vec3(.034, .010, .0025) * raw.y * exp(-off.y * 44.));
 
       if (under > -aa) {
         float low = max(over, edge + .00001), a = far * low;
@@ -487,19 +498,19 @@ const fragmentShader = /* glsl */ `
         float dawnside = smoothstep(-.06, .20, dot(sun, up)) * exp(-apart * 3.2);
         vec3 paint = mix(vec3(.010, .016, .026), pow(ground.rgb, vec3(1.8)) * .5, dry);
         paint = mix(paint, vec3(.62) * mix(.35, 1., cloud.g), cloud.r);
-        vec3 twin = paint * (vec3(1.15, .56, .23) * dawnside + vec3(.010, .014, .020));
+        vec3 twin = paint * (vec3(.085, .060, .040) * dawnside + vec3(.0040, .0056, .0084));
         twin += vec3(1.7, 1.02, .48) * lamps * lamps * .34 * (1. - cloud.r) * (1. - rift);
         float deep = (.005 + .028 * shelf(reach * 11.) * shelf(reach * 37.)) * smoothstep(.004, .03, gash);
         float cut = smoothstep(deep, deep * .8 - .0004, under), bed = shelf(reach * 120. + shelf(under * 420.) * 3.);
         float hot = smoothstep(.5, .95, shelf(reach * 15. + 2.)) * pow(clamp(under / max(deep, .0001), 0., 1.), 3.);
-        twin = mix(twin, mix(vec3(.004), vec3(.014, .011, .010), bed) + vec3(.34, .09, .014) * hot * .5, cut);
+        twin = mix(twin, mix(vec3(.004), vec3(.014, .011, .010), bed) + vec3(.34, .09, .014) * hot * .5 * ember, cut);
         color = mix(color, twin, smoothstep(-aa, aa, under));
       }
       if (over > edge - .06) {
         float high = max((far * min(wide, 1.) - RADIUS) * 26., 0.) * step(under, 0.);
-        vec3 path = 1. - exp(-vec3(.75, 1.05, 1.7) * exp(-high / 8.5));
-        float rim = .055 + 1.25 * exp(-apart * 5.);
-        color += approach * rim * (1. - raw.y) * path * (under > 0. ? exp(-under * 210.) : 1.) * vec3(1.15, .86, .66);
+        vec3 path = 1. - exp(-vec3(.9, 1.1, 1.4) * exp(-high / 2.4));
+        float rim = .16 + .22 * exp(-apart * 4.);
+        color += approach * rim * (1. - raw.y) * path * (under > 0. ? exp(-under * 520.) : 1.) * vec3(.98, .94, .90);
       }
     #endif
     float glow = smoothstep(-.09, .0, height);
@@ -510,10 +521,11 @@ const fragmentShader = /* glsl */ `
     if (depth < 0. && along > 0.) color += night * vec3(.0095, .0125, .0048) * (exp(-skin * skin) + .30 * exp(min(skin, 0.) * .20) * smoothstep(.6, -.6, skin));
 
     #ifdef STRAINED
-      // Two tones are left, a copper one and a steel one.
+      // Two tones are left. Dark things turn to steel and only light keeps gold.
       float value = dot(color, vec3(.27, .60, .13));
       float heat = smoothstep(-.12, .42, (color.r - color.b) / max(color.r + color.b, .0001));
-      color = mix(color, value * mix(vec3(.80, 1.00, 1.36), vec3(1.72, .86, .36), heat), .72 * approach);
+      heat *= smoothstep(.004, .09, value);
+      color = mix(color, value * mix(vec3(.84, 1.00, 1.28), vec3(1.42, .93, .50), heat), .84 * approach);
     #endif
 
     float dither = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))) - .5;
