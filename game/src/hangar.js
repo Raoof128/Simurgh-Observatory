@@ -131,14 +131,14 @@ function dress(shader) {
     uniform vec2 lampCone;
     #ifdef BAY
       uniform vec2 baked;
-      uniform float sunrise, sunshare, service;
+      uniform float sunrise, service;
       uniform vec3 seamGround;
       // Sunlight can only reach the bay through the gallery threshold. The
       // renderer's shadow frustum does not cover the far corners of the bay.
       float doorway(vec3 direction) {
         vec3 ray = inverseTransformDirection(direction, viewMatrix);
         vec2 p = vSpot.xy + ray.xy * (vSpot.z - 4.1) / max(-ray.z, .05);
-        return sunrise * sunshare * smoothstep(4.6, 3.7, abs(p.x)) * smoothstep(5.6, 4.5, p.y);
+        return sunrise * smoothstep(4.6, 3.7, abs(p.x)) * smoothstep(5.6, 4.5, p.y);
       }
     #endif
   `).replace('#include <color_fragment>', `
@@ -161,6 +161,11 @@ function dress(shader) {
     float roughnessFactor = clamp(vTrait.y * (1.7 - .7 * finish), 0., 1.);
   `).replace('#include <metalnessmap_fragment>', `
     float metalnessFactor = vTrait.x;
+  `).replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
+    #ifdef SATIN
+      // Satin paint stays dark under a warm lamp. At full gloss it greys out.
+      if (metalnessFactor < .2) material.specularColor *= .3;
+    #endif
   `).replace('#include <lights_fragment_begin>', `${lights}
     vec3 toLamp = lampAt - vSpot;
     float lampDistance = length(toLamp);
@@ -205,9 +210,10 @@ function dress(shader) {
 
 // `overlay` covers glazing and printed labels. World dressing only turns
 // opaque standard materials into shadow casters, so neither blocks the Sun.
-export function createSurface(palette, uniforms, { bay = false, overlay = null, turns = 0 } = {}) {
+export function createSurface(palette, uniforms, { bay = false, satin = false, overlay = null, turns = 0 } = {}) {
   const material = new THREE.MeshStandardMaterial(overlay ? { transparent: true, depthWrite: false } : {});
   if (bay) material.defines.BAY = '';
+  if (satin) material.defines.SATIN = '';
   if (overlay) material.defines.OVERLAY = '';
   if (turns) material.defines.TURNS = turns;
   // Held on the material so the scene teardown finds and frees the texture.
@@ -1239,7 +1245,7 @@ const pumps = (kit, veil, art) => facing(kit, veil, art, -6, 6.6, tools => {
     screws(1.24, .12, 0, 0, 0);
   });
   within(flank(-1, .722, .43, -.03), () => vent(.5, .4));
-  within(flank(1, .502, 1.05, -.1), () => panel(.34, .36));
+  within(flank(1, .502, 1.05, -.1), () => panel(.27, .36));
   // Supply main along the back.
   kit.rod('alloy', [-.73, .5, -.45], [.62, .5, -.45], .045, 14);
   for (const x of [-.53, -.11, .31]) kit.rod('alloy', [x, .5, -.45], [x, .5, -.35], .03, 12);
@@ -1503,17 +1509,16 @@ export function createHangar(scene) {
   const state = { sunrise: { value: 1 }, service: { value: 1 }, power: { value: 1 } };
   const ground = { value: new THREE.Color(0xe6d8be) };
   // Every prop has a lamp of its own, aimed down from the frames above it.
-  // `share` is how much of the threshold beam reaches a prop beside the wall.
-  function lit(at, tint, cone, baked, share = 1) {
+  function lit(at, tint, cone, baked) {
     return {
       lampAt: { value: new V(...at) }, lampTint: { value: new THREE.Color(...tint) }, lampCone: { value: new THREE.Vector2(...cone) },
-      baked: { value: new THREE.Vector2(...baked) }, sunrise: state.sunrise, sunshare: { value: share }, service: state.service, seamGround: ground,
+      baked: { value: new THREE.Vector2(...baked) }, sunrise: state.sunrise, service: state.service, seamGround: ground,
     };
   }
   const lamps = [
     lit([0, 5.1, 8.7], [2.1, 1.76, 1.32], [.42, .74], [1, 0]),
-    lit([4.2, 3.9, 4.4], [1.35, 1.2, .98], [.3, .7], [1, 0], .4),
-    lit([-6.1, 3.7, 4.7], [1.4, 1.24, 1.0], [.3, .7], [1, 0]),
+    lit([4.2, 3.9, 4.4], [2.3, 1.98, 1.56], [.3, .7], [1, 0]),
+    lit([-6.1, 3.7, 4.7], [2.3, 2.02, 1.62], [.3, .7], [1, 0]),
     lit([0, 5.1, 8.9], [1.9, 1.75, 1.55], [-.25, .85], [0, 1]),
     lit([0, 5.1, 8.4], [4.2, 3.5, 2.6], [.2, .7], [0, 0]),
   ];
@@ -1523,7 +1528,7 @@ export function createHangar(scene) {
   const solid = (build, i, name, id) => {
     const anchor = build(kit, veil, art);
     if (id) anchors[id] = anchor;
-    scene.add(kit.take(createSurface(palette, lamps[i], { bay: true }), 'Hangar ' + name));
+    scene.add(kit.take(createSurface(palette, lamps[i], { bay: true, satin: build !== craft }), 'Hangar ' + name));
   };
   solid(craft, 0, 'aircraft');
   solid(rover, 1, 'rover', 'rover');

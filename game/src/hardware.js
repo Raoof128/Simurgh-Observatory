@@ -10,8 +10,8 @@ export const ink = { brass: '#ffce7c', ivory: '#e9dfc8', dark: '#0b1a28' };
 
 // Colour, metalness, roughness, brushed grain, glaze, own light.
 export const finishes = {
-  graphite: [0x1a2a39, 0, .5, .12], shadow: [0x060a10, 0, .6], enamel: [0x12304a, 0, .16],
-  trim: [0xffce7c, 1, .26, .16], alloy: [0x5a6a78, .85, .36, .3], ceramic: [0xe6d9bd, 0, .3],
+  graphite: [0x081624, 0, .5, .12], shadow: [0x010204, 0, .9], enamel: [0x0e2940, 0, .36],
+  trim: [0xf0b45e, 1, .3, .16], alloy: [0x465462, .85, .38, .3], ceramic: [0xa3977e, 0, .36],
   hose: [0x10141a, 0, .7],
 };
 // Engraving keeps a faint light of its own so it can be read in a dark bay.
@@ -85,7 +85,7 @@ export function createSheet(width, height) {
       ctx.fillRect(w / 2 - 2, w * .2, 4, w * .6);
     });
     cell('frame', 34, y + 46, 28, 28, w => {
-      ctx.strokeStyle = ink.ivory + 'c0';
+      ctx.strokeStyle = '#71879a';
       ctx.lineWidth = 3;
       ctx.beginPath();
       ctx.roundRect(2, 2, w - 4, w - 4, 11);
@@ -166,7 +166,7 @@ export function createHardware(kit, veil, art) {
   // Aligned slats inside one recess.
   function vent(w, h, { x = 0, y = 0, z = 0, margin = .045, top = 0, title = null, em = .05 } = {}) {
     const n = Math.round((h - .048) / .044), mid = y - top / 2;
-    const hole = round(w - 2 * margin, h, .018, 3, x, mid);
+    const hole = round(w - 2 * margin, h, .006, 2, x, mid);
     const face = panel(w, h + 2 * margin + top, { x, y, z, holes: [hole], edge: 'alloy' });
     for (let i = 0; i < n; i++) kit.slab('alloy', round(w - 2 * margin - .03, .02, .004, 1), .0075, { at: [x, mid + (i - (n - 1) / 2) * .044, z + .001], shade: .8 });
     if (title) mark(title, em, x, y + (h + margin) / 2, face);
@@ -203,7 +203,8 @@ export function createHardware(kit, veil, art) {
     turn('graphite', [[.106, 0], [.106, .01]]);
     turn('trim', [[.106, .01], [.101, .015]]);
     turn('graphite', [[.101, .015], [.089, .015], [.0862, .012], [.0862, 0]]);
-    turn(lamp, [[.0862, .003], [.0772, .003]]);
+    turn('shadow', [[.0862, .001], [.0745, .001]]);
+    turn(lamp, [[.0826, .003], [.0784, .003]]);
     turn('alloy', [[.0745, 0], [.0745, .024]]);
     turn('trim', [[.0745, .024], [.0745, .029], [.0695, .034], [.06, .034], [.057, .031], [.057, .028]]);
     turn('enamel', [[.057, .028], [0, .028]]);

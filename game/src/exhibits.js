@@ -11,7 +11,7 @@ const { lerp, smoothstep } = THREE.MathUtils;
 function stand(kit, tools, w, title) {
   const { foot, hull, inlet, mirrored, panel, rest, vent, within } = tools;
   foot(w - .3, .02, .86, .6);
-  mirrored(s => within(flank(s, w / 2 - .15, .33, .42), () => panel(.5, .4, { edge: 'alloy' })));
+  mirrored(s => within(flank(s, w / 2 - .15, .33, .42), () => panel(.27, .4, { edge: 'alloy' })));
   within(flank(1, w / 2 - .15, .2, .1), inlet);
   within(tilt(.33, .905, Math.atan(1 / 6)), () => vent(w - .44, .36, { title, top: .05, em: .046, y: -.005 }));
   hull([[.02, .615], [1.0, .615], [1.07, .68], [1.07, .7], [.93, .933], [.02, .933]], w);
@@ -332,7 +332,7 @@ function laps({ ctx, cell }, top) {
 
 export function createExhibits(scene) {
   const palette = createPalette({
-    ...finishes, orange: [0xd9531c, 0, .42, .08], tape: [0x35201a, .1, .34, .6], sky: [0x0b2338, 0, .46],
+    ...finishes, orange: [0xb8420f, 0, .42, .08], tape: [0x35201a, .1, .34, .6], sky: [0x0b2338, 0, .46],
     ring: [0xffab46, 0, .4, 0, 0, 1.2], calm: [0xffab46, 0, .4, 0, 0, 1.2], opal: [0xffdcae, 0, .4, 0, 0, 1.7],
   });
   const clear = createPalette({ glass: [0x0b1d2c, 0, .08], engraved, ink: [0xffffff, 0, .5, 0, 1, .06], dust: [0xffffff, 0, .7, 0, 1] });
@@ -355,7 +355,7 @@ export function createExhibits(scene) {
       lampTint: { value: new THREE.Color(...lamp.tint) }, lampCone: { value: new THREE.Vector2(1, lamp.soft) },
     };
     lamps.push({ now: light.lampTint.value, full: light.lampTint.value.clone() });
-    const solid = kit.take(createSurface(palette, { ...light, turns }, { turns: axles.length }), name);
+    const solid = kit.take(createSurface(palette, { ...light, turns }, { satin: true, turns: axles.length }), name);
     solid.customDepthMaterial = createTurningDepth({ turns }, axles.length);
     group.add(solid, veil.take(createSurface(clear, light, { overlay: sheet.print() }), name + ' glass and labels'));
     const turn = (i, angle) => {
@@ -373,7 +373,7 @@ export function createExhibits(scene) {
   tape.cell('skin', 0, 182, 640, 60, dark('FLIGHT RECORDER', 48), 48);
   tape.cell('seal', 0, 248, 1024, 60, dark('CONTROL 07  ·  REV 18  ·  A + B', 44), 60);
   const reels = [[-gap, axis], [gap, axis], [-.69, 1.17], [-.42, 1.158], [.4, 1.1175], [.69, 1.17]];
-  const recording = mount(-1, 'Flight recorder', recorder, tape, reels, { at: [0, 2.3, 1.75], tint: [3.1, 2.7, 2.1], soft: .3 });
+  const recording = mount(-1, 'Flight recorder', recorder, tape, reels, { at: [0, 2.3, 1.75], tint: [4.1, 3.55, 2.8], soft: .3 });
 
   const sky = createSheet(1024, 1736);
   sky.stock(0);
@@ -381,7 +381,7 @@ export function createExhibits(scene) {
   chart(sky, 128);
   laps(sky, 1155);
   const axles = [...orbits.map(() => [0, centre]), ...gears.map(g => [g.x, g.y])];
-  const model = mount(1, 'Planetary orrery', orrery, sky, axles, { at: [0, 2.3, 1.75], tint: [3.1, 2.7, 2.1], soft: .3 });
+  const model = mount(1, 'Planetary orrery', orrery, sky, axles, { at: [0, 2.3, 1.75], tint: [4.1, 3.55, 2.8], soft: .3 });
 
   // The tape runs at one speed, so every roller turns to match its radius.
   const speed = .05, rollers = [.245, .17, .034, -.03, -.0405, .034];
