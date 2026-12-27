@@ -4,6 +4,14 @@
 
 ## 27 December 2026
 
+### Radio, flight and score
+
+- Vega gained 11 recorded lines, bringing the total to 28. She now distinguishes the intercom from a visit to the window and gives directions to each missing log. Vesper’s ten messages follow her promise to the owner through all three endings.
+- **L → Radio history** replays up to 40 transmissions in the current shift. **Pause → Audio mixer** separates voice, effects, music and ambience. The [sound guide](plan/audio/README.md) covers the controls and credits.
+- Lockdowns change the score. The hangar simulator has a responsive engine, a brake and a docking sound. The sound of a loose buckle returns in the memorial scene.
+- Seven effects were remastered. Five now begin within 10–14 ms of the start of their files at the measured threshold of −45 dBFS. This measures the recordings alone. Device and browser latency vary.
+- **Verification** · 65 automated tests passed. Chromium runs at 1280 × 720 and 390 × 844 covered the mission, mix controls, muted captions, history, replay and restart. The landing test exercised a failed approach, braking and successful docking. The fixed-view player passed eight viewport runs, twelve pause trials and both archive fault tests.
+
 ### Offline artwork review · [76e178c](https://github.com/Raoof128/Simurgh-Observatory/commit/76e178ceba0319fb228997f448b16c94e82517ca)
 
 The [review](Art-review.html) pairs eight game captures with concept art and indexes all 32 original plates. The images travel with the game. Open the HTML file after extracting the whole folder to compare the designs with the geometry, materials and lighting seen from the player’s camera. The review shows where the team adapted the designs for movement and legibility.
@@ -19,7 +27,7 @@ The compass tracks the current objective. Open the [deck chart](game/views/chart
 - The [soundtrack](plan/audio/README.md) includes an original score, room tone, interaction cues and 17 spoken Vega lines. Vesper communicates through captions and a mechanical signal.
 - The [fixed-view edition](plan/prototype/index.html) remains playable. Both editions check the packaged record before accepting evidence. The [audit](plan/audit/README.md) documents what changed after the original storyboard tests.
 
-## Verification for this build
+## Earlier verification at the HUD milestone
 
 | Check | Observed result |
 |---|---|

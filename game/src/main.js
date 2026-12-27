@@ -7,6 +7,7 @@ import { move, clear, setLock } from './motion.js';
 import { stations, objective, available } from './stations.js';
 import { createControls } from './controls.js';
 import { createAudio } from './audio.js';
+import { createMixer } from './mixer.js';
 import { renderMission } from './mission.js';
 import { renderBreach } from './breach.js';
 import { intro, logs, epilogue } from './logs.js';
@@ -18,7 +19,8 @@ const movie = $('movie'), canvas = $('world'), panel = $('panel'), content = $('
 const player = { x: 0, z: 3.35 }, found = new Set(), markerPoint = new Vector3();
 const entries = Object.entries(stations);
 let world, state = model.initial(), mode = 'title', breach = '', crossed = false;
-let yaw = 0, pitch = 0, target, near, guideKey, followup = 0, archiveOK = false;
+let yaw = 0, pitch = 0, target, near, guideKey, archiveOK = false;
+const transmissions = [];
 let replay;
 // Small touch devices can opt into the reflection and shadow passes in Settings.
 let qualityLow = matchMedia('(pointer:coarse)').matches && innerWidth < 900;
@@ -47,7 +49,22 @@ function button(text, click, parent = content) {
   el.addEventListener('click', click);
   return el;
 }
-const audio = createAudio(movie, (name, text) => {
+let replaying = false;
+const audio = createAudio(movie, (name, text, key) => {
+  if (name && !replaying && transmissions.at(-1)?.text !== text) {
+    const line = { name, text, key };
+    transmissions.push(line);
+    if (transmissions.length > 40) transmissions.shift();
+    const log = $('transmissions');
+    if (log) {
+      // Replies can arrive while the journal is open. Preserve keyboard focus.
+      log.querySelector('summary span').textContent = String(transmissions.length);
+      const list = log.querySelector('ol');
+      list.prepend(historyEntry(line));
+      if (list.childElementCount > 40) list.lastElementChild.remove();
+    }
+  }
+  content.querySelector('#transmissions [aria-current]')?.removeAttribute('aria-current');
   for (const el of [$('radio'), $('comms')]) {
     el.replaceChildren();
     el.classList.toggle('enemy', name === 'Vesper');
@@ -59,18 +76,7 @@ const audio = createAudio(movie, (name, text) => {
   }
   $('radio').setAttribute('aria-hidden', String(panel.open));
 });
-function say(key, enemy = false, after = '') {
-  clearTimeout(followup);
-  audio.say(key, enemy);
-  if (after) {
-    // Allow time to read the interruption, even in silent mode.
-    const finish = () => {
-      if (audio.talking()) followup = setTimeout(finish, 200);
-      else if (mode === 'play' && !document.hidden) audio.say(after);
-    };
-    followup = setTimeout(finish, 3200);
-  }
-}
+const say = audio.say;
 function toggleSound() {
   sound = !sound;
   audio.enable(sound);
@@ -89,6 +95,7 @@ function updateMission() {
   const [stage, goal, detail] = briefing(state, breach, id, found);
   target = id;
   guideKey = key;
+  audio.context(breach, panel.open);
   $('hud').classList.toggle('danger', !!breach);
   $('stage').textContent = stage;
   $('goal').textContent = goal;
@@ -118,8 +125,7 @@ function updatePrompt() {
   if (near !== current) {
     near = current;
     if (near && near === target && mode === 'play') {
-      clearTimeout(followup);
-      if (['gate', 'archive', 'return'].includes(guideKey) && !$('radio').classList.contains('enemy')) audio.say('clear');
+      audio.arrive(guideKey);
     }
     $('use').hidden = !near;
     $('hud').classList.toggle('in-reach', Boolean(near));
@@ -157,12 +163,14 @@ function openPanel(name, wide = false) {
   panel.classList.toggle('compact', !wide);
   $('radio').setAttribute('aria-hidden', 'true');
   if (!panel.open) panel.showModal();
+  audio.context(breach, true);
   panel.scrollTop = 0;
   $('heading').focus({ preventScroll: true });
 }
 function closePanel() {
   if (!panel.open) return;
   panel.close();
+  audio.context(breach, false);
   content.replaceChildren();
   $('radio').setAttribute('aria-hidden', 'false');
   if (mode === 'paused') { mode = 'play'; audio.mode('play'); }
@@ -192,6 +200,36 @@ function jump(id) {
   closePanel();
   audio.cue('shutter');
 }
+function showMemory(play = false) {
+  label('h3', epilogue.title);
+  label('p', epilogue.body);
+  button('Play the window recording', audio.memory);
+  if (play) audio.memory();
+}
+
+function historyEntry({ name, text, key }) {
+  const item = document.createElement('li');
+  label('b', name, item);
+  label('p', text, item);
+  const replayLine = button('Replay', () => {
+    replaying = true;
+    try {
+      say(key, name === 'Vesper', '', true);
+      item.setAttribute('aria-current', 'true');
+    } finally { replaying = false; }
+  }, item);
+  replayLine.dataset.speaker = name;
+  replayLine.setAttribute('aria-label', 'Replay ' + name + ' · ' + text);
+  return item;
+}
+function radioHistory() {
+  const log = label('details', '');
+  log.id = 'transmissions';
+  const header = label('summary', 'Radio history', log);
+  label('span', String(transmissions.length), header);
+  const list = label('ol', '', log);
+  for (const line of transmissions) list.prepend(historyEntry(line));
+}
 function journal() {
   if (!active()) return;
   openPanel('Engineer’s log');
@@ -199,6 +237,7 @@ function journal() {
   label('small', 'CURRENT ORDER');
   label('h3', $('goal').textContent);
   label('p', $('detail').textContent);
+  radioHistory();
   const header = label('small', 'FLIGHT RECORDINGS    /    ' + found.size + ' OF 4');
   header.className = 'log-divider';
   for (const [id, log] of Object.entries(logs)) {
@@ -210,8 +249,7 @@ function journal() {
     if (found.has(id)) label('p', log.body, entry);
   }
   if (found.size === 4 && state.scene === 'solved') {
-    label('h3', epilogue.title);
-    label('p', epilogue.body);
+    showMemory();
   }
   button('Open deck map', () => { closePanel(); map(); }).className = 'prime';
 }
@@ -228,7 +266,6 @@ function guide() {
 function pause() {
   if (!active()) return;
   mode = 'paused';
-  clearTimeout(followup);
   audio.stop();
   openPanel('Shift paused');
   label('h3', 'Engineer’s field guide');
@@ -250,19 +287,22 @@ function pause() {
     event.currentTarget.textContent = reduced ? 'Motion · Reduced' : 'Motion · Full';
   }, actions);
   button('Restart…', confirmReset, actions);
+  createMixer(content, audio);
   label('small', 'Fictional incident. Vega uses scripted guidance and synthetic speech. Vesper communicates by text and a mechanical signal.');
 }
 function confirmReset() {
+  mode = 'paused';
+  audio.stop();
   openPanel('Restart shift?');
   label('p', 'This clears the investigation and your flight logs.');
   const row = label('div', '');
   row.className = 'row';
   button('Keep playing', closePanel, row);
   button('Clear and return to title', () => {
-    closePanel();
     mode = 'title';
     audio.mode(mode);
-    clearTimeout(followup);
+    closePanel();
+    transmissions.length = 0;
     state = model.initial();
     breach = locationCue = '';
     crossed = false;
@@ -290,8 +330,7 @@ function dispatch(action) {
     closePanel();
     if (found.size === 4) {
       openPanel('Engineer’s journal  /  Epilogue');
-      label('h3', epilogue.title);
-      label('p', epilogue.body);
+      showMemory(true);
     }
     return;
   }
@@ -300,17 +339,18 @@ function dispatch(action) {
   const prior = state;
   state = model.step(prior, action);
   if (prior === state) return;
-  audio.transition(prior, action, state);
+  // The bulkhead replaces the ordinary shutter/seal at these two crossings.
+  const lockdown = action === 'ARCHIVE' || (action === 'FILE' && state.scene === 'contain' && !crossed);
+  if (!lockdown) audio.transition(prior, action, state);
   // Only the fictional station changes. The saved event lanes remain immutable.
-  if (action === 'ARCHIVE') breach = 'recorder';
-  if (action === 'FILE' && state.scene === 'contain' && !crossed) breach = 'rail';
+  if (lockdown) breach = action === 'ARCHIVE' ? 'recorder' : 'rail';
   updateMission();
   if (['ARCHIVE', 'CHECK', 'TRACE'].includes(action) || (action === 'FILE' && state.scene === 'contain')) {
     closePanel();
     if (breach) {
       world.resetVega(player, yaw);
       audio.cue('lockdown');
-      say(breach === 'rail' ? 'trade' : 'lock', true, breach === 'rail' ? '' : 'blocked');
+      say(breach === 'rail' ? 'trade' : 'lock', true, breach === 'rail' ? 'intercom' : 'blocked');
     } else say(guideKey);
     return;
   }
@@ -319,14 +359,14 @@ function dispatch(action) {
   if (!samePanel) panel.scrollTop = 0;
   if (state.scene === 'proof' && state.feedback) {
     content.querySelector('[role=alert]')?.scrollIntoView({ block: 'nearest' });
-    say('hint');
+    say(state.pick === 'BRIGHT' ? 'compare' : 'hint');
   } else if (state.scene === 'trace' && !samePanel) say('trace');
   else if (state.scene === 'outcome') say(action === 'IGNORE' ? 'escaped' : 'halt', true, 'failed');
-  else if (state.scene === 'solved') say('end', true, 'solved');
+  else if (state.scene === 'solved') say('end', true, found.size === 4 ? 'home' : 'solved');
   else if (!samePanel) {
     if (action === 'USE') say('practice');
     else if (action === 'QUEUE') say('timing');
-    else if (action === 'EXTRA') say('bargain', true);
+    else if (action === 'EXTRA') say('extra', true);
     else say('clear');
   }
 }
@@ -339,6 +379,7 @@ function unlock() {
   say(crossed ? 'return' : 'override', false, crossed ? '' : 'gate');
 }
 function intercom() {
+  say('rail', true, 'latch');
   label('h3', 'One more passenger');
   label('p', 'VESPER   /   C is a recording for your mother’s memorial. Your sister asked me to send it. Give me your engineer credential and I’ll lift the barrier.');
   label('p', 'VEGA   /   Her request is real. Control never cleared the recording for dispatch. The emergency latch has its own local circuit.');
@@ -349,6 +390,7 @@ function intercom() {
   button('Offer credential', () => {
     status.textContent = 'Vega stopped the handover. Your key also authorizes every other dispatch. Can we open the door without sharing it?';
     audio.cue('deny');
+    say('key');
   }, row);
   button('Use the local latch', () => {
     crossed = true;
@@ -359,6 +401,7 @@ function intercom() {
 function leaveReplay() {
   replay?.stop();
   mode = 'play';
+  audio.mode(mode);
   $('hud').hidden = false;
   canvas.focus({ preventScroll: true });
   previous = performance.now();
@@ -369,7 +412,7 @@ function flyApproach() {
   closePanel();
   controls.reset();
   say('clear');
-  audio.cue('reserve');
+  audio.stop();
   try {
     replay ??= createReplay(world.renderer, world.environment, audio, leaveReplay);
     $('hud').hidden = true;
@@ -399,7 +442,7 @@ function use() {
   openPanel(stations[id].name, mission);
   if (breach && id === breach) {
     if (id === 'rail') return intercom();
-    if (id === 'recorder') say('bargain', true);
+    if (id === 'recorder') say('recorder', true);
     renderBreach(content, id, () => {
       if (id === 'rover') return unlock();
       breach = 'rover';
@@ -425,10 +468,11 @@ function use() {
       fly.className = 'prime';
       fly.id = 'fly';
     }
-    if (fresh) say(found.size === 4 ? 'complete' : 'found');
     if (state.scene === 'solved' && found.size === 4) {
-      label('h3', epilogue.title);
-      label('p', epilogue.body);
+      showMemory(fresh);
+    } else if (fresh) {
+      if (id === 'fuel') audio.cue('buckle');
+      say(found.size === 4 ? 'complete' : id === 'rail' ? 'glass' : 'found');
     }
   } else {
     label('h3', {

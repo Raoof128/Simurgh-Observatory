@@ -17,11 +17,13 @@ Start by walking forward to the **Main console**. Use the reticle and objective 
 | E | Inspect a nearby object or operate a station |
 | V | Ask Vega for directions and turn toward the objective |
 | M | Open the deck map and travel to accessible locations |
-| L | Review the current order and recovered recordings |
+| L | Review recovered flight logs or replay a radio exchange |
 | Esc | Release mouse capture, close a panel or pause |
 | Tab · Enter | Select and activate console controls |
 
 On touchscreens, hold a direction and swipe the view. Tap a station name when it appears. Open **Pause** to reduce motion, toggle sound or lower the detail level.
+
+Open **Pause → Audio mixer** to set voice, music, effects and ambience independently. Zero silences a channel. The arrival film has a single mixed track controlled by the main sound toggle. For a missed clue, use **L → Radio history → Replay**. The journal keeps up to 40 recent transmissions for the current shift, including lines shown on mute.
 
 ![The navigation chart with location and heading](game/views/chart.jpg)
 
@@ -52,7 +54,7 @@ On touchscreens, hold a direction and swipe the view. Tap a station name when it
 
 ## What the experiment means
 
-The characters, station and lockdown are fiction. Both AIs have scripted behavior. Vega has 17 synthetic spoken lines with captions. Vesper uses on-screen dialogue and a mechanical signal. Sound blocked the spoken Vesper clip. See the [sound credits](plan/audio/README.md).
+The characters, station and lockdown are fiction. Both AIs have scripted behavior. Vega has 28 synthetic spoken lines with captions. Vesper uses ten written radio messages and a mechanical signal. Sound blocked the spoken Vesper clip. See the [sound credits](plan/audio/README.md).
 
 The lab reads three saved, paired comparisons from Project Simurgh. It checks the local record against a pinned digest and the model’s timeline before allowing proof. This checks consistency of the packaged data. It cannot attest to the origin of a modified game. There is no live model, external dispatch, independent running receiver or user study.
 
@@ -79,6 +81,7 @@ python3 -m playwright install chromium
 python3 tests/route.py
 python3 tests/route.py --width 390 --height 844
 python3 tests/landing.py
+python3 tests/audio.py
 ```
 
 ## Contributors

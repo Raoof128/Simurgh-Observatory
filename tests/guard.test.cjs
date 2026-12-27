@@ -64,7 +64,7 @@ test('offline page loads deferred dependencies in order and restricts network ac
   }), ['plan/prototype/model.js', 'plan/evidence/record.js', 'plan/prototype/archive.js',
     'plan/prototype/sound.js', bundle]);
   const refs = [...html.matchAll(/\b(?:src|href|poster)=["']([^"']+)["']/gi)].map(m => m[1]);
-  for (const name of ['game/style.css', 'game/breach.css', 'game/mission.css', 'game/chart.css', 'game/replay.css',
+  for (const name of ['game/style.css', 'game/mixer.css', 'game/breach.css', 'game/mission.css', 'game/chart.css', 'game/replay.css',
     'plan/intro/Flight.mp4', 'plan/intro/Title.jpg', 'plan/prototype/index.html']) assert.ok(refs.includes(name), name);
   assert.equal(refs.filter(ref => ref === '#rose').length, 2);
   assert.match(html, /<symbol id="rose"/);
@@ -149,7 +149,7 @@ test('mixer plays packaged voice, ambient and effect assets and captions each ch
   audio.mode('play');
   assert.deepEqual(played, ['plan/audio/music.mp3', 'plan/audio/room.mp3']);
   const effects = {
-    'game/assets': ['foot1', 'foot2', 'lockdown', 'unlock', 'vesper'],
+    'game/assets': ['foot1', 'foot2', 'lockdown', 'unlock', 'vesper', 'brake', 'dock', 'buckle'],
     'plan/audio': ['press', 'step', 'deny', 'free', 'reserve', 'send', 'receive', 'seal',
       'error', 'success', 'guide', 'shutter'],
   };
@@ -159,7 +159,7 @@ test('mixer plays packaged voice, ambient and effect assets and captions each ch
       assert.equal(played.at(-1), dir + '/' + name + '.mp3');
     }
   }
-  assert.equal(Object.keys(lines).length, 17);
+  assert.equal(Object.keys(lines).length, 28);
   for (const [name, text] of Object.entries(lines)) {
     audio.say(name);
     assert.deepEqual(speech, ['Vega', text]);
@@ -216,4 +216,21 @@ test('both physical and map routes respect the two opposite lockdowns, even with
       }
     }
   }
+});
+
+test('the radio catalog and score files are complete and directions name the current objective', () => {
+  const voices = fs.readdirSync(path.join(root, 'plan/audio/vega')).filter(f => f.endsWith('.mp3'));
+  assert.deepEqual(voices.sort(), Object.keys(lines).map(key => key + '.mp3').sort());
+  for (const clip of ['remembrance', 'tension', 'motor']) {
+    const file = local('game/assets/' + clip + '.mp3');
+    assert.ok(fs.statSync(file).size > 512);
+  }
+  assert.equal(Object.keys(vesperLines).length, 10);
+  assert.equal(objective('contain', 'rail', new Set())[3], 'intercom');
+  const recovered = new Set();
+  for (const key of ['rail', 'orrery', 'plane', 'fuel']) {
+    assert.equal(objective('solved', '', recovered)[3], key);
+    recovered.add(key);
+  }
+  assert.equal(objective('solved', '', recovered)[3], 'complete');
 });

@@ -7,7 +7,7 @@ const { readFileSync } = require("node:fs");
 const game = require("../plan/prototype/model.js");
 const source = readFileSync(require.resolve("../plan/prototype/sound.js"), "utf8");
 
-function harness(failure) {
+function harness(failure, clock = {}) {
   const page = new EventTarget();
   const document = new EventTarget();
   const movie = new EventTarget();
@@ -40,7 +40,7 @@ function harness(failure) {
       this.cancel?.(Error("Interrupted before playback"));
     }
   }
-  const sandbox = { Audio, SimGame: game, document, addEventListener: page.addEventListener.bind(page) };
+  const sandbox = { Audio, SimGame: game, document, addEventListener: page.addEventListener.bind(page), ...clock };
   vm.runInNewContext(source, sandbox);
   const sound = sandbox.SimSound.create({ movie, voice });
   const active = () => [...tracks.keys()].filter(name => !tracks.get(name).paused);
@@ -64,6 +64,80 @@ function harness(failure) {
 }
 
 const loops = ["music", "room"];
+
+function frameClock() {
+  const frames = new Map();
+  let time = 0, id = 0;
+  return {
+    api: {
+      performance: { now: () => time },
+      requestAnimationFrame(fn) { frames.set(++id, fn); return id; },
+      cancelAnimationFrame(key) { frames.delete(key); },
+    },
+    pending: () => frames.size,
+    advance(ms) {
+      time += ms;
+      const due = [...frames.values()];
+      frames.clear();
+      for (const fn of due) fn(time);
+    },
+  };
+}
+
+test("the two beds rise together, duck promptly, and recover from the current level", () => {
+  const clock = frameClock();
+  const { voice, tracks, plays, deck } = harness(undefined, clock.api);
+  deck();
+  const level = () => tracks.get("music").volume;
+  assert.equal(level(), 0);
+  clock.advance(120);
+  assert.ok(level() > 0 && level() < 0.8);
+  assert.equal(tracks.get("room").volume, level());
+  clock.advance(400);
+  assert.equal(level(), 0.8);
+  voice.paused = false;
+  voice.dispatchEvent(new Event("play"));
+  clock.advance(30);
+  assert.ok(level() > 0.3 && level() < 0.8);
+  clock.advance(65);
+  assert.equal(level(), 0.3);
+  voice.paused = true;
+  voice.dispatchEvent(new Event("pause"));
+  clock.advance(140);
+  const mid = level();
+  assert.ok(mid > 0.3 && mid < 0.8);
+  voice.paused = false;
+  voice.dispatchEvent(new Event("play"));
+  assert.equal(level(), mid);
+  assert.equal(clock.pending(), 1);
+  clock.advance(100);
+  assert.equal(level(), 0.3);
+  voice.error = new Error("radio unavailable");
+  voice.dispatchEvent(new Event("error"));
+  clock.advance(500);
+  assert.equal(level(), 0.8);
+  assert.equal(clock.pending(), 0);
+  assert.deepEqual(plays, loops);
+});
+
+test("mute and suspension cancel pending fades and never resume an effect", () => {
+  const clock = frameClock();
+  const { sound, page, tracks, deck, active } = harness(undefined, clock.api);
+  deck();
+  clock.advance(80);
+  sound.cue("guide");
+  page.dispatchEvent(new Event("blur"));
+  assert.equal(clock.pending(), 0);
+  assert.deepEqual(active(), []);
+  page.dispatchEvent(new Event("focus"));
+  assert.deepEqual(active(), loops);
+  assert.equal(tracks.get("room").volume, 0);
+  assert.equal(clock.pending(), 1);
+  sound.setEnabled(false);
+  assert.equal(clock.pending(), 0);
+  clock.advance(500);
+  assert.deepEqual(active(), []);
+});
 
 test("opt-in, shared mute, fixed local names, idempotent modes and radio ducking", () => {
   const { sound, active, plays, tracks, movie, voice } = harness();
