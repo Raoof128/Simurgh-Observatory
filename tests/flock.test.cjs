@@ -65,6 +65,34 @@ test('nobody is flown into, and the flock stays above the deck and console', asy
   });
 });
 
+test('all thirty hold two mirrored wings, wider than the instrument, before any lands', async () => {
+  const { createFlight, perches } = await load();
+  const flight = createFlight(perches), at = new Vector3();
+  const full = Math.max(...flight.arrive), first = Math.min(...flight.part);
+  assert.ok(first - full > .3, 'the whole outline is seen at once');
+  assert.ok(first < Math.min(...flight.touch));
+  // From the Main console, compare directions so depth cannot hide a crossing.
+  const eye = new Vector3(0, 1.6, 1.45);
+  const seen = ({ x, y, z }) => [Math.abs(x) / (eye.z - z), (y - eye.y) / (eye.z - z)];
+  const glass = Math.max(...perches.map(perch => seen(perch)[0]));
+  const spots = [];
+  eachBird(flight, i => {
+    flight.place(i, (full + first) / 2, at);
+    assert.equal(Math.sign(at.x), perches[flight.order[i]].sign, 'each bird waits on its own side');
+    spots.push({ x: at.x, y: at.y, seen: seen(at) });
+  });
+  const reach = Math.max(...spots.map(spot => spot.seen[0]));
+  assert.ok(reach > glass * 1.05, `the birds reach ${reach.toFixed(2)}, the glass ${glass.toFixed(2)}`);
+  for (const side of [-1, 1]) {
+    const wing = spots.filter(spot => spot.x * side > 0).sort((a, b) => Math.abs(a.x) - Math.abs(b.x));
+    assert.equal(wing.length, 15);
+    for (let i = 1; i < wing.length; i++) {
+      const gap = Math.hypot(wing[i].x - wing[i - 1].x, wing[i].y - wing[i - 1].y);
+      assert.ok(gap > .15 && gap < .5, 'one unbroken edge without collisions');
+    }
+  }
+});
+
 test('scrubbing in any order gives the same pose as playing through', async () => {
   const { createFlock, HOMECOMING, perches } = await load();
   const played = createFlock(new Scene(), perches), scrubbed = new Scene();
