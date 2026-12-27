@@ -113,6 +113,8 @@ def exercise(page: Page, snapshot: Callable[[str], None], *, low: bool = False) 
     finally:
         page.keyboard.up("w")
     page.keyboard.press("e")
+    # This route asks for reduced motion, so no panel may wait for the finger.
+    expect(panel).not_to_have_class(re.compile(r"\bpressed\b"))
     scene("deck")
     snapshot("terminal")
     act("USE", "PAIR", "EXTRA", "QUEUE", "RELEASE")

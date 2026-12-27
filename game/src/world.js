@@ -83,7 +83,7 @@ export function createWorld(canvas, lowQuality = false) {
   const camera = new THREE.PerspectiveCamera(69, 1, .035, 48);
   camera.position.set(0, 1.6, 3.35);
   scene.add(camera);
-  let environment, light, shadows, optics, stance, disposed = false;
+  let environment, light, shadows, optics, frame, disposed = false;
 
   function dispose() {
     if (disposed) return;
@@ -104,10 +104,13 @@ export function createWorld(canvas, lowQuality = false) {
     const ratio = Math.min(Math.max(window.devicePixelRatio || 1, low ? 1 : 1.18), low ? 1 : 1.65,
       Math.sqrt(pixels / (width * height)));
     renderer.setDrawingBufferSize(width, height, ratio);
+    // The canvas size is rounded down but its viewport up. Binding it again
+    // makes them agree, so no quality change can stretch the view by a pixel.
+    renderer.setRenderTarget(null);
     camera.aspect = width / height;
     camera.fov = THREE.MathUtils.clamp(61 + (1.6 - camera.aspect) * 25, 61, 90);
     camera.updateProjectionMatrix();
-    stance = framing(camera.aspect, camera.fov);
+    frame = framing(camera.aspect, camera.fov);
     // The number of shadowed lights selects each material's program. Changing
     // only the renderer's flag would leave the last shadow frozen on the deck.
     if (light) light.sun.castShadow = !low;
@@ -168,7 +171,7 @@ export function createWorld(canvas, lowQuality = false) {
         p.set(x, 0, z);
         return true;
       }
-      if (!place(stance.offset, stance.lead) && !place(-stance.offset, stance.lead)) {
+      if (!place(frame.offset, frame.lead) && !place(-frame.offset, frame.lead)) {
         // Narrow aisles can be oblique to the player's view after a jump.
         search: for (const distance of [1.05, .78, .62]) {
           for (let i = 0; i < 24; i++) {
@@ -191,6 +194,14 @@ export function createWorld(canvas, lowQuality = false) {
       terminals.update(state, lanes, targetId ?? null);
     }
 
+    // Send the finger to the key. True means it will land, so a panel can wait
+    // for it. Without a hand on the way, the console answers alone.
+    function interact(id, reduced) {
+      const landing = !reduced && hands.use(terminals.anchors[id]);
+      return terminals.press(id, landing, reduced) && landing;
+    }
+
+    let look;
     function advance(time, step, reduced) {
       const ambient = reduced ? 0 : time;
       const tone = mood.update(step, state.scene, locked, reduced);
@@ -203,15 +214,15 @@ export function createWorld(canvas, lowQuality = false) {
       instrument.update(time, state, lanes, tone, reduced);
       flock.update(time, step, tone, reduced);
       lock.update(ambient, reduced ? 1 : step, locked, tone);
-      return tone;
-    }
-
-    // Both views share one light, one shadow map and one set of matrices.
-    function draw(view, tone) {
-      const look = light.update(tone, sky.sun);
+      look = light.update(tone, sky.sun);
       scene.updateMatrixWorld();
+    }
+    // Choose what this view needs and refresh the shadows that it can see.
+    function prepare(view) {
       const frustum = visibility.update(view, Boolean(optics) && !lowQuality);
       if (!lowQuality) shadows.draw(frustum);
+    }
+    function draw(view) {
       // The flight trainer borrows this renderer. Hand it back as it was.
       renderer.toneMappingExposure = look.exposure;
       if (optics) optics.draw(view, lowQuality, look, sky.sun);
@@ -226,12 +237,14 @@ export function createWorld(canvas, lowQuality = false) {
       camera.rotation.set(pitch, yaw, 0, 'YXZ');
       const p = vega.root.position;
       const side = Math.sign((p.x - player.x) * Math.cos(yaw) - (p.z - player.z) * Math.sin(yaw)) || 1;
-      const gait = follow(step, player, yaw + side * stance.lean, talking, Math.max(1, camera.aspect), stance.lead);
+      const gait = follow(step, player, yaw + side * frame.lean, talking, Math.max(1, camera.aspect), frame.lead);
       vega.animate(time, step, gait, talking);
       hands.update(time, step, reduced ? 0 : speed, true);
-      draw(camera, advance(time, step, reduced));
+      terminals.tick(step);
+      advance(time, step, reduced);
+      prepare(camera);
+      draw(camera);
     }
-
     // A fixed inspection lens on both receivers. It returns the part of the
     // drawing buffer that has the requested shape. The player never moves.
     const { lens } = instrument;
@@ -243,24 +256,30 @@ export function createWorld(canvas, lowQuality = false) {
     scene.add(inspector);
     function inspect(time, dt, reduced, shape) {
       const { width, height } = canvas;
-      const frame = frameLens(coverLens(lens, range, shape), width / height, shape);
+      const view = frameLens(coverLens(lens, range, shape), width / height, shape);
       inspector.aspect = width / height;
-      inspector.fov = frame.fov;
+      inspector.fov = view.fov;
       inspector.updateProjectionMatrix();
       if (!disposed) {
-        const tone = advance(time, THREE.MathUtils.clamp(dt, 0, .1), reduced);
+        const step = THREE.MathUtils.clamp(dt, 0, .1);
+        // A press that began before the panel opened still runs to its end.
+        hands.update(time, step, 0, true);
+        terminals.tick(step);
+        advance(time, step, reduced);
+        // Vega keeps casting, so stepping into this view redraws no shadow.
+        prepare(inspector);
         const figure = vega.root.visible, props = camera.visible;
         vega.root.visible = camera.visible = false;
-        draw(inspector, tone);
+        draw(inspector);
         vega.root.visible = figure;
         camera.visible = props;
       }
-      const cropHeight = height * frame.visible, cropWidth = Math.min(width, cropHeight * shape);
+      const cropHeight = height * view.visible, cropWidth = Math.min(width, cropHeight * shape);
       return { x: (width - cropWidth) / 2, y: (height - cropHeight) / 2, width: cropWidth, height: cropHeight };
     }
 
     const settled = () => mood.settled(state.scene, locked) && instrument.settled() && flock.settled();
-    return { render, inspect, configure, snapMood: mood.snap, settled, resize, interact: hands.use, dispose, renderer, camera, resetVega, environment: environment.texture };
+    return { render, inspect, configure, snapMood: mood.snap, settled, resize, interact, dispose, renderer, camera, resetVega, environment: environment.texture };
   } catch (error) {
     dispose();
     throw error;

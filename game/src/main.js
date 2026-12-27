@@ -39,7 +39,7 @@ small.addEventListener('change', () => {
   if (panel.open && state.scene === 'trace' && content.querySelector('.mission-console[data-scene="trace"]')) displayMission();
 });
 let focused = true;
-let time = 0, previous = 0, dirty = false, animating = false, locationCue = '', gestureUntil = 0;
+let time = 0, previous = 0, dirty = false, animating = false, locationCue = '', gestureUntil = 0, clearUntil = 0, previewed = false;
 $('intro').textContent = intro;
 
 const active = () => mode === 'play' && !panel.open;
@@ -205,6 +205,7 @@ function openPanel(name, wide = false) {
 function closePanel() {
   if (!panel.open) return;
   panel.close();
+  panel.classList.remove('pressed');
   audio.context(breach, false);
   content.replaceChildren();
   $('radio').setAttribute('aria-hidden', 'false');
@@ -513,7 +514,11 @@ function use() {
   if (!active()) return;
   updatePrompt();
   if (!near) return guide();
-  world.interact(near, reduced);
+  // The panel opens at once for the keyboard, but stays clear until the key is down.
+  const landing = world.interact(near, reduced);
+  panel.classList.toggle('pressed', landing);
+  clearUntil = landing ? performance.now() + 420 : 0;
+  previewed = false;
   gestureUntil = performance.now() + 950;
   dirty = true;
   audio.cue('press');
@@ -592,8 +597,15 @@ function draw(dt) {
     say('hangar');
   }
   audio.tick(dt, speed);
-  if (panel.open && cutaway.mounted && world.inspect) cutaway.draw(world, time, dt, reduced);
-  else {
+  const inspecting = panel.open && cutaway.mounted && world.inspect;
+  // Both views share one canvas. While the panel is still clear the room keeps
+  // it, after a single picture for the close-up.
+  const clear = performance.now() < clearUntil;
+  if (inspecting && !(clear && previewed)) {
+    cutaway.draw(world, time, clear ? 0 : dt, reduced);
+    previewed = true;
+  }
+  if (!inspecting || clear) {
     world.render(time, dt, player, yaw, pitch, speed, !$('radio').classList.contains('enemy') && audio.talking(), reduced);
     updateMarker();
   }

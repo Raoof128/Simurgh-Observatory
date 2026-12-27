@@ -82,6 +82,10 @@ export function createOptics(renderer, scene) {
     // Compress the range so a thin lamp cannot bloom wider than the wings.
     vec4 light(vec2 offset) {
       vec4 c = texture2D(src, st + offset * texel);
+      // The blur would spread one invalid pixel into a black square. Compare
+      // the bits, because a compiler may assume that no value is invalid.
+      uvec3 bits = floatBitsToUint(c.rgb) & 0x7f800000u;
+      if (max(max(bits.r, bits.g), bits.b) == 0x7f800000u) return vec4(0.);
       float peak = max(max(c.r, c.g), c.b);
       return vec4(c.rgb * smoothstep(.62, 1.7, peak) / (1. + .52 * peak), 1. - min(c.a, 1.));
     }

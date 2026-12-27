@@ -61,6 +61,8 @@ dialog {
   scrollbar-color:#8b7554 #061521; scrollbar-width:thin
 }
 dialog::backdrop {background:#010711a6; backdrop-filter:blur(4px)}
+dialog.pressed, dialog.pressed::backdrop {animation:veil .16s .26s both}
+@keyframes veil {from {opacity:0}}
 dialog.compact {width:min(94%,42rem)}
 dialog:has([data-scene="trace"]) {width:min(96%,80rem)}
 /* The successful handover plays out above this panel. */

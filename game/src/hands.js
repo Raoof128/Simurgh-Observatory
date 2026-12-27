@@ -97,7 +97,7 @@ function stitch(shader) {
         vec3 px = dFdx(-vViewPosition), py = dFdy(-vViewPosition);
         vec3 rx = cross(py, normal), ry = cross(normal, px);
         float det = dot(px, rx) * faceDirection;
-        normal = normalize(abs(det) * normal - sign(det) * (slope.x * rx + slope.y * ry));
+        normal = normalize(max(abs(det), 1e-12) * normal - sign(det) * (slope.x * rx + slope.y * ry));
       }`)
     .replace('#include <emissivemap_fragment>', /* glsl */`
       vec3 toward = ember.xyz + vViewPosition;

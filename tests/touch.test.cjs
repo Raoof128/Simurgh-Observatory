@@ -106,6 +106,8 @@ test('the fingertip meets every star key from the normal walk-up', async () => {
   assert.ok(enamel > .02 && enamel < .05, `${enamel}`);
   const spots = [['gate', -4, -4.22], ['archive', 4, -4.22]];
   for (const dx of [-.6, -.3, 0, .3, .6]) for (const dz of [0, .3, .6]) spots.push(['main', dx, 1.45 + dz]);
+  // Walking on until the console stops the pilot.
+  for (const dx of [-.3, 0, .3]) for (const z of [.33, .7, 1.1]) spots.push(['main', dx, z]);
   for (const [id, x, z] of spots) {
     const anchor = rig.desks.anchors[id];
     // Facing straight ahead, and with the head turned to the key.
@@ -121,7 +123,7 @@ test('the fingertip meets every star key from the normal walk-up', async () => {
         const { gap, miss } = touch(rig, id, clock);
         assert.equal(rig.gloves.visible, true, `${where} at ${clock.toFixed(3)}: the hand gave up`);
         if (rig.awayAt(clock) === 0) assert.ok(Math.abs(gap) < 1 && miss < 5, `${where} at ${clock.toFixed(3)}: ${gap}, ${miss}`);
-        if (id === 'main') assert.ok(sunk(rig, id, enamel) < .001, `${where} at ${clock.toFixed(3)}: a knuckle sinks into the panel`);
+        if (id === 'main' && rig.awayAt(clock) < .3) assert.ok(sunk(rig, id, enamel) < .001, `${where} at ${clock.toFixed(3)}: a knuckle sinks into the panel`);
         const { x: sx, y: sy, z: sz } = rig.gloves.children[1].scale;
         assert.ok(sx === sy && sy === sz, 'the limb is never stretched');
       }

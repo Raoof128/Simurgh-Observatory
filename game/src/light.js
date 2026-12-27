@@ -6,25 +6,31 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 export const MIRROR = 1, FIXED = 2, MOVING = 3;
 // Shadows sweep in steps of about two centimetres at the far end of the deck.
 const SWEEP = .002;
-// All sunlight in the hall passes one opening. These are its bounds across the
-// beam, in metres, for every height the Sun reaches.
-const BEAM = { left: -10.4, right: 3.24, bottom: -4.3, top: 4.8 };
-const WIDE = BEAM.right - BEAM.left, TALL = BEAM.top - BEAM.bottom;
+// All sunlight in the hall passes one opening. Fit the shadow map to it, seen
+// along the beam. Only the height of that view changes as the Sun climbs.
+export function beam(elevation, out = {}) {
+  out.left = -10.4;
+  out.right = 3.24;
+  out.bottom = -.52 - 9 * elevation;
+  out.top = 5.79 - 5.04 * elevation;
+  return out;
+}
 
 // A low Sun stretches each texel of the shadow map several times along the
-// deck. A cubic filter hides those steps where the stock one leaves scallops.
+// deck. The stock filter leaves those steps in every edge. This one averages
+// four texels each way, so a step of one is lost in the penumbra.
 export function soften(chunk) {
   const from = chunk.indexOf('#elif defined( SHADOWMAP_TYPE_PCF_SOFT )', chunk.indexOf('float getShadow(')) + 40;
   const to = chunk.indexOf('#elif defined( SHADOWMAP_TYPE_VSM )', from);
   if (from < 40 || to < 0) return chunk;
   return (chunk.slice(0, from) + /* glsl */`
-      vec2 spot = shadowCoord.xy * shadowMapSize - .5, corner = floor( spot );
-      vec2 t = spot - corner, r = 1. - t;
-      vec2 ends[4] = vec2[4]( r * r * r, 3. * t * t * t - 6. * t * t + 4., 3. * r * r * r - 6. * r * r + 4., t * t * t );
+      vec2 spot = shadowCoord.xy * shadowMapSize - .5, corner = floor( spot ), t = spot - corner;
       shadow = 0.;
-      for ( int j = 0; j < 4; j ++ ) for ( int i = 0; i < 4; i ++ )
-        shadow += ends[ i ].x * ends[ j ].y * texture2DCompare( shadowMap, ( corner + vec2( i, j ) - .5 ) / shadowMapSize, shadowCoord.z );
-      shadow /= 36.;
+      for ( int j = 0; j < 5; j ++ ) for ( int i = 0; i < 5; i ++ ) {
+        vec2 share = vec2( i == 0 ? 1. - t.x : i == 4 ? t.x : 1., j == 0 ? 1. - t.y : j == 4 ? t.y : 1. );
+        shadow += share.x * share.y * texture2DCompare( shadowMap, ( corner + vec2( i, j ) - 1.5 ) / shadowMapSize, shadowCoord.z );
+      }
+      shadow /= 16.;
     ` + chunk.slice(to)).replace('if ( frustumTest ) {', `
     #ifdef SHADOWMAP_TYPE_PCF_SOFT
       // Nothing beyond the edge of the beam sees the Sun.
@@ -96,11 +102,10 @@ export function createLight(scene) {
   const fill = new THREE.HemisphereLight();
   sun.castShadow = true;
   sun.shadow.autoUpdate = false;
-  sun.shadow.mapSize.set(1536, 1536);
+  sun.shadow.mapSize.set(2048, 2048);
   sun.shadow.normalBias = .025;
   sun.shadow.bias = -.0002;
-  Object.assign(sun.shadow.camera, BEAM, { near: .1, far: 40 });
-  sun.shadow.camera.updateProjectionMatrix();
+  Object.assign(sun.shadow.camera, { near: .1, far: 40 });
   function lamp(color, range, x, y, z) {
     const light = new THREE.PointLight(color, 0, range);
     light.position.set(x, y, z);
@@ -123,7 +128,10 @@ export function createLight(scene) {
     // Light the deck from higher than the visible Sun, on the same bearing.
     const rise = Math.sin(look.elevation), reach = Math.cos(look.elevation) / flat;
     wanted.set(visible.x * reach, rise, visible.z * reach).multiplyScalar(16.4);
-    if (sun.position.distanceTo(wanted) > SWEEP * 16.4) sun.position.copy(wanted);
+    if (sun.position.distanceTo(wanted) > SWEEP * 16.4) {
+      sun.position.copy(wanted);
+      beam(look.elevation, sun.shadow.camera).updateProjectionMatrix();
+    }
     sun.color.fromArray(look.sun);
     sun.intensity = look.power;
     fill.color.fromArray(look.sky);
@@ -319,7 +327,8 @@ export function createShadows(renderer, scene, sun) {
     const r = sphere.radius * mesh.matrixWorld.getMaxScaleOnAxis() + .05;
     probe.set(center, r + 1.2);
     center.applyMatrix4(shadow.matrix);
-    return out.set(center.x, center.y, r / WIDE, r / TALL);
+    const { left, right, bottom, top } = shadow.camera;
+    return out.set(center.x, center.y, r / (right - left), r / (top - bottom));
   }
   function visible(frustum) {
     // Follow the caster's shadow a few metres down the beam as well.

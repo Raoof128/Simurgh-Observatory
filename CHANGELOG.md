@@ -4,6 +4,17 @@
 
 ## 27 December 2026
 
+### Raouf: Visual edition, second integration
+
+Still in progress on `art/last-slot-edition`. The public build on `main` is unchanged.
+
+- Six rebuilt sections are in: the ribbed hall and dark stone deck, the Main, Gate and Archive consoles, the hangar bay and aircraft, the orbit with its clouds and city lights, the twin receivers, and the thirty birds of the good ending.
+- Using a console now presses it. The gloved finger lands on the star key, the key sinks and lights, and the panel appears once it is down. With reduced motion the panel opens at once.
+- Both endings keep their choices in reach. After a wrong order the result comes first and its filing notes follow. On phones the two result cards sit side by side.
+- OpenAI Codex added the receiver drills, the decisions journal, the takeover timeline and the slot counter. It also found and fixed the drill that closed on resize and the sky texture that was lost after a flight.
+- Test renders from every checkout now wait in one fair queue.
+- **Verification** · 135 automated tests passed. In Chromium the full mission passed at 1280 × 720, and the takeover test passed at 1280 × 720 with full motion and at 390 × 844 with reduced motion. The full mission on a phone, the landing test, Low quality, Firefox and WebKit have not been rerun on this revision.
+
 ### Raouf: Visual edition, first integration
 
 This is work in progress on the `art/last-slot-edition` branch. The public build on `main` is unchanged.

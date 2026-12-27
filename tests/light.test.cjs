@@ -48,6 +48,31 @@ test('shafts fade to nothing before the Sun leaves the usable view', async () =>
   }
 });
 
+test('the shadow map takes in the whole window at every height of the Sun', async () => {
+  const { beam, lookFor } = await load();
+  const { sunAt } = await import('../game/src/sky.js');
+  for (let dawn = 0; dawn <= 1; dawn += .05) {
+    const { x, z } = sunAt(dawn), flat = Math.hypot(x, z), { elevation } = lookFor(dawn, 0);
+    const rise = Math.sin(elevation), run = Math.cos(elevation);
+    const { left, right, bottom, top } = beam(elevation);
+    // Corners of the glass, bowed as the hall draws it.
+    for (const [px, py] of [[-7.42, 2.94], [7.42, 2.94], [-5.82, .31], [5.82, .31], [-5.82, 5.57], [5.82, 5.57], [0, 5.57], [0, .31]]) {
+      const y = py - .0104 * px * px, along = (px * x + -7.38 * z) / flat;
+      const across = (px * z + 7.38 * x) / flat, up = y * run - along * rise;
+      assert.ok(across > left && across < right, `across at ${dawn}`);
+      assert.ok(up > bottom && up < top, `up at ${dawn}: ${up}`);
+    }
+  }
+});
+
+test('the wide shadow filter still finds its place in the stock shader', async () => {
+  const { soften } = await load();
+  const { ShaderChunk } = await import('three');
+  assert.match(ShaderChunk.shadowmap_pars_fragment, /shadow \/= 16\./);
+  assert.match(ShaderChunk.shadowmap_pars_fragment, /if \( ! inFrustum \) return/);
+  assert.equal(soften('no filter here'), 'no filter here');
+});
+
 test('Vega stands whole inside a narrow view and beside its centre', async () => {
   const { framing } = await import('../game/src/world.js');
   const wide = framing(1.78, 61);
