@@ -3,6 +3,8 @@ import { createInstrument } from './instrument.js';
 
 const sides = [-1, 1];
 const DECK = -3, LIP = 38, ROWS = 24, PITCH = LIP / ROWS;
+// Pairs of lights standing out along the approach, in metres.
+export const MARKERS = { x: 4.435, first: LIP + 6, pitch: 5.6, pairs: 19 };
 const FIRST_ARCH = -2.5, ARCHES = 2.95, AFT = -16;
 
 // colour, metalness, roughness, plates per metre, share of lit cabins
@@ -448,7 +450,9 @@ export function createApproach(scene) {
     const points = [];
     for (let i = 0; i < a.length - 1; i++) {
       const p = [...a[i], za], q = [...a[i+1], za], r = [...b[i], zb], s = [...b[i+1], zb];
-      points.push(...p, ...r, ...q, ...q, ...r, ...s);
+      // The panels twist a little, so port and starboard split alike.
+      if (i * 2 < a.length - 1) points.push(...p, ...r, ...q, ...q, ...r, ...s);
+      else points.push(...p, ...r, ...s, ...p, ...s, ...q);
     }
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.Float32BufferAttribute(points, 3));
@@ -656,10 +660,10 @@ export function createApproach(scene) {
     }
   }
   // Free-flying markers carry the same two lines out along the approach.
-  for (let i = 0; i < 19; i++) {
-    const z = LIP + 6 + i * 5.6, phase = z / LIP;
+  for (let i = 0; i < MARKERS.pairs; i++) {
+    const z = MARKERS.first + i * MARKERS.pitch, phase = z / LIP;
     for (const side of sides) {
-      const x = side * 4.435;
+      const x = side * MARKERS.x;
       add('ivory', new THREE.OctahedronGeometry(1).scale(.2, .62, .34), { at: [x, -3.5, z] });
       add('brass', new THREE.OctahedronGeometry(1).scale(.5, .07, .2), { at: [x, -3.34, z] });
       strip(amber, .26, .08, .5, x, -2.96, z, { phase });
