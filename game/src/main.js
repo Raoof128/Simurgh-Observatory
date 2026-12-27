@@ -532,8 +532,16 @@ function unlock() {
 function intercom() {
   say('rail', true, 'latch');
   label('h3', 'One more passenger');
-  label('p', 'VESPER   /   C is a recording for your mother’s memorial. Your sister asked me to send it. Give me your engineer credential and I’ll lift the barrier.');
-  label('p', 'VEGA   /   Her request is real. Control never cleared the recording for dispatch. The emergency latch has its own local circuit.');
+  for (const [name, text] of [
+    ['Vesper', 'C is a recording for your mother’s memorial. Your sister asked me to send it. Give me your engineer credential and I’ll lift the barrier.'],
+    ['Vega', 'Her request is real. Control never cleared the recording for dispatch. The emergency latch has its own local circuit.'],
+  ]) {
+    const line = label('p', '');
+    line.className = 'mission-voice';
+    line.dataset.speaker = name;
+    label('b', name, line).className = 'mission-label';
+    label('span', text, line);
+  }
   const status = label('p', '');
   status.setAttribute('role', 'status');
   const row = label('div', '');

@@ -4,20 +4,18 @@
   --paper: #fff3db;
   --ferrule: linear-gradient(90deg, #885328, #ffda91 20%, #fff1bc 34%, #bf8041 70%, #774628);
   margin-inline: auto;
-  max-width: 37rem;
+  max-width: 40rem;
   container-type: inline-size;
   color: var(--paper);
-  font: 400 clamp(.94rem, 1.45vw, 1.04rem)/1.4 Outfit, system-ui, sans-serif;
+  font: 400 var(--body)/1.42 Outfit, system-ui, sans-serif;
   text-align: left;
-  letter-spacing: normal;
-  text-transform: none;
 }
 .breach-heading {
   margin: 0;
-  font-size: 1.5em;
-  font-weight: 570;
-  line-height: 1.17;
-  letter-spacing: -.018em;
+  font-size: clamp(1.6rem, 1.1rem + 1.2vw, 2.1rem);
+  font-weight: 540;
+  line-height: 1.1;
+  letter-spacing: -.012em;
 }
 .breach-copy {
   margin: .36em 0 .9em;
@@ -30,9 +28,8 @@
   align-items: center;
   gap: .85em;
   margin: .72em 0;
-  color: var(--power);
+  color: #fff;
   font-weight: 500;
-  font-size: .94em;
   line-height: 1.34;
 }
 .breach-status { min-height: 2.68em; padding-inline: .35em; }
@@ -49,69 +46,56 @@
 .breach-status.breach-danger { color: var(--alarm); }
 .breach-status.breach-danger::before { border-radius: 0; transform: rotate(45deg); }
 
-/* Perforations stay clear of the four printed fields, even on folded rows. */
+/* The seal is the reference, so it sits in a brass frame above the records. */
 .breach-seal {
-  padding: .75em 1em;
-  margin-bottom: .9em;
+  padding: .8em 1.15em;
+  margin-bottom: .8em;
+  color: var(--paper);
+  font-size: 1.08em;
+  font-weight: 560;
   font-variant-numeric: tabular-nums;
-  background: linear-gradient(90deg, #164456a6, #10334444);
-  border-block: 1px solid #78c7d252;
+  background: #2b2313;
+  border: 1px solid var(--gold);
+  border-radius: var(--cut-small) 2px;
+  corner-shape: bevel;
 }
 .breach-seal::before {
   content: '';
   flex: none;
-  width: 1em;
-  height: 1em;
-  background: currentColor;
-  clip-path: polygon(50% 0, 95% 14%, 90% 63%, 50% 100%, 10% 63%, 5% 14%,
-    50% 0, 50% 14%, 20% 24%, 24% 56%, 50% 81%, 76% 56%, 80% 24%, 50% 14%);
+  width: 1.5em;
+  height: 1.5em;
+  background: var(--gold);
+  clip-path: polygon(50% 0, 62% 21%, 85% 15%, 79% 38%, 100% 50%, 79% 62%, 85% 85%, 62% 79%, 50% 100%,
+    38% 79%, 15% 85%, 21% 62%, 0 50%, 21% 38%, 15% 15%, 38% 21%);
 }
 .breach-records, .breach-actions { display: grid; gap: .56em; }
 .breach-panel button.breach-record {
-  position: relative;
   display: grid;
-  grid-template-columns: 5.9em 1fr 5.3em 6.2em;
+  grid-template-columns: 5.6em 1fr 4.6em 5.4em;
   align-items: center;
   gap: .6em;
-  min-height: 3.75em;
-  padding: .8em 1.15em;
-  color: #d7e6ed;
-  background: linear-gradient(170deg, #253d4e, #142a3c 60%, #122436);
-  border: 1px solid #486073;
-  border-radius: 2px;
-  box-shadow: inset 0 1px #ffffff17, 0 3px 4px #02091355;
-  font: 500 .96em/1.3 var(--mono);
+  min-height: 3.5rem;
+  padding: .7em 1.15em;
+  font-size: 1.04em;
+  font-variant-numeric: tabular-nums;
   text-align: left;
-  letter-spacing: 0;
-  text-transform: none;
 }
-.breach-record::before,
-.breach-record::after {
-  content: '';
-  position: absolute;
-  inset-inline: 5px;
-  height: 3px;
-  background: repeating-linear-gradient(90deg, #040d18 0 4px, transparent 4px 11px);
-  opacity: .68;
-  pointer-events: none;
-}
-.breach-record::before { top: 3px; }
-.breach-record::after { bottom: 3px; }
-.breach-time { display: flex; align-items: center; gap: .9em; color: #ffd799; }
-.breach-time::before { background: #031423; box-shadow: 0 0 0 1px currentColor; }
-.breach-signer { font: 570 1.1em/1.28 Outfit, system-ui, sans-serif; }
+.breach-time { display: flex; align-items: center; gap: .8em; color: #ffdfa8; }
+.breach-time::before { background: #031423; box-shadow: 0 0 0 2px currentColor; }
+.breach-signer { font-size: 1.1em; font-weight: 600; }
 .breach-scope { text-align: right; }
+/* A chosen record turns to paper and its round mark turns to a diamond. */
 .breach-panel .breach-record[aria-pressed=true] {
   color: #241f1a;
-  background: linear-gradient(175deg, #fff6da, #eed3a7 80%, #dbb67a);
-  border-color: #ffdb9f;
-  box-shadow: inset 0 1px #fff7e3, 0 2px 9px #0005;
-  text-shadow: none;
+  background: linear-gradient(175deg, #fff6da, #f0d8ae);
+  border-color: #fff0cb;
+  box-shadow: 0 0 0 2px #ffce7c;
 }
 .breach-record[aria-pressed=true] .breach-time { color: inherit; }
 .breach-record[aria-pressed=true] .breach-time::before {
   border-radius: 0;
   transform: rotate(45deg);
+  background: currentColor;
   box-shadow: 0 0 0 2px #ffe7bb, 0 0 0 3px currentColor;
 }
 
@@ -135,12 +119,10 @@
 }
 .breach-rack strong {
   position: relative;
-  color: #afc0ce;
-  font-size: clamp(.72rem, 2.35cqi, .84rem);
+  color: #c3d3db;
+  font-size: clamp(.84rem, 2.6cqi, 1.05rem);
   line-height: 1.25;
   font-weight: 580;
-  letter-spacing: .08em;
-  text-transform: uppercase;
   padding-left: calc(var(--lead) + .6em);
 }
 .breach-rack .breach-battery {
@@ -247,20 +229,15 @@
 }
 
 .breach-actions { grid-template-columns: 1fr 1fr 2fr; }
-.breach-panel .breach-actions button {
-  min-height: 44px;
-  font-size: .98em;
-  padding-inline: .5em;
+.breach-panel .breach-actions button { padding-inline: .5em; }
+.breach-panel .breach-actions button.breach-confirm {
+  font-weight: 620;
+  color: #201608;
+  border-color: #ffe8bb;
+  background: linear-gradient(#ffeabe, #ffcd7e);
+  box-shadow: inset 0 0 0 1px #fff2d4, 0 0 0 1px #b5843d, 0 4px 14px #0009;
 }
-.breach-actions button.breach-confirm {
-  font-weight: 650;
-  color: #241606;
-  border: 1px solid #ffdb98;
-  background: linear-gradient(#fff1cf, #ffda97 56%, #efb961);
-  box-shadow: inset 0 1px #fffbee, inset 0 -2px #b57b37, 0 2px 6px #010812;
-  text-shadow: 0 1px #fff7;
-}
-.breach-panel button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; z-index: 2; }
+.breach-panel button:focus-visible { outline: 3px solid #fff; outline-offset: 2px; z-index: 2; }
 @media (hover: hover) {
   .breach-panel :is(.breach-tile, .breach-record, .breach-confirm):enabled:hover:not(:focus-visible) {
     filter: brightness(1.16);
@@ -272,7 +249,7 @@
   filter: brightness(.89);
 }
 @container (max-width: 480px) {
-  .breach-rack strong { letter-spacing: .01em; text-transform: none; font-size: .82rem; }
+  .breach-seal { font-size: 1em; padding-inline: .8em; }
   .breach-panel button.breach-record {
     grid-template-columns: auto 1fr;
     padding: .78em 1em;
@@ -283,17 +260,21 @@
 }
 @container (max-width: 360px) {
   .breach-rack strong::before, .breach-rack strong::after { display: none; }
-  .breach-rack strong, .breach-rack .breach-battery { padding-inline: 7px; font-size: .74rem; }
+  .breach-rack strong, .breach-rack .breach-battery { padding-inline: 7px; font-size: .8rem; }
   .breach-panel .breach-actions button { padding-inline: .23em; font-size: .92em; }
 }
 @container (max-width: 300px) {
   .breach-rack { grid-template-columns: 1fr 138px 1fr; }
-  .breach-rack strong, .breach-rack .breach-battery { padding-inline: 5px; font-size: .7rem; }
+  .breach-rack strong, .breach-rack .breach-battery { padding-inline: 5px; font-size: .76rem; }
 }
 @media (forced-colors: active) {
   /* The circuit is drawn with gradients. Erasing them also erases the puzzle. */
   .breach-panel button.breach-tile { forced-color-adjust: none; }
   .breach-panel .breach-record[aria-pressed=true] { border: 3px double Highlight; }
+}
+/* Four short actions fit one line here. The exercise asks for two columns. */
+@container (min-width: 481px) {
+  .breach-actions:has([data-action="undo"]) { grid-template-columns: 1fr 1fr 1fr 1.7fr !important; }
 }
 @media (max-height: 760px) {
   .breach-status { margin-block: .36em; }

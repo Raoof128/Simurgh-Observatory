@@ -1,456 +1,245 @@
+/* The console plates. One mark per report, one signal per plate. */
+
+/* A is square, B is round, C is a hatched diamond. The letter stays real text. */
+.report {
+  position:relative; isolation:isolate; display:inline-grid; place-items:center; vertical-align:baseline;
+  width:1.5em; height:1.5em; color:#10181f; font:700 1em/1 Outfit,system-ui,sans-serif; forced-color-adjust:none
+}
+.report::before {
+  content:""; position:absolute; inset:0; z-index:-1; border-radius:.16em; background:var(--gold);
+  box-shadow:inset 0 0 0 .07em #fff0c4,0 .06em .14em #000a
+}
+.report[data-report="B"]::before {border-radius:50%; background:var(--ice); box-shadow:inset 0 0 0 .07em #e8fffd,0 .06em .14em #000a}
+.report[data-report="C"]::before {
+  inset:.18em; border-radius:.1em; transform:rotate(45deg); box-shadow:inset 0 0 0 .07em #ffd9c4;
+  background:linear-gradient(135deg,transparent 27%,var(--copper) 27% 73%,transparent 73%),repeating-linear-gradient(90deg,var(--copper) 0 .1em,#5b2a17 .1em .2em)
+}
+
 .mission-console {
-  --line: #78bfd34d;
-  --ink: #050f1b;
-  --paper: #fff3d8;
-  --muted: #b6cbd6;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: .85em;
-  max-width: 56rem;
-  margin-inline: auto;
-  container-type: inline-size;
-  color: var(--white);
-  font: 400 clamp(.9375rem, 1.48vw, 1.025rem)/1.4 "Outfit", system-ui, sans-serif;
-  text-align: left;
-  text-transform: none;
-  letter-spacing: normal;
-  overflow-wrap: anywhere;
+  --line:#7fa9b84d;
+  display:grid; grid-template-columns:minmax(0,1fr); gap:1rem; max-width:56rem; margin-inline:auto;
+  container-type:inline-size; color:var(--white); font-size:var(--body); line-height:1.42; text-align:left; overflow-wrap:break-word
 }
-.mission-console * { box-sizing: border-box; min-width: 0; }
-.mission-console p, .mission-console h3 { margin: 0; }
-.mission-console .mission-title {
-  display: flex;
-  align-items: center;
-  gap: .65em;
-  color: var(--paper);
-  font-size: 1.86em;
-  font-weight: 510;
-  line-height: 1.12;
-  letter-spacing: -.02em;
-  text-wrap: balance;
+.mission-console * {min-width:0}
+.mission-console :where(p,h3,ul) {margin:0; padding:0}
+.mission-title {color:var(--paper); font-size:var(--signal); font-weight:540; line-height:1.08; letter-spacing:-.015em; text-wrap:balance}
+.mission-label {display:block; color:var(--steel); font-size:var(--note); font-weight:480; line-height:1.3; font-variant-numeric:tabular-nums}
+.mission-value {color:var(--paper); font-size:var(--title); font-weight:560; line-height:1.25}
+.mission-note {color:#c3d3db; font-size:var(--note); text-wrap:pretty}
+
+/* Saved evidence and rehearsal never share a frame. The record has a ruled
+   border, a second inner rule and a seal. A rehearsal has a broken border. */
+.mission-stamp {display:flex; flex-wrap:wrap; align-items:center; gap:.2em 1.5em; overflow:hidden; color:var(--steel); font-size:var(--note); line-height:1.3}
+.mission-stamp b {display:flex; align-items:center; gap:.5em; color:var(--paper); font-weight:600}
+/* A rule that would open a wrapped line falls outside the box and is clipped. */
+.mission-stamp span {position:relative}
+.mission-stamp span::before {content:""; position:absolute; inset-block:.15em; left:-.75em; width:1px; background:#7fa9b8}
+.mission-stamp b::before {content:""; flex:none; width:1.1em; height:1.1em; background:currentColor}
+.mission-stamp[data-kind="saved"] b::before {clip-path:polygon(50% 0,62% 21%,85% 15%,79% 38%,100% 50%,79% 62%,85% 85%,62% 79%,50% 100%,38% 79%,15% 85%,21% 62%,0 50%,21% 38%,15% 15%,38% 21%)}
+.mission-stamp[data-kind="drill"] b::before {background:none; border:2px dashed; border-radius:.2em}
+.mission-console [data-kind="saved"]:not(.mission-stamp) {
+  border:1px solid #8fb6c4; border-radius:3px; outline:1px solid #8fb6c44d; outline-offset:-5px;
+  background:linear-gradient(170deg,#123449e6,#071827 70%)
 }
-.mission-title::after {
-  content: "";
-  flex: 1;
-  height: .28em;
-  background:
-    linear-gradient(90deg, #e0ae68, #94643c38 75%, transparent) left center / 100% 1px,
-    linear-gradient(90deg, #c8975e87, transparent) left bottom / 30% 1px;
-  background-repeat: no-repeat;
+.mission-console [data-kind="drill"]:not(.mission-stamp) {
+  border:1.5px dashed #c5945bb8; border-radius:var(--cut-small) 2px; corner-shape:bevel;
+  background:repeating-linear-gradient(135deg,#ffce7c0a 0 1px,transparent 1px 9px),#0a1b28b3
 }
-.mission-label {
-  display: block;
-  color: var(--ice);
-  font-size: .78em;
-  font-weight: 620;
-  letter-spacing: .14em;
-  line-height: 1.36;
-  text-transform: uppercase;
-  font-variant-numeric: tabular-nums;
-}
-.mission-console > .mission-label + .mission-title { margin-top: -.19em; }
-.mission-note, .mission-history { color: var(--muted); font-size: .94em; }
-.mission-note { text-wrap: pretty; }
 
 /* The radio mark follows the speaker's name even when a message wraps. */
-.mission-voice {
-  --signal: var(--ice);
-  display: grid;
-  grid-template-columns: 6.35em 1fr;
-  gap: .5em;
-  padding-block: .38em;
-}
-[data-scene="deck"] .mission-pair + .mission-voice { --signal: #ff9e73; }
-.mission-voice .mission-label {
-  display: flex;
-  align-items: center;
-  gap: .7em;
-  align-self: start;
-  padding-block: .2em;
-  color: var(--signal);
-}
+.mission-voice {--voice:var(--ice); display:grid; grid-template-columns:auto 1fr; gap:.2em .9em; align-items:baseline}
+.mission-voice[data-speaker="Vesper"] {--voice:var(--copper)}
+.mission-voice p {text-wrap:pretty}
+.mission-voice .mission-label {display:flex; align-items:center; gap:.55em; color:var(--voice); font-size:1em; font-weight:600}
 .mission-voice .mission-label::before {
-  content: "";
-  width: 1.12em;
-  height: .98em;
-  background:
-    linear-gradient(currentColor 0 0) left center / 10% 37%,
-    linear-gradient(currentColor 0 0) 25% center / 10% 73%,
-    linear-gradient(currentColor 0 0) center / 10% 100%,
-    linear-gradient(currentColor 0 0) 75% center / 10% 61%,
-    linear-gradient(currentColor 0 0) right center / 10% 34%;
-  background-repeat: no-repeat;
+  content:""; width:1.1em; height:.9em; background-repeat:no-repeat;
+  background-image:linear-gradient(currentColor 0 0),linear-gradient(currentColor 0 0),linear-gradient(currentColor 0 0),linear-gradient(currentColor 0 0),linear-gradient(currentColor 0 0);
+  background-position:0 50%,25% 50%,50% 50%,75% 50%,100% 50%; background-size:10% 37%,10% 73%,10% 100%,10% 61%,10% 34%
 }
 
-.mission-pair, .mission-options, .mission-meters {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: .75em;
-}
-.mission-card, .mission-lane {
-  display: grid;
-  gap: .33em;
-  padding: 1em 1.12em;
-  align-content: start;
-  border-block: 1px solid var(--line);
-  background:
-    linear-gradient(90deg, #ffc878, #bd854c00) top left / 43% 1px no-repeat,
-    radial-gradient(circle at 110% 130%, transparent 6em, #f6bd721f 6.04em, transparent 6.13em,
-      transparent 6.41em, #f6bd721a 6.45em, transparent 6.52em),
-    linear-gradient(115deg, #16394aba, #0a1f32bd 62%, #10314580);
-}
-.mission-card { border-radius: 0 1.55em 0 0; }
-.mission-card .mission-value {
-  color: var(--gold);
-  font-size: 1.33em;
-  font-weight: 540;
-  line-height: 1.2;
-  font-variant-numeric: tabular-nums;
-}
-.mission-lane {
-  grid-template-rows: auto auto 1fr auto;
-  padding: .75em .86em;
-  background:
-    linear-gradient(90deg, var(--ice), #3f98ab15) left top / 60% 1px no-repeat,
-    linear-gradient(165deg, #103047d9, #030e1bb8 65%);
-}
-.mission-wing {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: .25em .6em;
-  justify-content: space-between;
-  color: var(--muted);
-  font: 500 .82em/1.4 var(--mono);
-}
-.mission-wing .mission-label {
-  display: flex;
-  align-items: center;
-  gap: .65em;
-  font: 630 1em/1.4 "Outfit", system-ui, sans-serif;
-}
-.mission-wing .mission-label::before {
-  content: "";
-  width: 1.55em;
-  height: .95em;
-  background: currentColor;
-  clip-path: polygon(0 0, 100% 30%, 100% 50%, 25% 28%, 93% 60%, 93% 77%, 47% 60%, 86% 88%, 86% 100%, 38% 77%);
-}
-[data-side="right"] .mission-label::before { transform: scaleX(-1); }
+.mission-row {display:flex; flex-wrap:wrap; align-items:center; gap:.6rem}
+.mission-pair,.mission-options {display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.8rem}
+.mission-card {display:grid; align-content:start; gap:.3rem; padding:1rem 1.15rem; border:1px solid var(--line); border-radius:var(--cut-small) 2px; corner-shape:bevel; background:#0a2031b3}
+.mission-card button {margin-top:.5rem}
+.mission-card > svg {width:7.5rem; margin-bottom:.3rem}
+.mission-wings .mission-card,.mission-inboxes .mission-card {grid-template-columns:auto 1fr; column-gap:1.2rem; align-items:center}
+:is(.mission-wings,.mission-inboxes) .mission-card > :not(svg) {grid-column:2}
+:is(.mission-wings,.mission-inboxes) .mission-card > svg {grid-row:1/5; margin:0}
+.mission-wings .mission-card > button {grid-column:1/-1}
+.mission-wings .mission-label {color:var(--white); font-size:1em; font-weight:600}
+.mission-wings .mission-policy {flex-wrap:wrap; margin:0; color:var(--steel); font-size:var(--note)}
+.mission-value .report + .report,.mission-value .report:not(:first-child) {margin-inline-start:.3em}
 
-/* A, free and B occupy separate detents on a single brass rail. */
-.mission-meters { grid-template-columns: 1.12fr 1fr; gap: 1px; margin: .2em 0; }
-.mission-slot, .mission-receipt {
-  display: grid;
-  align-content: center;
-  position: relative;
-  padding: .38em .42em .38em 3.95em;
-  background: radial-gradient(circle at 16% 50%, #c5883f30, transparent 47%), var(--ink);
-  box-shadow: inset 0 -1px #c3915459;
-  color: var(--gold);
-}
-.mission-meters .mission-label { color: inherit; font-size: .72em; }
-.mission-meters strong { font-weight: 580; line-height: 1.3; }
-.mission-slot::before, .mission-slot::after,
-.mission-receipt::before, .mission-receipt::after {
-  position: absolute;
-  content: "";
-  top: 50%;
-  transform: translateY(-50%);
-  box-sizing: border-box;
-}
-.mission-slot::before {
-  left: .65em;
-  width: 2.6em;
-  height: 1.12em;
-  border: 1px solid #bd8e54;
-  border-radius: 1em;
-  background: radial-gradient(circle, #9b7747 1px, transparent 2px) left center / 33.333% 100% #070e16;
-}
-.mission-slot::after {
-  left: .78em;
-  width: .86em;
-  height: .86em;
-  border: 1px solid #ffe7a9;
-  border-radius: 50%;
-  background: radial-gradient(circle at 37% 28%, #fffce5, #ffcd67 42%, #b76721 78%);
-  box-shadow: 0 1px 3px #000b;
-}
-.mission-slot[data-charge="Free"]::after { left: 1.52em; background: var(--ink); box-shadow: none; }
-.mission-slot[data-charge="B"]::after { left: 2.26em; }
-.mission-receipt {
-  padding-inline-start: 2.95em;
-  color: #c3c6df;
-  background: var(--ink);
-  box-shadow: inset 0 -1px #bfc5f350;
-}
-.mission-receipt::before {
-  left: .8em;
-  width: 1.45em;
-  height: .53em;
-  border: 1.5px solid;
-  border-top: none;
-  border-radius: 0 0 .2em .2em;
-  transform: translateY(.13em);
-}
-.mission-receipt::after {
-  left: 1.28em;
-  height: .62em;
-  width: .5em;
-  border-inline: 2px solid;
-  transform: translateY(-100%);
-}
-.mission-receipt[data-final="true"] {
-  color: var(--ice);
-  background: linear-gradient(105deg, #1e79722b, transparent), var(--ink);
-  box-shadow: inset 0 -1px #82e8dd87;
-}
-.mission-receipt[data-final="true"]::after {
-  left: 1em;
-  width: 1.05em;
-  border: 1px solid;
-  border-top: 3px double;
-}
+/* The desk. A is in the seat. The other two are listed, not equal to it. */
+.mission-manifest {display:grid; grid-template-columns:minmax(8.5rem,.42fr) 1fr; align-items:center; gap:1.4rem}
+.mission-orders {display:grid; list-style:none}
+.mission-order {display:grid; grid-template-columns:auto 1fr; align-items:center; column-gap:.9rem; padding:.6rem 0; border-top:1px solid var(--line)}
+.mission-order:first-child {border:0}
+.mission-order > .report {grid-row:span 2; font-size:1.35em}
+.mission-order strong {font-size:1.12em; font-weight:550; color:var(--paper)}
+.mission-order:not(:has(.mission-note)) strong {grid-row:span 2}
+.mission-manifest .mission-slot > svg {width:min(100%,8.6rem)}
 
-.mission-log, .mission-raw { font: 450 .82em/1.36 var(--mono); }
-.mission-log { color: #d5e5eb; }
-.mission-event {
-  display: grid;
-  grid-template-columns: 3ch 1fr;
-  gap: .55em;
-  padding: .12em 0;
+/* Buttons keep the shared plate from style.css. */
+.mission-console button {scroll-margin-block:5rem 5.5rem}
+.mission-primary {
+  color:#201608; background:linear-gradient(#ffeabe,#ffcd7e); border-color:#ffe8bb; font-weight:600;
+  box-shadow:inset 0 0 0 1px #fff2d4,0 0 0 1px #b5843d,0 4px 14px #0009
 }
-.mission-event b {
-  color: #9bb8ca;
-  font-weight: 500;
-  border-inline-end: 1px solid var(--line);
-}
-.mission-event:last-child b { color: var(--ice); border-color: currentColor; }
-.mission-event.mission-pin { background: #ffcd821c; color: var(--gold); }
-.mission-raw {
-  padding-top: .45em;
-  border-top: 1px solid var(--line);
-  color: #b6d4df;
-  white-space: pre-wrap;
-}
-.mission-console:is([data-scene="trace"], [data-scene="proof"]) { gap: .56em; }
+.mission-console .mission-primary:enabled:hover {color:#130d05; background:#ffefcf; border-color:#fff9da}
+.mission-console button:disabled {opacity:1; color:#8fa2ae; background:#0b1824; border-color:#3a4c59; box-shadow:none}
+.mission-console button[aria-pressed="true"] {color:#fff; border-color:var(--ice); background:#17495a; box-shadow:inset 0 -4px var(--ice)}
+.mission-option {position:relative; display:grid; align-content:start; gap:.35em; padding:.8em 1em .8em 2.9em; font-size:1em; font-weight:430; line-height:1.38; text-align:left}
+.mission-option::before {content:""; position:absolute; left:1em; top:1em; width:1.1em; height:1.1em; border:2px solid var(--steel); border-radius:50%}
+.mission-option[aria-pressed="true"]::before {border-color:#fff; background:radial-gradient(circle,#fff 38%,transparent 44%)}
+.mission-options {grid-template-columns:repeat(3,minmax(0,1fr))}
+.mission-receipts .mission-option {grid-template-columns:1fr 1fr; align-items:center; font-weight:520}
+.mission-receipts .mission-option span + span {padding-inline-start:.8em; border-inline-start:1px solid #7fa9b880}
+.mission-receipts .mission-option::before {top:calc(50% - .55em)}
+.mission-console[data-scene="proof"] .mission-title {margin-top:.35rem; font-size:var(--title); letter-spacing:0}
+.mission-title > b:not(.report) {margin-inline-end:.3em; color:var(--gold); font-weight:560; font-variant-numeric:tabular-nums}
 
-/* The instrument sits between the two records it explains. */
-.mission-console[data-scene="trace"] { max-width: 76rem; }
-.mission-bench {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.62fr) minmax(0, 1fr);
-  gap: .6em;
+/* One order for the courier. Three plates of equal weight and no favourite. */
+.mission-choices {display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:.9rem; margin-block:.3rem}
+.mission-choice {
+  position:relative; display:grid; place-items:center; min-height:6.4rem; padding:1.5rem 1rem 1.1rem;
+  border:2px solid #c39a5f; border-radius:var(--cut) 3px; background:linear-gradient(#1d3d52,#0a1b28 72%);
+  box-shadow:inset 0 0 0 5px #06121e,inset 0 0 0 6px #c39a5f80,0 .5rem 1.4rem #0008; font-size:var(--title); font-weight:560; line-height:1.18; text-wrap:balance
 }
-.mission-cutaway {
-  display: grid;
-  grid-template-rows: 1fr auto;
-  margin: 0;
-  overflow: hidden;
-  border: 1px solid #a87c48;
-  border-radius: 0 1.2em 0 1.2em;
-  background: #030a13;
-  box-shadow: inset 0 0 0 3px #04101b;
-}
-.mission-cutaway[hidden] { display: none; }
-.mission-bench:has(.mission-cutaway[hidden]) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.mission-cutaway canvas { display: block; width: 100%; height: 100%; min-height: 15.5em; }
-.mission-cutaway figcaption {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 1em;
-  padding: .5em .8em .6em;
-  border-top: 1px solid #a87c4873;
-  color: var(--paper);
-  background: #050f1b;
-  font-size: .86em;
-  line-height: 1.34;
-}
-.mission-cutaway figcaption span + span { text-align: end; }
+.mission-choice::before {content:""; position:absolute; top:1rem; left:50%; width:2.6rem; height:.3rem; translate:-50%; border-radius:1rem; background:#02090f; box-shadow:0 1px #ffffff40}
+.mission-choice:enabled:is(:hover,:focus-visible)::before {background:#fff; box-shadow:none}
+.mission-choice:enabled:active {translate:0 2px}
 
-/* Step and Back keep their place while the records grow above them. */
-.mission-steps {
-  display: flex;
-  align-items: center;
-  gap: .6em;
-  position: sticky;
-  bottom: 0;
-  z-index: 2;
-  margin-inline: -.4em;
-  padding: .5em .4em max(.5em, env(safe-area-inset-bottom));
-  background: linear-gradient(transparent, #071625 24%);
-}
-.mission-steps .mission-label { margin-inline: .28em; white-space: nowrap; }
+/* A verdict, then what reached the crew, then the state of the slot. */
+.mission-result {position:relative; display:grid; grid-template-columns:1.25fr 1fr; gap:.4rem 1.4rem; padding:1rem 1.15rem .7rem; margin-top:.45rem}
+.mission-result .mission-stamp {position:absolute; top:-.75em; left:.9rem; padding-inline:.5rem; background:#0a1b28}
+.mission-fact {display:grid; grid-template-columns:auto 1fr; column-gap:.9rem; align-items:center; align-content:center}
+.mission-fact svg {grid-row:1/4; width:4.4rem}
+.mission-fact .mission-label {order:1}
+.mission-fact .mission-value {font-size:1.5rem; line-height:1.2}
+.mission-fact .mission-note {grid-column:2; order:2}
+.mission-fact + .mission-fact {padding-inline-start:1.4rem; border-inline-start:1px solid var(--line)}
+.mission-fact + .mission-fact svg {width:3.4rem}
+.mission-fact + .mission-fact .mission-value {font-size:1.15em; font-weight:500}
+.mission-filing {display:grid; gap:.7rem; padding:1rem 1.2rem}
+.mission-filing .mission-history {border:0}
+
+/* The hint scrolls into view together with the button that asked for it. */
+.mission-alert {scroll-margin-bottom:9rem; padding:.7em 1em; color:#ffe2c2; background:#4a2718; border:1px solid var(--copper); border-inline-start-width:6px; border-radius:3px; font-weight:480}
+.mission-history {border-top:1px solid var(--line); color:#c3d3db}
+.mission-console summary,.mission-history summary {display:flex; align-items:center; gap:.7em; min-height:44px; cursor:pointer; list-style:none; font-size:var(--note); scroll-margin-top:5rem}
+summary::-webkit-details-marker {display:none}
+.mission-console summary::before,.mission-history summary::before {content:""; flex:none; width:.5em; height:.5em; border:solid var(--gold); border-width:2px 2px 0 0; rotate:45deg}
+.mission-console [open] > summary::before,.mission-history[open] summary::before {rotate:135deg}
+.mission-console summary:hover,.mission-history summary:hover {color:var(--ice)}
+.mission-history .mission-note {margin-bottom:.6em}
+.mission-raw {display:block; padding:.5em 0; border-top:1px solid var(--line); color:#c3d3db; font:400 var(--note)/1.45 Outfit,system-ui,sans-serif; white-space:pre-wrap; overflow-wrap:anywhere}
+
+/* The sunrise and the birds play above this panel, so it stays short. */
+.vista #content:has(.mission-console) {padding-block:.6rem 0}
+.vista .mission-title {font-size:min(var(--signal),2.2rem)}
 /* A low result panel keeps its choices in reach while the text scrolls. */
-.vista .mission-console > .mission-row {
-  position: sticky;
-  bottom: 0;
-  z-index: 2;
-  margin-inline: -.4em;
-  padding: .5em .4em max(.5em, env(safe-area-inset-bottom));
-  background: linear-gradient(transparent, #071625 24%);
-}
-.mission-console[data-scene="proof"] .mission-title {
-  margin-top: .2em;
-  font-size: 1.12em;
-  letter-spacing: .005em;
-  line-height: 1.32;
-}
-.mission-row {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: .6em;
-}
-.mission-row .mission-label { margin-inline: .28em; }
-.mission-options { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .55em; }
-.mission-console button {
-  min-height: 44px;
-  padding: .65em 1.12em;
-  border-radius: .36em;
-  border: 1px solid #628493;
-  color: var(--white);
-  background: linear-gradient(#163046ab, #081a2be0);
-  font: 510 .96em/1.33 "Outfit", system-ui, sans-serif;
-  text-transform: none;
-  letter-spacing: .01em;
-  white-space: normal;
-  overflow-wrap: anywhere;
-  cursor: pointer;
-  touch-action: manipulation;
-  scroll-margin-block: 5rem 1rem;
-}
-.mission-console button:enabled:hover {
-  color: #fff;
-  border-color: var(--ice);
-  background: #133747;
-}
-.mission-console .mission-primary {
-  color: #201608;
-  background: linear-gradient(#ffeabe, #ffcd7e);
-  border-color: #ffe8bb;
-  box-shadow: inset 0 0 0 1px #fff2d4, 0 0 0 1px #b5843d, 0 4px 14px #0009;
-  font-weight: 600;
-}
-.mission-console .mission-primary:enabled:hover {
-  color: #130d05;
-  background: #ffe9bf;
-  border-color: #fff9da;
-}
-.mission-console button:disabled {
-  opacity: 1;
-  cursor: default;
-  color: #90a3b0;
-  background: #0c1926;
-  box-shadow: none;
-  border-color: #354755;
-}
-.mission-console .mission-option {
-  position: relative;
-  display: flex;
-  align-items: flex-start;
-  text-align: left;
-  padding: .68em .8em .68em 2.15em;
-  border-radius: 0 .85em 0 .85em;
-  font-weight: 420;
-  letter-spacing: normal;
-}
-.mission-console .mission-option::before {
-  content: "";
-  position: absolute;
-  left: .78em;
-  top: 1em;
-  width: .64em;
-  height: .64em;
-  box-sizing: border-box;
-  border: 1px solid;
-  transform: rotate(45deg);
-}
-.mission-console button[aria-pressed="true"] {
-  color: var(--ice);
-  border-color: currentColor;
-  background: linear-gradient(115deg, #144451, #0c2839);
-  box-shadow: inset 0 -2px currentColor;
-}
-.mission-console .mission-option[aria-pressed="true"]::before {
-  background: currentColor;
-  box-shadow: inset 0 0 0 2px #103342;
-}
-.mission-console :focus-visible { outline: 2px solid #fff9dc; outline-offset: 3px; }
-.mission-alert {
-  color: #ffdaa1;
-  padding: .5em .8em;
-  background: linear-gradient(90deg, #502e1f, transparent);
-  border-inline-start: 2px solid currentColor;
-}
-.mission-history { border-top: 1px solid var(--line); }
-.mission-history summary {
-  display: flex;
-  align-items: center;
-  gap: .78em;
-  min-height: 44px;
-  padding: .5em .25em;
-  cursor: pointer;
-  list-style: none;
-  scroll-margin-top: 5rem;
-}
-.mission-history summary::-webkit-details-marker { display: none; }
-.mission-history summary::before {
-  content: "";
-  flex: 0 0 .42em;
-  height: .42em;
-  border: solid var(--gold);
-  border-width: 1.5px 1.5px 0 0;
-  transform: rotate(45deg);
-}
-.mission-history[open] summary::before { transform: rotate(135deg); }
-.mission-history summary:hover { color: var(--ice); }
-.mission-history .mission-note { font-size: 1em; margin-bottom: .5em; }
+.vista .mission-console {gap:.5rem}
+.vista .mission-result {padding:.85rem 1.15rem .45rem}
+.vista .mission-fact svg {width:3.8rem}
+.vista .mission-fact + .mission-fact svg {width:3.2rem}
+.vista .mission-console > .mission-row {position:sticky; bottom:0; z-index:2; padding-block:.35rem max(.35rem,env(safe-area-inset-bottom)); background:linear-gradient(transparent,#061422 22%)}
 
-/* Reserve a seven-event trace and two receiver lines so Step stays put. */
-@container (width > 41rem) {
-  .mission-console[data-scene="trace"] .mission-lane {
-    grid-template-rows: auto auto minmax(9.2em, 1fr) minmax(2.72em, auto);
-  }
+@container (max-width:41rem) {
+  .mission-options {grid-template-columns:1fr; gap:.5rem}
+  .mission-choices {gap:.6rem}
+  .mission-choice {font-size:1.15rem}
 }
-@container (max-width: 41rem) {
-  .mission-options { grid-template-columns: 1fr; }
-  .mission-pair:has(.mission-lane), .mission-bench { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5em; }
-  .mission-bench .mission-cutaway { grid-column: 1 / -1; grid-row: 1; }
-  .mission-cutaway canvas { aspect-ratio: 2.1; min-height: 0; }
-  .mission-lane .mission-meters { grid-template-columns: 1fr; }
-  .mission-lane .mission-wing { flex-direction: column; align-items: flex-start; }
-  .mission-lane .mission-receipt { padding-inline-start: 3.95em; }
-  .mission-lane .mission-log { font-size: .78em; }
-  .mission-options { gap: .38em; }
-  .mission-card, .mission-lane { padding: .7em .78em; }
-  .mission-voice { grid-template-columns: 1fr; gap: .2em; padding-block: 0; }
-  .mission-console button { padding: .58em .85em; }
-  .mission-console .mission-option { padding-inline-start: 2.15em; }
-  .mission-console .mission-option::before { top: .9em; }
-  .mission-row button { flex-grow: 1; }
+@container (max-width:31rem) {
+  .mission-voice {grid-template-columns:1fr}
+  .mission-card {padding:.8rem .9rem}
+  :is(.mission-wings,.mission-inboxes) .mission-card {display:flex; flex-direction:column; align-items:stretch}
+  :is(.mission-wings,.mission-inboxes) .mission-card > svg {align-self:center; width:min(100%,6.5rem); margin-bottom:.3rem}
+  .mission-wings .mission-policy {flex-direction:column; gap:0}
+  .mission-wings .mission-policy span + span {padding:0; border:0}
+  .mission-manifest {grid-template-columns:minmax(0,1fr); gap:.5rem}
+  .mission-manifest .mission-slot {grid-template-columns:auto 1fr; column-gap:1rem}
+  .mission-manifest .mission-slot > svg {grid-area:1/1/3/2; width:5.6rem; margin:0}
+  .mission-manifest .mission-slot > .mission-label {grid-area:1/2; align-self:end}
+  .mission-manifest .mission-slot > strong {grid-area:2/2; align-self:start; font-size:var(--title)}
+  .mission-row button {flex-grow:1}
+  .mission-row .mission-primary {flex-basis:100%}
+  .vista .mission-row {gap:.4rem}
+  .vista .mission-row button:not(.mission-primary) {flex:1 1 auto; padding:.5em .7em; font-size:.94rem}
+  .mission-choices {grid-template-columns:1fr}
+  .mission-choice {min-height:4.6rem; padding:1.25rem .8rem .7rem}
+  .mission-choice::before {top:.7rem}
+  .mission-result {gap:.4rem .7rem; padding:1rem .75rem .7rem}
+  .mission-fact {column-gap:.6rem; align-content:start}
+  .mission-fact + .mission-fact {padding-inline-start:.7rem}
+  .mission-fact svg,.mission-fact + .mission-fact svg {grid-row:1/3; width:2.9rem}
+  .mission-fact .mission-value {font-size:1.35rem}
+  .vista .mission-fact + .mission-fact {grid-template-columns:minmax(0,1fr)}
+  .vista .mission-fact + .mission-fact > * {grid-column:1}
+  .vista .mission-fact + .mission-fact svg {display:none}
+  .vista #content:has(.mission-console) {padding-top:.45rem}
+  .vista .mission-result {grid-template-columns:1fr 1.05fr; padding:.85rem .7rem .4rem}
+  .vista .mission-fact .mission-note {margin-top:.05rem; line-height:1.25}
+  .vista .mission-fact svg {width:2.5rem}
+  .mission-fact .mission-note {grid-column:1/-1; margin-top:.25rem}
 }
-@container (max-width: 31rem) {
-  .mission-console:not([data-scene="solved"], [data-scene="outcome"]) .mission-pair:not(:has(.mission-lane)) { gap: .55em; grid-template-columns: 1fr; }
-  .mission-console .mission-title { font-size: 1.6em; }
-  .mission-label { letter-spacing: .11em; }
+
+/* Receiver drills. Their markup belongs to the exercise, so the frame says
+   "rehearsal" here with the same broken border and the same dashed mark. */
+[data-practice] > .mission-label {display:flex; align-items:center; gap:.5em; color:var(--paper); font-weight:560}
+[data-practice] > .mission-label::before {content:""; flex:none; width:1.1em; height:1.1em; border:2px dashed; border-radius:.2em}
+[data-practice] .mission-card {
+  border:1.5px dashed #c5945bb8; background:repeating-linear-gradient(135deg,#ffce7c0a 0 1px,transparent 1px 9px),#0a1b28b3
 }
-@container (max-width: 18rem) {
-  .mission-meters { grid-template-columns: 1fr; }
-  .mission-receipt { padding-inline-start: 3.95em; }
+[data-practice] .mission-card .mission-value {font-size:1.7rem}
+[data-practice] .mission-card:has([data-drill]) {grid-template-columns:1fr minmax(11rem,auto); align-items:center; column-gap:1.4rem}
+[data-practice] .mission-card > [data-drill] {grid-area:1/2/3/3; margin:0; font-weight:600}
+[data-practice] > p[role="status"] {font-size:1.12em; font-weight:500; color:#fff}
+[data-practice] > [data-relay="JOURNAL"] {justify-self:start}
+[data-result] {position:relative; padding:1rem 1.2rem 1rem 4.2rem}
+[data-practice] [data-result="safe"] {border:1px solid var(--ice); border-inline-start-width:6px; border-radius:3px; background:#103a47}
+[data-result] strong {display:block; font-size:var(--title); font-weight:580; line-height:1.2}
+[data-result]::before {content:""; position:absolute; left:1.2rem; top:1.05rem; width:2rem; height:2rem; background:currentColor}
+[data-result="safe"]::before {clip-path:polygon(0 55%,14% 41%,37% 63%,86% 12%,100% 26%,37% 91%)}
+[data-result="review"]::before {clip-path:polygon(38% 0,62% 0,58% 64%,42% 64%,38% 0,38% 78%,62% 78%,62% 100%,38% 100%,38% 78%,42% 64%)}
+
+/* The intercom at the window rail has two voices and two equal answers. */
+#content:has(> .row [data-action="REJECT"]) > h3 {font-size:min(var(--signal),2.2rem); font-weight:540}
+#content:has(> .row [data-action="REJECT"]) > p {padding:.8rem 1rem; border-inline-start:3px solid var(--ice); background:#0a2031b3; color:var(--white)}
+#content:has(> .row [data-action="REJECT"]) > h3 + p {border-color:var(--copper)}
+#content:has(> .row [data-action="REJECT"]) > [role="status"] {border:1px solid var(--gold); font-weight:480}
+#content:has(> .row [data-action="REJECT"]) > [role="status"]:empty {display:none}
+#content:has(> .row [data-action="REJECT"]) > .row {display:grid; grid-template-columns:repeat(auto-fit,minmax(13rem,1fr))}
+#content:has(> .row [data-action="REJECT"]) > .row button {min-height:4rem; font-size:1.1rem}
+@container (max-width:31rem) {
+  [data-practice] .mission-card:has([data-drill]) {grid-template-columns:minmax(0,1fr)}
+  [data-practice] .mission-card > [data-drill] {grid-area:auto}
+  [data-practice] .mission-card .mission-value {font-size:1.35rem}
+  [data-practice] .mission-pair {gap:.5rem}
 }
-@media (max-height: 760px) {
-  .mission-console { gap: .62em; }
-  .mission-console:is([data-scene="trace"], [data-scene="proof"]) { gap: .45em; }
-  .mission-lane { padding-block: .6em; }
+@media (max-height:760px) {
+  .mission-console {gap:.7rem}
+  .mission-title {font-size:min(var(--signal),2.3rem)}
 }
-@container (max-width: 31rem) {
-  .mission-steps { gap: .4em; }
-  .mission-console .mission-steps button { flex: 1 1 auto; padding-inline: .6em; overflow-wrap: normal; }
-  .mission-steps .mission-label { flex: 0 0 3.6em; white-space: normal; text-align: center; letter-spacing: .06em; margin-inline: 0; }
-  .mission-cutaway figcaption { font-size: .8em; gap: .6em; padding-inline: .6em; }
+@media (max-height:540px) {
+  .vista .mission-console > .mission-row {position:static; padding:0; background:none}
+  .vista .mission-title {font-size:1.5rem}
+  .vista .mission-result {padding:.55rem .9rem .3rem}
+  .vista .mission-fact {display:flex; flex-wrap:wrap; align-items:baseline; gap:0 .6rem}
+  .vista .mission-fact svg {display:none}
+  .vista .mission-fact .mission-value {font-size:1.15rem}
 }
-@media (forced-colors: active) {
-  .mission-console button[aria-pressed="true"] { border: 3px double Highlight; }
-  .mission-console :focus-visible { outline-color: Highlight; }
+/* Lying on its side, a phone leaves room for two lines: the verdict beside its
+   choices, then the result. */
+@media (max-height:540px) and (min-width:700px) {
+  .vista #content:has(.mission-console) {padding-top:.35rem}
+  .vista .mission-console {grid-template-columns:auto minmax(0,1fr); gap:.5rem 1rem}
+  .vista .mission-console > * {grid-column:1/-1}
+  .vista .mission-console > .mission-title {grid-area:1/1; align-self:center}
+  .vista .mission-console > .mission-row {grid-area:1/2; flex-wrap:nowrap; justify-content:flex-end; gap:.4rem}
+  .vista .mission-row button {padding:.4em .8em; font-size:.94rem; white-space:nowrap}
+}
+@media (forced-colors:active) {
+  .mission-console button[aria-pressed="true"] {border:3px double Highlight}
+  .mission-console svg {forced-color-adjust:none}
 }

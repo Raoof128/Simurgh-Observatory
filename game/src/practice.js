@@ -1,4 +1,5 @@
 import { createRelay } from './relay.js';
+import { marked } from './report.js';
 
 // The journal and the physical archive open the same in-memory exercise.
 // There is deliberately no reference to the mission dispatcher or saved cases.
@@ -18,7 +19,9 @@ function part(tag, style, text = '') {
 
 function readout(name, value, detail) {
   const card = part('div', 'card');
-  card.append(part('span', 'label', name), part('strong', 'value', value), part('p', 'note', detail));
+  const reading = part('strong', 'value');
+  reading.append(...marked(value));
+  card.append(part('span', 'label', name), reading, part('p', 'note', detail));
   return card;
 }
 
