@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { createSky } from './sky.js';
 import { createCockpit } from './cockpit.js';
 import { createApproach } from './approach.js';
+import { lunarSun } from './lunar-light.js';
 import { createLunarApproach } from './lunar-approach.js';
 import { releaseScene } from './world.js';
 
@@ -153,9 +154,9 @@ function setText(node, text) {
   if (node.textContent !== text) node.textContent = text;
 }
 
-function illuminate(scene, camera) {
-  const sun = new THREE.DirectionalLight(0xffd19b, 3.25);
-  sun.position.set(-12, 6, -7);
+function illuminate(scene, camera, lunar) {
+  const sun = lunar ? lunarSun() : new THREE.DirectionalLight(0xffd19b, 3.25);
+  if (!lunar) sun.position.set(-12, 6, -7);
   const arch = new THREE.PointLight(0xffae58, 95, 17);
   arch.position.set(0, 3.2, 3);
   const yoke = new THREE.PointLight(0xffbd7c, .88, 2);
@@ -176,7 +177,7 @@ export function createReplay(renderer, environment, audio, onDock, still, destin
   try {
     scene.environment = environment;
     scene.environmentIntensity = .46;
-    illuminate(scene, camera);
+    illuminate(scene, camera, lunar);
     if (!lunar) sky = createSky(scene);
     approach = lunar ? createLunarApproach(scene) : createApproach(scene);
     cockpit = createCockpit(camera);

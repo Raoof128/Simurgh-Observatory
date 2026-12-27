@@ -1,7 +1,7 @@
 import * as THREE from 'three';
+import { lunarSunDirection as sun } from './lunar-light.js';
 
 // The same low sun lights the habitat and defines a scan line across the mare.
-const sun = new THREE.Vector3(-.65, .27, -.72).normalize();
 const horizontal = Math.hypot(sun.x, sun.z);
 const ux = -sun.x / horizontal, uz = -sun.z / horizontal;
 const { clamp, smoothstep } = THREE.MathUtils;
@@ -42,17 +42,92 @@ function mapped(data, width, height) {
 
 function dustMap(noise) {
   const pixels = new Uint8Array(256 * 256 * 4);
+  const heights = new Float32Array(256 * 256);
   for (let i = 0; i < 65536; i++) {
     const x = i & 255, y = i >> 8;
-    const dust = 183 + 22 * noise(x / 32, y / 32, 7) + 33 * noise(x / 8, y / 8, 31) +
-      30 * noise(x / 2, y / 2, 127) + 41 * noise(x, y);
-    const tint = clamp(dust, 0, 255);
-    pixels[4 * i] = pixels[4 * i + 1] = pixels[4 * i + 2] = tint;
-    pixels[4 * i + 3] = 255;
+    const bed = noise(x / 32, y / 32, 7), clods = noise(x / 8, y / 8, 31);
+    const grit = noise(x / 2, y / 2, 127), powder = noise(x, y);
+    heights[i] = .53 * clods + .18 * grit + .115 * powder;
+    pixels[4 * i + 2] = clamp(183 + 25 * bed + 31 * clods + 23 * grit + 29 * powder, 0, 255);
+  }
+  // Store the surface gradient alongside albedo and the light lost inside
+  // small pits. Wrapping the differences keeps the tile edges continuous.
+  for (let i = 0; i < heights.length; i++) {
+    const row = i & 0xff00;
+    const l = heights[row | ((i - 1) & 255)], r = heights[row | ((i + 1) & 255)];
+    const t = heights[(i - 256) & 65535], b = heights[(i + 256) & 65535];
+    pixels[i * 4] = clamp(128 + (l - r) * 108, 0, 255);
+    pixels[i * 4 + 1] = clamp(128 + (t - b) * 108, 0, 255);
+    pixels[i * 4 + 3] = 255 - clamp((l + r + t + b - 4 * heights[i]) * 49, 0, 115);
   }
   const map = mapped(pixels, 256, 256);
   map.anisotropy = 4;
   return map;
+}
+
+const shadowWidth = 128;
+
+function regolith(noise, shadows) {
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      grains: { value: dustMap(noise) }, shadows: { value: shadows },
+      sunlight: { value: sun.clone() }, span: { value: shadowWidth },
+    },
+    vertexShader: /* glsl */ `
+      attribute vec3 exposureData;
+      varying vec2 site;
+      varying vec3 face, light;
+      void main() {
+        site = position.xz;
+        face = normal;
+        light = exposureData;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      varying vec2 site;
+      varying vec3 face, light;
+      uniform sampler2D grains, shadows;
+      uniform vec3 sunlight;
+      uniform float span;
+      void main() {
+        vec4 sand = texture2D(grains, site / 7.4);
+        vec2 mask = texture2D(shadows, site / span + .5).rg;
+        // A slope field in metres along X and Z perturbs the geometric
+        // normal. Mip filtering naturally suppresses sub-pixel highlights.
+        vec2 slope = (sand.rg * 255. - 128.) / 255.;
+        vec3 n = normalize(face + vec3(slope.x, 0., slope.y) * face.y);
+        float beam = max(0., dot(n, sunlight)) * light.x * mask.r;
+        float fill = light.z * mask.g * sand.a;
+        vec3 irradiance = vec3(.039,.049,.072) * fill + vec3(1.57,1.49,1.38) * beam;
+        gl_FragColor = vec4(irradiance * sand.b * light.y, 1.);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }
+    `,
+  });
+}
+
+// Estimate how much of the sky each vertex can see. Opposing terrain
+// samples cancel the slope of a flat hillside. The grid spreads out away
+// from the deck, so each difference uses its own distance in metres.
+function skyAccess(positions, steps, k, i, j) {
+  const side = steps.length;
+  const y = positions[3 * k + 1];
+  let cover = 0;
+  for (let axis = 0; axis < 2; axis++) {
+    const stride = axis === 0 ? 1 : side;
+    const at = axis === 0 ? i : j;
+    let before = -1, after = -1;
+    for (let d = 1; d < 28; d *= 3) {
+      if (at >= d) before = Math.max(before,
+        (positions[3 * (k - d * stride) + 1] - y) / (steps[at] - steps[at - d]));
+      if (at + d < side) after = Math.max(after,
+        (positions[3 * (k + d * stride) + 1] - y) / (steps[at + d] - steps[at]));
+    }
+    cover += Math.max(0, before + after);
+  }
+  return 1 / (1 + .36 * cover);
 }
 
 function makeSurface(group, noise, random) {
@@ -76,13 +151,12 @@ function makeSurface(group, noise, random) {
   }
   const count = side * side;
   const positions = new Float32Array(count * 3);
-  const colors = new Float32Array(count * 3);
-  const uv = new Float32Array(count * 2);
+  const exposure = new Float32Array(count * 3);
   const index = new Uint16Array((side - 1) ** 2 * 6);
   let cursor = 0;
   for (let j = 0; j < side; j++) {
     const v = steps[j];
-    const nearby = craters.filter(([x, z, r]) => Math.abs(z * ux - x * uz - v) < r * 1.6);
+    const nearby = craters.filter(([x, z, r]) => Math.abs(z * ux - x * uz - v) < r * 2.15);
     let shadow = -Infinity;
     for (let i = 0; i < side; i++) {
       const k = i + side * j, u = steps[i];
@@ -100,11 +174,23 @@ function makeSurface(group, noise, random) {
         const crater = nearby[n], radius = crater[2];
         const dx = x - crater[0], dz = z - crater[1];
         const r2 = (dx * dx + dz * dz) / (radius * radius);
-        if (r2 > 2.56) continue;
-        const r = Math.sqrt(r2) + .045 * ridge + .02 * chips;
+        if (r2 > 2.15 ** 2) continue;
+        const distance = Math.sqrt(r2);
+        const r = distance + .045 * ridge + .02 * chips;
         const rim = Math.exp(-((r - 1) ** 2) * 26);
-        h += radius * (.111 * rim - .265 * (1 - smoothstep(r, .33, 1)));
-        ejecta += .43 * rim;
+        const bowl = 1 - smoothstep(r, .29, .99);
+        h += radius * (.111 * rim - .265 * bowl);
+        ejecta += .43 * rim - .12 * bowl;
+        if (r > .85 && radius > 3) {
+          // Material falls in broken rays beyond the lip. Sampling the unit
+          // direction lets each streak widen with range without a polar seam.
+          const span = 9 / (radius * distance);
+          const streak = noise(dx * span + crater[0], dz * span + crater[1]);
+          const apron = smoothstep(r, .85, 1.11) * (1 - smoothstep(r, 1.1, 2.08));
+          const debris = apron * (.28 + .72 * smoothstep(streak, -.22, .74));
+          h += .022 * radius * debris * (.77 + .49 * chips);
+          ejecta += .24 * debris;
+        }
       }
       // The interior floor belongs to the base. Extend its clearance past the
       // four corners so even a triangle straddling an edge stays under it.
@@ -113,13 +199,11 @@ function makeSurface(group, noise, random) {
       positions[3 * k] = x;
       positions[3 * k + 1] = h;
       positions[3 * k + 2] = z;
-      uv[2 * k] = x / 7.4;
-      uv[2 * k + 1] = z / 7.4;
       if (i) shadow -= (u - steps[i - 1]) * sun.y / horizontal;
       const light = 1 - smoothstep(shadow - h, .005, .19);
       shadow = Math.max(h, shadow);
-      colors[3 * k] = light;
-      colors[3 * k + 1] = .86 + .16 * macro + .14 * chips + ejecta;
+      exposure[3 * k] = light;
+      exposure[3 * k + 1] = clamp(.86 + .16 * macro + .14 * chips + ejecta, .32, 1.51);
       if (i && j) {
         const a = k - side - 1;
         index[cursor++] = a;
@@ -134,30 +218,52 @@ function makeSurface(group, noise, random) {
   const mesh = new THREE.BufferGeometry();
   mesh.setIndex(new THREE.BufferAttribute(index, 1));
   mesh.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-  mesh.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
   mesh.computeVertexNormals();
   const normal = new THREE.Vector3();
   const stones = [];
   for (let k = 0; k < count; k++) {
     normal.fromBufferAttribute(mesh.attributes.normal, k);
-    const beam = Math.max(0, normal.dot(sun)) * colors[3 * k];
-    const albedo = colors[3 * k + 1];
-    colors[3 * k] = albedo * (.037 + 1.57 * beam);
-    colors[3 * k + 1] = albedo * (.046 + 1.49 * beam);
-    colors[3 * k + 2] = albedo * (.067 + 1.38 * beam);
+    exposure[3 * k + 2] = skyAccess(positions, steps, k, k % side, Math.floor(k / side));
     const x = positions[3 * k], z = positions[3 * k + 2];
     if (Math.abs(x) < 16 && z > -15 && z < 18) continue;
-    if (x * x + z * z > 58 ** 2 || normal.y < .9 || random() > .032) continue;
-    stones.push({ x, y: positions[3 * k + 1], z, beam, normal: normal.clone() });
+    // Most larger blocks lie in the bright material displaced around a rim.
+    const density = .022 + .056 * smoothstep(exposure[3 * k + 1], .87, 1.31);
+    if (x * x + z * z > 58 ** 2 || normal.y < .9 || random() > density) continue;
+    const beam = normal.dot(sun);
+    stones.push({ x, y: positions[3 * k + 1], z, beam, visibility: exposure[3 * k] });
   }
-  mesh.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-  mesh.deleteAttribute('normal');
-  const ground = new THREE.Mesh(mesh, new THREE.MeshBasicMaterial({
-    map: dustMap(noise), vertexColors: true,
-  }));
+  mesh.setAttribute('exposureData', new THREE.BufferAttribute(exposure, 3));
+  const shadowMap = addBasalt(group, stones, random);
+  const ground = new THREE.Mesh(mesh, regolith(noise, shadowMap));
   ground.name = 'Ejecta plain and crater rim';
   group.add(ground);
-  addBasalt(group, stones, random);
+}
+
+// A local mask follows the actual crater triangles. Long cast shadows and
+// short contact occlusion remain separate, even on the dark side of a ridge.
+const shadowSize = 768;
+function projectRock(mask, x, z, radius, beam) {
+  const scale = shadowSize / shadowWidth;
+  const cx = (x + shadowWidth * .5) * scale - .5;
+  const cy = (z + shadowWidth * .5) * scale - .5;
+  const r = radius * scale;
+  const reach = .78 * r * horizontal / Math.max(.14, beam);
+  const length = .5 * reach + .85 * r, width = .86 * r;
+  const extent = Math.ceil(reach + 2 * r + 1);
+  const startX = Math.max(0, Math.ceil(cx - extent)), endX = Math.min(shadowSize - 1, cx + extent);
+  const startY = Math.max(0, Math.ceil(cy - extent)), endY = Math.min(shadowSize - 1, cy + extent);
+  for (let iy = startY; iy <= endY; iy++) {
+    for (let ix = startX; ix <= endX; ix++) {
+      const dx = ix - cx, dz = iy - cy;
+      const along = (ux * dx + uz * dz - .5 * reach) / length;
+      const across = (ux * dz - uz * dx) / width;
+      const cast = 1 - smoothstep(along * along + across * across, .52, 1.26);
+      const contact = 1 - smoothstep((dx * dx + dz * dz) / (r * r), .32, 3.48);
+      const at = 2 * (iy * shadowSize + ix);
+      mask[at] = Math.min(mask[at], 255 - 248 * cast);
+      mask[at + 1] = Math.min(mask[at + 1], 255 - 173 * contact);
+    }
+  }
 }
 
 function addBasalt(group, stones, random) {
@@ -171,32 +277,29 @@ function addBasalt(group, stones, random) {
   shape.computeVertexNormals();
   const stone = new THREE.InstancedMesh(shape,
     new THREE.MeshLambertMaterial({ flatShading: true }), stones.length);
-  const shade = new THREE.InstancedMesh(new THREE.CircleGeometry(1, 8),
-    new THREE.MeshBasicMaterial({ color: 0x10131b, transparent: true, opacity: .71, depthWrite: false }),
-    stones.length);
+  const mask = new Uint8Array(2 * shadowSize * shadowSize).fill(255);
   const transform = new THREE.Object3D();
-  const tint = new THREE.Color(), long = new THREE.Vector3(), across = new THREE.Vector3();
-  const matrix = new THREE.Matrix4();
+  const tint = new THREE.Color();
   for (let i = 0; i < stones.length; i++) {
-    const { x, y, z, beam, normal } = stones[i];
+    const { x, y, z, beam, visibility } = stones[i];
     const radius = .055 + .55 * random() ** 4;
-    transform.position.set(x, y, z);
+    transform.position.set(x, y - .09 * radius, z);
     transform.rotation.set(random(), random() * Math.PI * 2, random());
     transform.scale.set(radius, radius * .73, radius * 1.29);
     transform.updateMatrix();
     stone.setMatrixAt(i, transform.matrix);
-    const albedo = (.13 + random() * .32) * (.18 + .82 * smoothstep(beam, 0, .15));
+    const albedo = (.13 + random() * .32) * (.18 + .82 * visibility * smoothstep(beam, 0, .15));
     stone.setColorAt(i, tint.setRGB(albedo, albedo * .98, albedo * .95));
-    long.copy(sun).negate().projectOnPlane(normal).normalize();
-    across.crossVectors(normal, long);
-    matrix.makeBasis(long, across, normal);
-    matrix.setPosition(x + radius * long.x, y + radius * long.y + .018, z + radius * long.z);
-    matrix.scale(transform.scale.set(radius * 1.84, radius, 1));
-    shade.setMatrixAt(i, matrix);
+    projectRock(mask, x, z, radius, beam);
   }
   stone.name = 'Fractured basalt';
-  shade.name = 'Stone shadows';
-  group.add(stone, shade);
+  group.add(stone);
+  const texture = new THREE.DataTexture(mask, shadowSize, shadowSize, THREE.RGFormat);
+  texture.magFilter = THREE.LinearFilter;
+  texture.minFilter = THREE.LinearMipmapLinearFilter;
+  texture.generateMipmaps = true;
+  texture.needsUpdate = true;
+  return texture;
 }
 
 // Hand-drawn longitude / latitude outlines for the hemisphere facing the base.

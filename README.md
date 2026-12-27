@@ -60,6 +60,8 @@ At the rover, **Hint** reads your current wiring and suggests one turn. **Undo**
 - **Four optional flight logs** unlock a family recording after a successful handover. Collect them before leaving the Observatory.
 - **The lunar data centre** houses Vesper. Keep the crew breathing, check two independent records and decide when to open the battery latch. Vesper asks what gives you the right to end her life once the danger has passed.
 
+On the Moon, look up at the server windows as you pass the rails. You can see between the racks. Follow the lit tracks to the active console. At the core, watch the red light leave the steel as the shutter closes. High detail adds rectangular lights, sun shadows and, on compatible GPUs, bloom. Low keeps the surface detail, contact shadows and route lights. See the [graphics guide](plan/lunar/GRAPHICS.md).
+
 ![Vesper sealing the laboratory](game/views/lockdown.jpg)
 
 <details>
@@ -114,6 +116,8 @@ python3 tests/landing.py
 python3 tests/campaign.py
 python3 tests/campaign.py --voiced
 python3 tests/campaign.py --width 390 --height 844 --reduced
+python3 tests/lunar-light.py
+python3 tests/lunar-light.py --fallback
 python3 tests/audio.py
 python3 tests/practice.py
 python3 tests/practice.py --width 390 --height 844

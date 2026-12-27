@@ -4,6 +4,13 @@
 
 ## 27 December 2026
 
+### Light at the lunar data centre
+
+- [Fly over the crater field](game/src/lunar-approach.js) and follow the approach lights to a raised dock. The ridges, dock and equipment cast shadows in the same direction on both sides of the airlock.
+- Walk past the equipment bays to see recessed aisles through eight windows. Scuffed deck plates catch highlights along exposed edges. Shadows under the rails, feet and consoles stay visible on Low.
+- The active console lights the deck on High. Removing Vesper’s battery extinguishes the lens, its reflected light and the server indicators. Reduced motion skips the moving reflection and settles the shutters immediately.
+- The [graphics guide](plan/lunar/GRAPHICS.md) covers the rendering techniques and the [offline lighting check](tests/lunar-light.py) measures the change in the iris and on the deck.
+
 ### Lunar crossing
 
 - Start in the cockpit. Dock at the Observatory and read the [arrival briefing](game/src/star-brief.js) against the stars. The aircraft in the hangar stays grounded until a successful handover at Main. Its only outbound route leads to Vesper’s lunar data centre.

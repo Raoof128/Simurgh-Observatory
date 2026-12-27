@@ -4,28 +4,9 @@ import { createVega } from './vega.js';
 import { createLunarEscort } from './lunar-motion.js';
 import { createLunarTerrain } from './lunar-terrain.js';
 import { createLunarHabitat } from './lunar-habitat.js';
+import { createLunarLight } from './lunar-light.js';
+import { createLunarOptics } from './lunar-optics.js';
 import { releaseScene } from './world.js';
-
-function illuminate(scene) {
-  // Keep the direction identical to the baked terrain shadows and sky disc.
-  // The fixed shadow frustum covers the whole service deck without following
-  // the player's head, so the long shadows stay steady during a turn.
-  const sun = new THREE.DirectionalLight(0xfff0da, 4.65);
-  sun.position.set(-.65, .27, -.72).normalize().multiplyScalar(48);
-  sun.castShadow = true;
-  sun.shadow.mapSize.set(2048, 2048);
-  sun.shadow.normalBias = .027;
-  sun.shadow.bias = -.00012;
-  Object.assign(sun.shadow.camera, {
-    left: -22, right: 22, bottom: -8, top: 18, near: 1, far: 90,
-  });
-  sun.shadow.camera.updateProjectionMatrix();
-  const bounce = new THREE.HemisphereLight(0xb7d6ff, 0xaba6a2, .46);
-  const core = new THREE.PointLight(0xff512a, 7, 5);
-  core.position.set(0, 2.1, -7.36);
-  scene.add(sun, bounce, core);
-  return core;
-}
 
 export function createLunarWorld(renderer, environment, low = false) {
   const scene = new THREE.Scene();
@@ -36,6 +17,9 @@ export function createLunarWorld(renderer, environment, low = false) {
   scene.add(camera);
   camera.position.set(0, 1.6, 12);
   let disposed = false;
+  const shadowEnabled = renderer.shadowMap.enabled;
+  const lights = createLunarLight(scene);
+  const optics = createLunarOptics(renderer);
 
   function resize(nextLow = low) {
     if (disposed) return;
@@ -48,6 +32,8 @@ export function createLunarWorld(renderer, environment, low = false) {
       low ? 1 : 1.65, Math.sqrt(pixelLimit / (width * height)));
     renderer.setDrawingBufferSize(width, height, ratio);
     renderer.shadowMap.enabled = !low;
+    lights.quality(low);
+    optics.quality(low);
     camera.aspect = width / height;
     camera.fov = THREE.MathUtils.clamp(61 + (1.6 - camera.aspect) * 25, 61, 90);
     camera.updateProjectionMatrix();
@@ -66,13 +52,14 @@ export function createLunarWorld(renderer, environment, low = false) {
     if (disposed) return;
     disposed = true;
     // The station owns the renderer and its environment across shift restarts.
+    renderer.shadowMap.enabled = shadowEnabled;
+    optics.dispose();
     scene.environment = null;
     releaseScene(scene);
   }
 
   try {
     resize();
-    const core = illuminate(scene);
     const terrain = createLunarTerrain(scene);
     const habitat = createLunarHabitat(scene);
     const vega = createVega(scene);
@@ -109,10 +96,9 @@ export function createLunarWorld(renderer, environment, low = false) {
       vega.animate(time, step, gait, false, undefined, camera.position);
       hands.update(time, step, reduced ? 0 : speed, !extraction);
       terrain.update(time, reduced);
-      habitat.update(time, phase, reduced);
-      const intensity = phase === 'secure' ? 0 : 7;
-      core.intensity = reduced ? intensity : THREE.MathUtils.damp(core.intensity, intensity, 4, step);
-      renderer.render(scene, camera);
+      const { power, pulse } = habitat.update(time, phase, reduced);
+      lights.update(phase, power, pulse);
+      optics.draw(scene, camera);
     }
 
     return { resetVega, render, resize, project, dispose };

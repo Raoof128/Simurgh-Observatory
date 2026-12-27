@@ -1,4 +1,8 @@
 import * as THREE from 'three';
+import { createDeckMaterial } from './lunar-deck.js';
+import { createLunarContact } from './lunar-contact.js';
+import { createLunarInteriors } from './lunar-interiors.js';
+import { createVesperLens } from './lunar-lens.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 
 const TAU = 2 * Math.PI;
@@ -6,54 +10,6 @@ const stages = ['relay', 'witness', 'core', 'secure'];
 const graphite = 0x19232e, ink = 0x080f16, steel = 0x546675, aluminium = 0xa9b8c4;
 const shell = 0xe3dfcb, saffron = 0xefab2e, brass = 0xb67238, stripe = 0xf3deac;
 const ice = 0x86e5ff, amber = 0xffa74d;
-
-// A four-metre die with four individually worn plates. The same fastener
-// pattern wraps across tiles, even at oblique angles on the approach.
-function deckSkin() {
-  const n = 512, bytes = new Uint8Array(n * n * 4);
-  let seed = 81;
-  const noise = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
-  const dust = Float32Array.from({ length: 256 }, noise);
-  for (let z = 0; z < n; z++) {
-    const grain = (noise() - .5) * 5;
-    for (let x = 0; x < n; x++) {
-      const u = x & 255, v = z & 255;
-      const a = Math.min(u, 255 - u), b = Math.min(v, 255 - v);
-      const edge = Math.min(a, b, (a + b - 9) * .7);
-      const plate = (x >> 8) + 2 * (z >> 8);
-      const sx = x >> 5, sy = z >> 5;
-      const next = (sx + 1) & 15, row = sy * 16, below = ((sy + 1) & 15) * 16;
-      const tx = (x & 31) / 32, ty = (z & 31) / 32;
-      const soil = (dust[row + sx] * (1 - tx) + dust[row + next] * tx) * (1 - ty)
-        + (dust[below + sx] * (1 - tx) + dust[below + next] * tx) * ty;
-      let value = 72 + plate * 3 + grain + noise() * 15 + (soil - .5) * 24;
-      if (edge < 3) value = edge < 1.5 ? 17 : 128;
-      else if (edge < 14) value += noise() * (15 - edge);
-      if (a < 22 && b < 22) {
-        const bolt = (a - 15) ** 2 + (b - 15) ** 2;
-        if (bolt < 23) value = bolt > 12 || a === 15 ? 21 : 139;
-      }
-      if (plate === 1 && a < 70 && a > 27 && b > 53) {
-        if (v % 11 < 5) value = a > 29 && a < 68 ? 29 : 52;
-        else if (v % 11 === 5) value = 131;
-      }
-      const i = 4 * (z * n + x);
-      bytes[i] = value;
-      bytes[i + 1] = value + 8;
-      bytes[i + 2] = value + 14;
-      bytes[i + 3] = 255;
-    }
-  }
-  const map = new THREE.DataTexture(bytes, n, n);
-  map.wrapS = map.wrapT = THREE.RepeatWrapping;
-  map.repeat.set(7, 7);
-  map.colorSpace = THREE.SRGBColorSpace;
-  map.generateMipmaps = true;
-  map.minFilter = THREE.LinearMipmapLinearFilter;
-  map.anisotropy = 4;
-  map.needsUpdate = true;
-  return map;
-}
 
 // Stencil paths use single-digit coordinates on a 4 × 6 grid. Die-cut
 // lettering stays sharp independent of device fonts, DPI and locale.
@@ -150,8 +106,7 @@ function fabrication(root) {
 
 function platform(root, kit, stagesLit) {
   const { box, cylinder, rod, signal, glow } = kit;
-  const deck = new THREE.Mesh(new THREE.PlaneGeometry(28.4, 29.4),
-    new THREE.MeshStandardMaterial({ map: deckSkin(), roughness: .72, metalness: .2 }));
+  const deck = new THREE.Mesh(new THREE.PlaneGeometry(28.4, 29.4), createDeckMaterial());
   deck.name = 'Dust-scored service deck';
   deck.rotation.x = -Math.PI / 2;
   deck.position.z = 1.5;
@@ -291,6 +246,9 @@ function infrastructure(kit) {
   }
   for (const [x, z, h] of [[-12, -23, 10], [-14, -24, 7], [21, -18, 9], [8, 24, 14]]) {
     for (const side of [-1, 1]) {
+      // The tops of both sleeves meet the mast at the same datum, even
+      // where one foot sits farther down the slope of a crater.
+      cylinder(steel, x + side * .6, -.56, z, .14, 1.2);
       rod(aluminium, .066, [x + side * .6, 0, z], [x, h, z]);
     }
     for (let j = 0; j < 8; j++) {
@@ -400,8 +358,8 @@ function coreHousing(kit, live, latch) {
         box(shell, r * dx, 4.85 + r * dy, -20.25, .13, .86, 1.73, 0, 0, -a);
       }
     }
-    rod(steel, .3, [side * 6, -.25, -20], [side * 4.79, 6.8, -20]);
-    rod(graphite, .46, [side * 2.7, -.21, -20], [side * 5.1, 5.2, -20]);
+    rod(steel, .3, [side * 6, -.8, -20], [side * 4.79, 6.8, -20]);
+    rod(graphite, .46, [side * 2.7, -.8, -20], [side * 5.1, 5.2, -20]);
   }
   cylinder(ink, 0, 3.82, -9.311, 1.50, 1.22, Math.PI / 2);
   cylinder(brass, 0, 3.82, -8.702, 1.4, .17, Math.PI / 2);
@@ -515,11 +473,15 @@ export function createLunarHabitat(scene) {
   consoles(kit, routes, channels);
   coreHousing(kit, live, latch);
   kit.finish();
+  createLunarContact(root);
+  const interiors = createLunarInteriors(root);
+  const optics = createVesperLens();
   const battery = batteryDrawer(root, latch, live);
-  const close = aperture(root, live);
+  const close = aperture(root, optics.material);
   const trace = new THREE.Color(0x50e6ff);
   const cold = new THREE.Color(0x1c3039);
-  const red = new THREE.Color(0xff442b);
+  const red = new THREE.Color(0xff442b).multiplyScalar(2.8);
+  const emission = { power: 1, pulse: 1 };
   let lastPhase = -1, cutoff = 0, previousIris = -1;
 
   function update(time, phase, reduced = false) {
@@ -542,13 +504,19 @@ export function createLunarHabitat(scene) {
     live.color.copy(red).lerp(cold, dark);
     latch.color.copy(index === 2 ? trace : cold);
     const pulse = reduced ? 1 : .86 + .14 * Math.sin(3.1 * t);
-    if (index === 2) latch.color.multiplyScalar(pulse);
+    // Use the same cutoff for the display and its reflected illumination.
+    emission.power = 1 - dark;
+    emission.pulse = pulse;
+    optics.update(t, emission.power, reduced);
+    interiors.update(t, phase, reduced);
+    if (index === 2) latch.color.multiplyScalar(1.9 * pulse);
     for (let i = 0; i < 3; i++) {
-      if (index === i) routes[i].color.copy(trace).multiplyScalar(pulse);
+      if (index === i) routes[i].color.copy(trace).multiplyScalar(2.25 * pulse);
       else routes[i].color.setHex(i < index ? 0x46978c : 0xb66b31);
       const activity = reduced ? 1 : .71 + .29 * Math.sin(t * (2.17 + i) + i * 1.47);
-      channels[i].color.setHex(i === 0 ? amber : ice).multiplyScalar(activity).lerp(cold, dark);
+      channels[i].color.setHex(i === 0 ? amber : ice).multiplyScalar(1.75 * activity).lerp(cold, dark);
     }
+    return emission;
   }
   update(0, 'relay', true);
   lastPhase = -1;
