@@ -166,6 +166,16 @@ test('a console key answers alone, once, and stays put for reduced motion', asyn
   assert.equal(ware('main').lamp.value.x, rest);
 });
 
+test('map travel releases unfinished key strokes before the next visit', async () => {
+  const { desks } = await build();
+  for (const id of ['gate', 'archive', 'main']) {
+    assert.equal(desks.press(id, true), true);
+    assert.equal(desks.press(id, true), false);
+  }
+  desks.resetPresses();
+  for (const id of ['main', 'gate', 'archive']) assert.equal(desks.press(id, true), true);
+});
+
 test('gate counters agree with the saved events at every cursor', async () => {
   const [, { slotState }] = await load();
   every((state, lane, side, record) => {

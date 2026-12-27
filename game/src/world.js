@@ -175,6 +175,7 @@ function* assemble(canvas, lowQuality) {
 
     function resetVega(player, yaw) {
       hands.reset();
+      terminals.resetPresses();
       const p = vega.root.position;
       const cos = Math.cos(yaw), sin = Math.sin(yaw);
       // Prefer the same shoulder and lead as the idle follower. A clear

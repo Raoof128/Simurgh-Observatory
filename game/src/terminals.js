@@ -926,5 +926,10 @@ export function createTerminals(scene) {
     for (const item of all) item.tick(dt);
   }
   update({ scene: 'deck' }, [], 'main');
-  return { update, press, tick, anchors };
+  // A map jump ends the old glove motion immediately. Finish any matching
+  // key travel too, even if no animation frames elapsed between visits.
+  function resetPresses() {
+    tick(DONE);
+  }
+  return { update, press, tick, resetPresses, anchors };
 }
