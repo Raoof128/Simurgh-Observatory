@@ -25,7 +25,7 @@ import { captions } from './captions.js';
 import { createCutaway } from './cutaway.js';
 import { glyph } from './glyphs.js';
 import { createPreferences, renderSettings } from './settings.js';
-import { lead, latest, rack, tile } from './rack.js';
+import { discovery, lead, latest, rack, settle, tile } from './rack.js';
 
 const $ = id => document.getElementById(id);
 const model = globalThis.SimGame;
@@ -341,6 +341,7 @@ function radioHistory(parent = content) {
   label('span', String(transmissions.length), header);
   const list = label('ol', '', log);
   for (const line of transmissions) list.prepend(historyEntry(line));
+  settle(list);
 }
 function drills(parent = content) {
   button('Receiver drills', () => practice.visit(state.scene === 'solved'), parent).dataset.drills = '';
@@ -736,9 +737,7 @@ function use() {
     const fresh = !found.has(id);
     found.add(id);
     updateMission();
-    label('h3', logs[id].title);
-    label('p', logs[id].body);
-    label('small', 'Engineer’s journal  ·  ' + found.size + ' of 4 logs recovered');
+    discovery(content, { id, found, still: reduced });
     if (id === 'plane') {
       label('h3', 'Lunar transfer');
       if (state.scene === 'solved' && !breach) {

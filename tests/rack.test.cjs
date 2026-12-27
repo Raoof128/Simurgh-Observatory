@@ -2,7 +2,7 @@
 
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
-const { latest, recordings, star, whereabouts } = require('../game/src/rack.js');
+const { latest, recordings, star, whereabouts, whole } = require('../game/src/rack.js');
 const { logs } = require('../game/src/logs.js');
 const { stations, available } = require('../game/src/stations.js');
 
@@ -52,4 +52,13 @@ test('the star touches all four sides of its cell and closes on itself', () => {
   }
   const reach = points.map(([x, y]) => Math.hypot(x, y));
   reach.forEach((r, i) => assert.ok(Math.abs(r - (i % 2 ? 38.27 : 50)) < .02));
+});
+
+test('a scrolling list shows whole entries only, and never hides them all', () => {
+  const lines = [[0, 60], [60, 140], [140, 200], [200, 300]].map(([top, bottom]) => ({ top, bottom }));
+  assert.deepEqual(whole(lines, { top: 0, bottom: 200 }), [true, true, true, false]);
+  assert.deepEqual(whole(lines, { top: 0, bottom: 199.4 }), [true, true, true, false]);
+  assert.deepEqual(whole(lines, { top: 60, bottom: 230 }), [false, true, true, false]);
+  assert.deepEqual(whole(lines, { top: 210, bottom: 250 }), [true, true, true, true]);
+  assert.deepEqual(whole([], { top: 0, bottom: 10 }), []);
 });

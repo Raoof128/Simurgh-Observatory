@@ -50,7 +50,8 @@ test('blocked, damaged or oversized storage falls back without an error', () => 
 test('each choice reaches the page at once and survives a reload', () => {
   const { open } = disk(), root = page();
   const prefs = createPreferences({ root, storage: open, contrast: false });
-  assert.deepEqual([root.style.get('--scale'), root.dataset], ['1', { backing: 'soft', hide: '' }]);
+  // The defaults leave no attribute, which is how the display reads them.
+  assert.deepEqual([root.style.get('--scale'), root.dataset], ['1', {}]);
   for (const scale of scales) {
     prefs.set({ scale });
     assert.equal(root.style.get('--scale'), String(scale));
@@ -61,6 +62,8 @@ test('each choice reaches the page at once and survives a reload', () => {
   const after = page(), next = createPreferences({ root: after, storage: open, contrast: false });
   assert.deepEqual(after.dataset, root.dataset);
   assert.equal(next.scale, 1.5);
+  next.set({ hide: [], backing: 'soft' });
+  assert.deepEqual(after.dataset, {});
   prefs.set({ scale: 9 });
   assert.equal(prefs.get('scale'), 1.5);
 });
@@ -70,12 +73,13 @@ test('a system that asks for more contrast starts with the solid plate, and a sa
   assert.equal(createPreferences({ root: page(), storage: disk('{"backing":"soft"}').open, contrast: true }).backing, 'soft');
 });
 
-test('no switch can take away the goal, the prompt or the radio', () => {
-  const offered = Object.values(parts).map(([, id]) => id);
-  for (const id of ['#goal', '#mission', '#stage', '#use', '#radio', '#tools']) assert.ok(!offered.includes(id), id);
+test('no switch can take away the goal, the reticle, the prompt or the radio', () => {
+  assert.deepEqual(parts, {
+    bearing: 'Direction strip', slot: 'Slot counter', slab: 'Event plates', detail: 'Objective detail', keys: 'Key hints',
+  });
   const root = page();
   dress(root, { hide: Object.keys(parts) });
-  assert.equal(root.dataset.hide, 'bearing detail slot keys');
+  assert.equal(root.dataset.hide, 'bearing slot slab detail keys');
 });
 
 test('the sample window fills itself from the middle of any view', () => {

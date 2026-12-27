@@ -149,6 +149,32 @@ export function rack(parent, { found, breach, away, open, find, still }) {
 }
 
 // The band across the top of a full screen instrument: one fact, then its actions.
+// Which lines of a scrolling list are in full view. If none fits, show them all.
+export function whole(lines, view) {
+  const seen = lines.map(({ top, bottom }) => top >= view.top - 1 && bottom <= view.bottom + 1);
+  return seen.includes(true) ? seen : seen.map(() => true);
+}
+// The list opens on whole entries and never shows a slice of one.
+export function settle(list) {
+  const show = () => {
+    const lines = [...list.children], seen = whole(lines.map(line => line.getBoundingClientRect()), list.getBoundingClientRect());
+    lines.forEach((line, i) => line.classList.toggle('cut', !seen[i]));
+  };
+  const fit = new ResizeObserver(() => {
+    if (!list.isConnected) return fit.disconnect();
+    // Measure against the limit in the stylesheet, then close up to the last entry that fits.
+    list.style.removeProperty('--fit');
+    const start = list.getBoundingClientRect().top - list.scrollTop;
+    const ends = [...list.children].map(line => line.getBoundingClientRect().bottom - start);
+    const last = ends.filter(end => end <= list.clientHeight + 1).at(-1);
+    if (last) list.style.setProperty('--fit', last + 'px');
+    show();
+  });
+  fit.observe(list);
+  fit.observe(list.closest('dialog'));
+  list.addEventListener('scroll', show, { passive: true });
+}
+
 export function lead(parent, { place, title, detail }) {
   const band = part('div', 'lead', '', parent);
   const mark = glyph(place);
