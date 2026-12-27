@@ -2,6 +2,8 @@
 #content {padding:clamp(1rem,2vw,1.65rem)}
 #content>h3 {margin:.22em 0 .36em; font-size:var(--title); font-weight:500; color:var(--paper); line-height:1.16; text-wrap:balance}
 #content>p {font-size:var(--body); line-height:1.5; color:#d7e2e7; margin:.4rem 0 1.15rem; font-weight:370; max-width:66ch; text-wrap:pretty}
+dialog.compact #content>h3 {font-size:1.75rem; font-weight:480; line-height:1.14}
+dialog.compact #content>p {font-size:1.2rem; line-height:1.58; font-weight:360; color:#f1eee4; margin-top:.5rem; max-width:58ch}
 #content>small {display:block; color:#a7c9d5; margin:1.1rem 0 .7rem; font-size:var(--note)}
 #content>.row {justify-content:flex-start; margin-block:1.15rem}
 
@@ -27,12 +29,14 @@
 .folio summary::-webkit-details-marker {display:none}
 
 /* The flight recordings. Found stars join into one star-and-cross panel. */
-.rack {min-width:0}
+/* The page keeps the full width of the shelf. The tiles give way first when the
+   window is short, so the words stay in sight. */
+.rack {min-width:0; --shelf:min(100cqw,43rem); --in-row:4; --cell:min(var(--shelf)/var(--in-row),max(27dvh,7.5rem)); max-width:var(--shelf)}
 .rack-top {display:flex; flex-wrap:wrap; align-items:baseline; gap:.1rem .8rem; margin-bottom:.7rem}
 .rack-top .note {margin-left:auto}
 .rack h3 {font-size:var(--title); line-height:1.15; font-weight:520; color:var(--paper)}
 .tally {font-size:1.12rem; color:var(--gold); text-transform:lowercase; font-variant-numeric:tabular-nums}
-.rack-row {display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); align-items:start}
+.rack-row {display:grid; grid-template-columns:repeat(var(--in-row),calc(var(--cell))); align-items:start}
 .entry {display:block; min-width:0; min-height:0; padding:0; border:0; border-radius:0; background:none; box-shadow:none; color:inherit; font-weight:400}
 .entry>summary {display:block}
 .tile {position:relative; display:grid; place-items:center; aspect-ratio:1; background:#04101b; box-shadow:inset 0 0 0 1px #c5945b52}
@@ -47,7 +51,8 @@
 .shade {fill:none; stroke:#000; stroke-width:6; stroke-linecap:round}
 .seat {fill:#081826; stroke:#33505f; stroke-width:1; stroke-dasharray:2.4 3.1}
 .well .glyph {color:#a4bcc7}
-.entry-name {display:block; padding:.65rem .7rem 0 .1rem; font-size:var(--note); line-height:1.32; color:var(--steel); text-wrap:balance}
+/* Every label takes the height of the tallest, so an open page clears them all. */
+.entry-name {display:block; min-height:4.7rem; padding:.65rem .7rem 0 .1rem; font-size:var(--note); line-height:1.32; color:var(--steel); text-wrap:balance}
 .entry-name b {display:block; font-size:1.12rem; line-height:1.2; font-weight:540; color:var(--white); margin-bottom:.12rem}
 details.entry b {color:var(--gold)}
 details.entry b::after {
@@ -63,11 +68,11 @@ button.empty:hover b,.entry>summary:hover b {color:var(--ice)}
 
 /* An open page hangs below its own star and spans the whole shelf. */
 .page {
-  position:relative; padding:1.5rem 1.8rem 1.7rem 6.6rem; margin-top:1rem;
+  position:relative; padding:1.3rem 1.8rem 1.45rem 6.6rem; margin-top:.7rem;
   border-radius:var(--cut) 3px; corner-shape:bevel; border:1px solid #c5945b80;
   background:linear-gradient(105deg,#0f3048 0,#0a2033 6.2rem,#071624 6.2rem)
 }
-.page-mark {position:absolute; left:1.45rem; top:1.6rem; width:3.4rem; height:3.4rem; color:var(--gold); stroke-width:1.1}
+.page-mark {position:absolute; left:1.45rem; top:1.4rem; width:3.4rem; height:3.4rem; color:var(--gold); stroke-width:1.1}
 .page :is(h3,h4) {font-size:1.75rem; line-height:1.14; font-weight:480; color:var(--paper); margin:0; text-wrap:balance}
 .page p {font-size:1.26rem; line-height:1.62; font-weight:360; color:#f1eee4; max-width:58ch; margin:.55rem 0 0; text-wrap:pretty; hanging-punctuation:first}
 .page button {margin-top:1.15rem}
@@ -75,10 +80,24 @@ button.empty:hover b,.entry>summary:hover b {color:var(--ice)}
 .rack-row>.entry:nth-child(2) {--from:1}
 .rack-row>.entry:nth-child(3) {--from:2}
 .rack-row>.entry:nth-child(4) {--from:3}
-.rack-row .page {width:400%; margin-left:calc(var(--from)*-100%)}
+.rack-row .page {width:var(--shelf); margin-left:calc(var(--from)*-1*(var(--cell)))}
 .rack-row .page::before {
-  content:""; position:absolute; top:-.52rem; left:calc(12.5% + var(--from)*25% - .5rem); width:1rem; height:1rem;
+  content:""; position:absolute; top:-.52rem; left:calc((var(--from) + .5)*(var(--cell)) - .5rem); width:1rem; height:1rem;
   background:#0c2538; border:solid #c5945bcc; border-width:1px 0 0 1px; transform:rotate(45deg)
+}
+/* The pilot opened it, so it may move once. `still` carries the game's own
+   motion setting, which the media query alone would miss. */
+@keyframes unfold {from {opacity:0; transform:translateY(-.5rem)}}
+.rack:not(.still) .entry[open] .page,.discovery:not(.still)>:is(h3,p) {animation:unfold .32s ease-out}
+.discovery {margin:0; padding:.3rem 0 .2rem; border:0; border-radius:0; background:none; display:grid; grid-template-columns:auto minmax(0,1fr); column-gap:1.6rem; align-items:start}
+.discovery>.tile {width:clamp(6rem,24vw,9rem); grid-row:1/4}
+.discovery>:is(h3,p,.held) {grid-column:2}
+.discovery .held {grid-template-columns:repeat(4,2.4rem) auto; align-items:center; margin:1.1rem 0 0}
+.discovery .held span:last-child {margin-left:.8rem; color:var(--steel); font-size:var(--note)}
+@media (max-width:30rem) {
+  .discovery>.tile {grid-row:1; width:5.4rem}
+  .discovery>h3 {align-self:center}
+  .discovery>:is(p,.held) {grid-column:1/-1}
 }
 .memory {margin-top:1.5rem; padding-left:1.8rem; border-color:var(--gold); background:linear-gradient(120deg,#17405a99,transparent 60%),#071624}
 
@@ -140,12 +159,17 @@ button.empty:hover b,.entry>summary:hover b {color:var(--ice)}
 .sizes+.opt {margin-top:.35rem}
 
 /* A sample of the display, because this screen covers the real one. */
-.preview {position:relative; isolation:isolate; overflow:hidden; min-height:clamp(9.5rem,21.5vh,14rem); border:1px solid #b99057; border-radius:3px var(--cut); corner-shape:bevel; background:#01060b; text-shadow:0 1px 4px #000,0 1px 14px #000b}
+.preview {
+  position:relative; isolation:isolate; overflow:hidden; display:grid; grid-template:auto 1fr/1fr auto; gap:.7rem; padding:.7rem .9rem .8rem;
+  min-height:clamp(9.5rem,21.5vh,14rem); border:1px solid #b99057; border-radius:3px var(--cut); corner-shape:bevel;
+  background:#01060b; text-shadow:0 1px 4px #000,0 1px 14px #000b
+}
 .preview canvas {position:absolute; inset:0; z-index:-2; width:100%; height:100%; object-fit:cover}
 .preview::before {content:""; position:absolute; inset:0; z-index:-1; background:linear-gradient(transparent 40%,#020408cc)}
-.preview>[data-sample="mission"] {position:absolute; left:.9rem; right:.9rem; bottom:.8rem; width:fit-content; max-width:calc(100% - 1.8rem)}
-.preview>[data-sample="marker"] {position:absolute; right:1.1rem; top:.8rem}
-.preview>[data-sample="keys"] {position:absolute; left:.9rem; top:.7rem}
+.preview>[data-sample] {justify-self:start; align-self:start; max-width:100%}
+.preview>[data-sample="marker"] {grid-area:1/2; margin-right:1rem}
+.preview>[data-sample="keys"] {grid-area:1/1}
+.preview>[data-sample="mission"] {grid-area:2/1/3/3; align-self:end}
 
 .keys>div {display:grid; grid-template-columns:5.2rem minmax(0,1fr); align-items:center; gap:.9rem; min-height:2.35rem}
 .keys>div+div {border-top:1px solid #8ab2c321}
@@ -183,6 +207,9 @@ button.clears {border-color:var(--copper); color:#ffd3bd}
 :root[data-backing="strong"] #mission {padding:.6rem .9rem .7rem}
 :root[data-backing="strong"] #keys {padding:.35rem .7rem}
 
+@container (width < 62rem) {
+  .entry-name {min-height:5.9rem}
+}
 @container (width >= 62rem) {
   .log .board {grid-template-columns:minmax(0,43rem) minmax(20rem,1fr)}
   .settings .board {grid-template-columns:minmax(0,1fr) minmax(0,1.18fr) minmax(0,1.06fr)}
@@ -199,12 +226,12 @@ button.clears {border-color:var(--copper); color:#ffd3bd}
   .lead h3 {font-size:1.5rem}
   .lead-actions {flex:1 1 100%}
   .lead-actions button {flex:1}
-  .rack-row {grid-template-columns:1fr 1fr; row-gap:1.1rem}
+  .rack {--in-row:2; --cell:var(--shelf)/2}
+  .rack-row {row-gap:1.1rem}
+  .entry-name {min-height:4.7rem}
   .rack-top .note {margin-left:0; flex-basis:100%}
-  .rack-row .page {width:200%}
   .rack-row>.entry:nth-child(3) {--from:0}
   .rack-row>.entry:nth-child(4) {--from:1}
-  .rack-row .page::before {left:calc(25% + var(--from)*50% - .5rem)}
   .page {padding:1.2rem 1.15rem 1.3rem; background:#0a2033}
   .page-mark {display:none}
   .page p {font-size:1.16rem; line-height:1.58}

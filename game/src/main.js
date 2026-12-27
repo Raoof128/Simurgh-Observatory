@@ -382,7 +382,7 @@ function journal() {
   board.className = 'board';
   const complete = found.size === 4 && state.scene === 'solved';
   const shelf = rack(board, {
-    found, breach, away: !!lunarWorld, open: complete ? null : latest(found),
+    found, breach, away: !!lunarWorld, still: reduced, open: complete ? null : latest(found),
     find(id) {
       closePanel();
       map();

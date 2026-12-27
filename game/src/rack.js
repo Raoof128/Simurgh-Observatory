@@ -94,8 +94,21 @@ export function page({ id, title, body }, level = 'h4') {
   return sheet;
 }
 
-export function rack(parent, { found, breach, away, open, find }) {
+// The moment a recording is found: its star, its words, then the panel it joins.
+export function discovery(parent, { id, found, still }) {
+  const sheet = page({ id, title: logs[id].title, body: logs[id].body }, 'h3');
+  sheet.classList.add('discovery');
+  sheet.classList.toggle('still', still);
+  sheet.firstChild.replaceWith(tile(id, true));
+  const tally = part('div', 'held', '', sheet);
+  for (const other of order) tally.append(tile(other, found.has(other)));
+  part('span', '', found.size + ' of ' + order.length + ' flight recordings', tally);
+  parent.append(sheet);
+}
+
+export function rack(parent, { found, breach, away, open, find, still }) {
   const shelf = part('section', 'rack', '', parent);
+  shelf.classList.toggle('still', still);
   shelf.setAttribute('aria-labelledby', 'rack-name');
   const top = part('div', 'rack-top', '', shelf);
   part('h3', '', 'Flight recordings', top).id = 'rack-name';
