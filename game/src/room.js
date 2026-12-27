@@ -36,7 +36,8 @@ function brushedMetal() {
 
 // The shell casts no shadow map, so sunlight would pass straight through it.
 // Trace each point back to the glass and keep only what the arch and the rail
-// let in. The penumbra widens with distance as it does for the real Sun.
+// let in. The penumbra widens with distance, and scatter in the glass blurs the
+// arch further so its shadow never cuts a hard line across the far wall.
 export const windowSun = /* glsl */`
   float railShade(float d, float r, float soft) {
     return clamp(.5 + .5 * (r - abs(d)) / soft, 0., 1.) * min(1., r / soft);
@@ -45,13 +46,13 @@ export const windowSun = /* glsl */`
     float t = (p.z + 7.38) / max(-sun.z, .03);
     if (t < 0.) return 1.;
     vec2 q = p.xy + sun.xy * t;
-    float soft = .006 + .006 * t;
+    float soft = .006 + .006 * t, haze = soft + .0018 * t * t;
     vec2 d = abs(vec2(q.x, q.y + .0104 * q.x * q.x) - vec2(0., 2.94)) - vec2(5.82, 1.03);
     float edge = length(max(d, 0.)) + min(max(d.x, d.y), 0.) - 1.6;
     float bars = max(railShade(q.y - .99, .038, soft), railShade(q.y - .48, .017, soft));
     bars = max(bars, railShade(q.y - .923, .016, soft));
     bars = max(bars, railShade(mod(q.x + .758, 1.516) - .758, .036, soft) * step(q.y, .99));
-    return (1. - smoothstep(-soft, soft, edge)) * (1. - .94 * bars);
+    return (1. - smoothstep(-haze, haze, edge)) * (1. - .94 * bars);
   }
 `;
 
@@ -87,7 +88,7 @@ function hallMaterial(uniforms) {
         vPlace = (modelMatrix * vec4(transformed, 1.)).xyz;`);
     shader.fragmentShader = clipSun(shader.fragmentShader
       .replace('void main() {', `
-        uniform float service, siren;
+        uniform float service, siren, homing, daylight;
         uniform vec3 skylight, bounce;
         varying vec4 vFinish;
         varying vec3 vPlace;
@@ -101,12 +102,25 @@ function hallMaterial(uniforms) {
           return windowSun(p, sun);
         }
 
-        void main() {`)
+        // B's return is told overhead. The crown lights outward from its centre
+        // and the ceiling star gains one lamp a second, from the window round.
+        float welcome(vec3 p) {
+          float crown = step(p.z, -6.44) * step(5.3, p.y) * (1. - step(3.6, abs(p.x)));
+          float star = step(length(p.xz + vec2(0., 1.)), 2.0) * step(6., p.y);
+          float turn = fract(atan(p.x, -1. - p.z) / 6.2831853 + .03125);
+          float due = mix(1.5 * abs(p.x), 16. * floor(turn * 16.) / 16. - .6, star);
+          return max(crown, star) * smoothstep(0., 1.4, homing - due);
+        }
+
+        void main() {
+          float arrived = welcome(vPlace);
+          // Only the sixteen outer lamps wake from near dark. The centre is always lit.
+          float wake = vPlace.y > 6. ? 17. * step(1.5, length(vPlace.xz + vec2(0., 1.))) : 4.;`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
         roughnessFactor = vFinish.y * (.52 + .64 * roughnessFactor);`)
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vFinish.x;')
       .replace('#include <emissivemap_fragment>', `
-        totalEmissiveRadiance += diffuseColor.rgb * vFinish.z * 8. * service;
+        totalEmissiveRadiance += diffuseColor.rgb * vFinish.z * 8. * service * (1. + wake * arrived);
         totalEmissiveRadiance += vec3(1.9, .19, .045) * vFinish.w * siren;`)
       .replace('#include <lights_fragment_end>', `
         // Lamps hidden behind the gallery kerb and the purlins, and the sky
@@ -119,8 +133,9 @@ function hallMaterial(uniforms) {
         float lamps = .30 * max(dot(n, kerb), 0.) / (.05 + dot(kerb, kerb)) * smoothstep(4.12, 4.2, at.y);
         lamps += .36 * max(dot(n, cove), 0.) / (.09 + dot(cove, cove)) * smoothstep(5.0, 5.16, at.y) * step(at.x, 5.66);
         vec2 over = vec2(6.16, -6.4) - vPlace.yz;
-        lamps += .15 * max(dot(way.yz, over), 0.) / (.05 + dot(over, over)) * step(vPlace.z, -6.44) *
+        lamps += (.15 + .4 * arrived) * max(dot(way.yz, over), 0.) / (.05 + dot(over, over)) * step(vPlace.z, -6.44) *
                  step(5.3, at.y) * (1. - smoothstep(2.9, 4.6, at.x));
+        lamps += .16 * arrived * step(6., at.y) * step(vPlace.z, 1.5) * step(-3.2, vPlace.z);
         vec3 glass = vec3(-.42 * vPlace.x, 2.1 - vPlace.y, -8.9 - vPlace.z);
         float span = dot(glass, glass);
         vec3 fill = vec3(1., .43, .1) * lamps * service * 3.;
@@ -132,7 +147,9 @@ function hallMaterial(uniforms) {
         #include <lights_fragment_end>
         reflectedLight.indirectSpecular += fill * material.specularColor * .55;
         reflectedLight.indirectDiffuse *= vColor.a;
-        reflectedLight.indirectSpecular *= vColor.a;`))
+        reflectedLight.indirectSpecular *= vColor.a;`), `
+        // Before sunrise the Sun only glints here. Its wash would grey the walls.
+        reflectedLight.directDiffuse = lampWash + (reflectedLight.directDiffuse - lampWash) * daylight;`)
       .replace('windowSun( vPlace', 'hallSun( vPlace');
   };
   return material;
@@ -381,7 +398,7 @@ export function createRoom(scene) {
   const shell = new THREE.Group();
   shell.name = 'Perch • observation gallery';
   const uniforms = {
-    service: { value: 1 }, siren: { value: 0 },
+    service: { value: 1 }, siren: { value: 0 }, homing: { value: 0 }, daylight: { value: .3 },
     skylight: { value: new THREE.Color() }, bounce: { value: new THREE.Color() },
   };
   const material = hallMaterial(uniforms);
@@ -402,7 +419,8 @@ export function createRoom(scene) {
   const warning = paint(0x2b0d09, .2, .3, 0, 1);
   const glow = (power, hex = 0xffa13b) => paint(hex, .1, .5, power);
 
-  const windowHead = fourCentred({ half: 7.42, spring: 3.6, radius: 1.6, turn: 1.45, apex: 5.57 }, 14, 12, 2);
+  const windowArch = { half: 7.42, spring: 3.6, radius: 1.6, turn: 1.45, apex: 5.57 };
+  const windowHead = fourCentred(windowArch, 14, 12, 2);
   const ribArch = { half: 7.74, spring: 2.3, radius: 2.9, turn: 1.309, apex: 6.05 };
   const rib = fourCentred(ribArch, 14, 14, 5);
   // Height of the ceiling web, a hand above the ribs that carry it.
@@ -471,7 +489,7 @@ export function createRoom(scene) {
   // The crown: raised gold strapwork on lapis, computed rather than drawn.
   function cartouche() {
     const half = 2.94, end = 3.48, high = .5;
-    const { half: a, spring, radius, turn, apex } = { half: 7.42, spring: 3.6, radius: 1.6, turn: 1.45, apex: 5.57 };
+    const { half: a, spring, radius, turn, apex } = windowArch;
     const px = a - radius + radius * Math.cos(turn), py = spring + radius * Math.sin(turn);
     const wide = -(px * px + (apex - py) ** 2) / (2 * ((apex - py) * Math.sin(turn) - px * Math.cos(turn)));
     const mx = px - wide * Math.cos(turn), my = py - wide * Math.sin(turn);
@@ -491,7 +509,9 @@ export function createRoom(scene) {
     const rim = [[-half, -high], [0, -high], [half, -high], [end, 0], [half, high], [0, high], [-half, high], [-end, 0]];
     front.strap(gold, rim, true, lift, .05, .062);
     front.strap(bronze, rim.map(([u, v]) => [u * .985, v * .885]), true, lift, .016, .022);
-    front.weave(gold, interlace(frieze(7, .84, 1.12)), lift, .042, .036, .016);
+    // Stretch the band by a twentieth so every strap ends under its border.
+    front.weave(gold, interlace(frieze(7, .84, 1.12)), (u, v, h) => lift(u, 1.05 * v, h), .042, .036, .016);
+    for (const s of [-1, 1]) front.strap(bronze, [[s * 2.955, -.445], [s * 2.955, .445]], false, lift, .03, .058);
     for (let i = -3; i <= 3; i++) {
       const star = polygon(8, i ? .062 : .078, i * .84, 0, Math.PI / 8);
       front.strap(i ? bronze : gold, star, true, lift, .022, .03);
@@ -921,16 +941,17 @@ export function createRoom(scene) {
     const inner = polygon(16, 1.0, 0, 0, Math.PI / 16);
     crown.weave(bronze, interlace(strands([{ points: inner, reach: 4 }], 1.0)), at, .036, .04, .014);
     // A small lamp in every point of the star, held by a turned collar.
+    const ready = glow(.24);
     for (let i = 0; i < 16; i++) {
       const a = i * Math.PI / 8, u = 1.8 * Math.cos(a), v = 1.8 * Math.sin(a);
-      const spin = polygon(8, .05, u, v, a);
-      crown.strap(bronze, spin, true, at, .018, .03);
-      crown.face(amber, ...[1, 3, 5, 7].map(k => at(...spin[k], .012)), down);
+      const spin = polygon(8, .074, u, v, a);
+      crown.strap(bronze, spin, true, at, .02, .034);
+      crown.face(ready, ...[1, 3, 5, 7].map(k => at(...spin[k], .012)), down);
     }
     ring([[.52, y], [.5, y - .07, bronze], [.46, y - .1, gold], [.43, y - .09, gold], [.4, y - .02, recess, .5],
       [.33, y - .02, recess, .5], [.31, y - .16, bronze], [.27, y - .19, gold], [.24, y - .18, gold]]);
     const dish = [];
-    for (const r of [.24, .13, .01]) dish.push(Array.from({ length: 25 }, (_, i) => {
+    for (const r of [.24, .13, .001]) dish.push(Array.from({ length: 25 }, (_, i) => {
       const a = i * Math.PI / 12;
       return [r * Math.cos(a), y - .18 + .05 * (r / .24) ** 2, cz + r * Math.sin(a), 0, -1, 0];
     }));
@@ -972,10 +993,12 @@ export function createRoom(scene) {
 
   const night = new THREE.Color(.05, .1, .24), limb = new THREE.Color(.2, .25, .42), day = new THREE.Color(1.15, .62, .26);
   const warm = new THREE.Color(.34, .17, .06);
-  shell.update = (ambient, { dawn, alert }) => {
+  shell.update = (ambient, { dawn, alert, homing = 0 }) => {
     const rise = Math.max(0, 2 * dawn - 1);
     uniforms.service.value = 1 - .86 * alert - .15 * rise;
     uniforms.siren.value = alert;
+    uniforms.homing.value = homing;
+    uniforms.daylight.value = .3 + .8 * rise;
     if (dawn < .5) uniforms.skylight.value.lerpColors(night, limb, 2 * dawn);
     else uniforms.skylight.value.lerpColors(limb, day, rise);
     uniforms.bounce.value.copy(warm).multiplyScalar(rise);

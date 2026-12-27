@@ -145,8 +145,9 @@ function deckFinish(uniforms) {
         // Polished stone would mirror the Sun as a white pool and turn brown
         // beneath it. Hold both down until the shift ends, then let the light
         // rake across the hall.
-        reflectedLight.directDiffuse = lampWash + (reflectedLight.directDiffuse - lampWash) * (.22 + 2.4 * sheen);
-        vec3 glare = (reflectedLight.directSpecular - lampGlare) * sheen;
+        reflectedLight.directDiffuse = lampWash + (reflectedLight.directDiffuse - lampWash) *
+          mix(vec3(.24), vec3(1.9, .84, .24), min(1., 1.2 * sheen));
+        vec3 glare = (reflectedLight.directSpecular - lampGlare) * sheen * mix(vec3(1.), vec3(1.2, .7, .3), sheen);
         reflectedLight.directSpecular = lampGlare + glare / (1. + .8 * glare.r);`);
   };
   return material;
@@ -374,7 +375,7 @@ export function createFloor(scene) {
     const rise = Math.max(0, 2 * dawn - 1);
     uniforms.service.value = 1 - .86 * alert - .15 * rise;
     uniforms.siren.value = alert;
-    uniforms.sheen.value = .05 + .5 * rise * rise;
+    uniforms.sheen.value = .05 + .75 * rise * rise;
   }
   return { setTarget, update };
 }
