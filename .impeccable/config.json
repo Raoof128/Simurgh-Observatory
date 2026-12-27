@@ -1,0 +1,26 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "all-caps-body",
+        "value": "*",
+        "files": [
+          "Art-review.html"
+        ],
+        "createdAt": "2026-12-27T01:55:16.692Z",
+        "reason": "Codex review: the sole 31-character match is the short image label “3D capture · Short final · 39 m”. All explanatory paragraphs use sentence case."
+      },
+      {
+        "rule": "cramped-padding",
+        "value": "*",
+        "files": [
+          "Art-review.html"
+        ],
+        "createdAt": "2026-12-27T01:55:16.719Z",
+        "reason": "Codex review: the static scan misses .group padding-block of 1.35rem. Chromium measured a 21.59px inset beneath the border in each of the seven groups at 1280px and 390px."
+      }
+    ]
+  }
+}

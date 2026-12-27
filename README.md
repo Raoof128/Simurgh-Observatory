@@ -56,7 +56,7 @@ The characters, station and lockdown are fiction. Both AIs have scripted behavio
 
 The lab reads three saved, paired comparisons from Project Simurgh. It checks the local record against a pinned digest and the model’s timeline before allowing proof. This checks consistency of the packaged data. It cannot attest to the origin of a modified game. There is no live model, external dispatch, independent running receiver or user study.
 
-Read [the sources and the distinction between EIM-1 and this story](RESEARCH.md), [the saved records](plan/evidence/last-slot.json), [the 32 original plates](plan/art/REFERENCES.md) and [the historical storyboard audit](plan/audit/README.md). The plan and audit describe earlier milestones. The game uses the later art direction, with original real-time geometry adapted for walkable space and readable controls.
+Read [the sources and the distinction between EIM-1 and this story](RESEARCH.md), [the saved records](plan/evidence/last-slot.json), [the 32 original plates](plan/art/REFERENCES.md), [the side-by-side art review](Art-review.html) and [the historical storyboard audit](plan/audit/README.md). The plan and audit describe earlier milestones. The game uses the later art direction, with original real-time geometry adapted for walkable space and readable controls.
 
 ## Build and test
 

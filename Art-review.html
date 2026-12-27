@@ -1,0 +1,342 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src 'self' file:; font-src 'self' file:; base-uri 'none'; form-action 'none'">
+<title>Simurgh · From concept to playable space</title>
+<style>
+@font-face{font-family:Outfit;src:url("game/type/Outfit.woff2") format("woff2");font-display:swap;font-weight:100 900}
+:root{--gold:#f2d39d;--ice:#99d9ed;--ink:#f6f4ec;--dim:#afc1d2;--line:#293f55;--label:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;background:#060e19;color:var(--ink);font:100%/1.48 Outfit,system-ui,sans-serif}
+*{box-sizing:border-box}
+body{margin:0;background:#060e19}
+body>*,.mast{width:min(94%,96rem);margin-inline:auto}
+a{color:var(--gold);text-underline-offset:.27em;text-decoration-thickness:1px}
+a:hover{color:white}
+a:focus-visible{outline:3px solid var(--ice);outline-offset:4px}
+.top{width:100%;background:#060e19e8;border-bottom:1px solid var(--line)}
+.mast,.brand,nav,.links,.chapter,.intro,.summary,footer{display:flex;align-items:center;gap:.6rem 1.4rem;justify-content:space-between;flex-wrap:wrap}
+.mast{min-height:4rem;padding:.6rem 0}
+.brand,.tag,.num,.chapter b,.stamp{font:500 .73rem/1.45 var(--label);letter-spacing:.105em;text-transform:uppercase;color:var(--gold)}
+.brand{gap:.75rem;letter-spacing:.22em}
+.brand svg{width:3.5rem;height:2rem}
+nav,.links{justify-content:flex-start;gap:.15rem 1.2rem;font-size:.96rem}
+nav a,.links a,footer a{display:inline-flex;min-height:2.55rem;align-items:center;text-decoration:none}
+nav a{color:var(--dim)}
+nav a:hover,footer a:hover,.links a:hover{text-decoration:underline}
+h1,h2,h3,p,figure{margin:0}
+header{padding:clamp(1.7rem,3.4vw,3.8rem) 0 1.55rem}
+h1,h2{font-family:Georgia,"Times New Roman",serif;font-weight:400;letter-spacing:-.035em;line-height:1.07}
+h1{font-size:clamp(2.1rem,4vw,4rem);text-wrap:balance}
+h2{font-size:clamp(1.65rem,2.25vw,2.45rem)}
+h3{font-size:1.18rem;font-weight:500}
+p{color:var(--dim);text-wrap:pretty}
+.intro{align-items:flex-end;gap:1rem 2rem}
+.intro p{max-width:44rem;flex:1 1 24rem;font-size:1.09rem}
+.summary{margin-top:1.4rem;padding-top:.8rem;border-top:1px solid var(--line)}
+.summary p{font-size:.94rem}
+.chapter{justify-content:flex-start;gap:.9rem;margin-bottom:1rem}
+.chapter b{display:inline-grid;place-items:center;min-width:2.5rem;min-height:2.5rem;border:1px solid #836a4b;letter-spacing:.08em}
+.chapter .type{color:var(--dim);font-size:.95rem;margin-left:auto}
+article,.extras,.archive{padding-block:1.75rem 2rem;border-top:1px solid var(--line);scroll-margin:1rem}
+article:first-child{border-color:#967951}
+.pair,.notes,.extra-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(.75rem,1.45vw,1.6rem)}
+.frame,.thumb{display:block;text-decoration:none}
+.frame{background:#03080f;border:1px solid #2b435b}
+.frame:hover,.thumb:hover img{border-color:var(--gold)}
+.frame span{display:flex;align-items:center;justify-content:space-between;gap:.7rem;color:var(--gold);padding:.56rem .85rem;background:#101e2e;font:500 .73rem/1.4 var(--label);letter-spacing:.065em;text-transform:uppercase}
+.frame span::after,.thumb span::after{content:"↗";color:var(--dim);margin-left:auto}
+.frame.capture span{color:var(--ice)}
+img{display:block;width:100%;height:auto}
+.frame img{aspect-ratio:8/5;object-fit:contain}
+.wide .frame img{aspect-ratio:16/9}
+.notes{margin-top:.95rem}
+.notes strong,.extra-grid strong{color:var(--ink);font-weight:550}
+.notes p,.extra-grid p{max-width:78ch;font-size:1rem;line-height:1.5}
+.extra-grid p{margin-top:.9rem}
+.archive>p,.extras>p{max-width:80ch;margin-bottom:1.25rem}
+.group{display:grid;grid-template-columns:minmax(13rem,1fr) minmax(0,3fr);gap:1.5rem;padding-block:1.35rem;border-top:1px solid var(--line)}
+.group p{font-size:.975rem;max-width:40ch;margin-top:.32rem}
+.plates{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:1rem}
+.thumb img{aspect-ratio:16/9;object-fit:contain;border:1px solid var(--line);background:#03080f}
+.thumb span{display:flex;gap:.5rem;align-items:baseline;font-size:.92rem;line-height:1.2;margin-top:.5rem;color:var(--ink)}
+.thumb:hover span{color:var(--gold)}
+.num{letter-spacing:.04em;font-size:.8rem}
+footer{border-top:1px solid #846e4f;padding:1rem 0 2.2rem;gap:.2rem 1rem}
+footer p{font-size:.94rem}
+@media(max-width:68rem){
+  .intro{display:block}.intro p{margin-top:1rem}.group{grid-template-columns:1fr;gap:1rem}.group p{max-width:72ch}
+}
+@media(max-width:46rem){
+  body>*,.mast{width:92%}.mast{gap:0}.top{width:100%}nav,.links{gap:.1rem 1rem;font-size:.92rem}
+  .summary{gap:.2rem}.pair,.extra-grid,.notes{grid-template-columns:minmax(0,1fr)}.frame img{aspect-ratio:auto}
+  .chapter{gap:.45rem .7rem}.chapter .type{width:100%;margin:0}.plates{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .frame span{font-size:.7rem;letter-spacing:.035em}.thumb span{font-size:.89rem}.num{font-size:.75rem}
+  .intro p{font-size:1rem}article,.extras,.archive{padding:1.4rem 0}.extra-grid{gap:1.6rem}
+}
+@media print{
+  :root{background:white;--gold:#775017;--ice:#155670;--ink:#101923;--dim:#2f3d4b;--line:#aaafb8;font-size:11pt}
+  body,.top,.frame span{background:white}nav,.links,footer a{display:none}
+  article,.extras,.group{break-inside:avoid}.pair,.extra-grid,.notes{grid-template-columns:1fr 1fr}
+  .plates{grid-template-columns:repeat(4,minmax(0,1fr))}.frame img{aspect-ratio:8/5}.frame{background:white}
+}
+</style>
+</head>
+<body id="top">
+<div class="top">
+ <div class="mast">
+  <div class="brand">
+   <svg viewBox="0 0 80 42" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+    <path d="M40 40C32 20 11 34 2 4L40 22 78 4C69 34 48 20 40 40ZM8 15L35 26 40 38 45 26 72 15M40 7L43 14 40 21 37 14Z"/>
+    <circle cx="25" cy="11" r="7" fill="#07111c"/><circle cx="55" cy="11" r="7" fill="#07111c"/>
+   </svg>Simurgh
+  </div>
+  <nav aria-label="Review sections"><a href="#deck">Observatory</a><a href="#hud">HUD</a><a href="#flight">Flight</a><a href="#hangar">Hangar</a><a href="#plates">All 32 plates</a></nav>
+ </div>
+</div>
+<header>
+ <div class="intro">
+  <h1>From concept to playable space</h1>
+  <p>The twin irises, gold inlay and blue glass carry through to the game. A wider view reveals brighter surfaces and two extra displays around the main console.</p>
+ </div>
+ <div class="summary">
+  <p>Eight desktop comparisons · Select any frame to inspect the full image.</p>
+  <div class="links"><a href="index.html">Open 3D game ↗</a><a href="plan/intro/Flight.mp4">Arrival film ↗</a><a href="plan/prototype/index.html">Fixed-view edition ↗</a></div>
+ </div>
+</header>
+<main>
+<article id="deck" aria-labelledby="deck-title">
+ <div class="chapter"><b>01</b><h2 id="deck-title">The instrument at sunrise</h2><span class="type">Room layout · Updated HUD</span></div>
+ <div class="pair">
+  <a class="frame" href="plan/art/28-perch.png">
+   <span>Concept 28 · Perch</span>
+   <img loading="eager" src="plan/art/28-perch.png" alt="Twin blue wings hang over a low enamel dais with a perched guide.">
+  </a>
+  <a class="frame capture" href="game/views/observatory.jpg">
+   <span>3D capture · Deck entrance</span>
+   <img loading="eager" src="game/views/observatory.jpg" alt="Sunrise behind the twin-wing instrument, two side desks and Vega on the right.">
+  </a>
+ </div>
+ <div class="notes">
+  <p><strong>Shared details.</strong> The window frames a low sun on the left, twin rings above Earth and a small blue eye on the right. The console sits directly beneath the central spine.</p>
+  <p><strong>What changes.</strong> The camera sits farther back. The Gate and Archive desks flank the instrument, and Vega stands next to the player. The floor and surrounding walls are brighter in the game.</p>
+ </div>
+</article>
+<article id="hud" aria-labelledby="hud-title">
+ <div class="chapter"><b>02</b><h2 id="hud-title">The player’s view</h2><span class="type">Heads-up display · Updated HUD</span></div>
+ <div class="pair">
+  <a class="frame" href="plan/art/31-hud.png">
+   <span>Concept 31 · HUD study</span>
+   <img loading="lazy" src="plan/art/31-hud.png" alt="Concept with the objective at lower left and a use prompt at lower right.">
+  </a>
+  <a class="frame capture" href="game/views/observatory.jpg">
+   <span>3D capture · Deck entrance</span>
+   <img loading="lazy" src="game/views/observatory.jpg" alt="Desktop entry view with the mission overlay, directions and Vega’s caption.">
+  </a>
+ </div>
+ <div class="notes">
+  <p><strong>Shared details.</strong> Both views put the title at upper left, Log and Pause at upper right and the objective at lower left. This pair uses the same entry capture as plate 28.</p>
+  <p><strong>What changes.</strong> Map and Vega join the top row. A caption sits below the console display. At the entrance, movement hints occupy the lower right where the concept shows a use prompt.</p>
+ </div>
+</article>
+<article id="key" aria-labelledby="key-title">
+ <div class="chapter"><b>03</b><h2 id="key-title">The wake key</h2><span class="type">Surface detail · Art check before HUD polish</span></div>
+ <div class="pair">
+  <a class="frame" href="plan/art/29-wake.png">
+   <span>Concept 29 · Wake key</span>
+   <img loading="lazy" src="plan/art/29-wake.png" alt="A gloved fingertip presses a gold star set into patterned enamel.">
+  </a>
+  <a class="frame capture" href="game/views/art-review/main.jpg">
+   <span>3D capture · Main console</span>
+   <img loading="lazy" src="game/views/art-review/main.jpg" alt="Star medallion and ivory cylinder above the console display and action prompt.">
+  </a>
+ </div>
+ <div class="notes">
+  <p><strong>Shared details.</strong> A pale cylinder sits above the eight-point star. The thin gold lattice and curved blue enamel panel carry through at close range.</p>
+  <p><strong>What changes.</strong> The game adds a status display below the star. The plate stages a fingertip press. This capture shows the interaction prompt and gives no view of finger contact.</p>
+ </div>
+</article>
+<article id="gate" aria-labelledby="gate-title">
+ <div class="chapter"><b>04</b><h2 id="gate-title">The iris under lockdown</h2><span class="type">Mechanism · Art check before HUD polish</span></div>
+ <div class="pair">
+  <a class="frame" href="plan/art/02-gate.png">
+   <span>Concept 02 · Gate mechanism</span>
+   <img loading="lazy" src="plan/art/02-gate.png" alt="Close study of a closed iris and a pale capsule on a rail.">
+  </a>
+  <a class="frame capture" href="game/views/art-review/lockdown.jpg">
+   <span>3D capture · Lockdown</span>
+   <img loading="lazy" src="game/views/art-review/lockdown.jpg" alt="Two partly closed irises and a red barrier above the console during lockdown.">
+  </a>
+ </div>
+ <div class="notes">
+  <p><strong>Shared details.</strong> The ring retains its dark blue band, gold stars and overlapping shutter leaves. The <a href="game/src/instrument.js">3D model</a> builds eight leaves per iris.</p>
+  <p><strong>What changes.</strong> The concept isolates one closed gate and a capsule. This frame catches two partly open irises behind the red grid. It cannot establish a complete seal or the capsule’s travel.</p>
+ </div>
+</article>
+<article id="flight" aria-labelledby="flight-title" class="wide">
+ <div class="chapter"><b>05</b><h2 id="flight-title">First sight of the station</h2><span class="type">Flight simulator · Art check before HUD polish</span></div>
+ <div class="pair">
+  <a class="frame" href="plan/art/15-dawn.png">
+   <span>Concept 15 · Dawn</span>
+   <img loading="lazy" src="plan/art/15-dawn.png" alt="Gloved hands frame a curved horizon with an aurora and a distant station.">
+  </a>
+  <a class="frame capture" href="game/views/art-review/approach.png">
+   <span>3D capture · Approach · 131 m</span>
+   <img loading="lazy" src="game/views/art-review/approach.png" alt="The station ahead of the yoke at a displayed distance of 131 metres.">
+  </a>
+ </div>
+ <div class="notes">
+  <p><strong>Shared details.</strong> The left sunrise, curved blue horizon, brass-edged canopy and gloved grip set the same sightline through the centre dial.</p>
+  <p><strong>What changes.</strong> The station is already prominent at 131 m. The art places it near the right horizon beneath an aurora. The simulator uses the upper corners for flight information.</p>
+ </div>
+</article>
+<article id="final" aria-labelledby="final-title" class="wide">
+ <div class="chapter"><b>06</b><h2 id="final-title">Lining up the runway</h2><span class="type">Flight simulator · Art check before HUD polish</span></div>
+ <div class="pair">
+  <a class="frame" href="plan/art/16-final-approach.png">
+   <span>Concept 16 · Final approach</span>
+   <img loading="lazy" src="plan/art/16-final-approach.png" alt="The pilot follows two lines of amber lights toward the winged station.">
+  </a>
+  <a class="frame capture" href="game/views/art-review/short-final.png">
+   <span>3D capture · Short final · 39 m</span>
+   <img loading="lazy" src="game/views/art-review/short-final.png" alt="A wide runway and hangar fill the view over the cockpit dials and both gloves.">
+  </a>
+ </div>
+ <div class="notes">
+  <p><strong>Shared details.</strong> The paired runway lights lead the eye from the star on the yoke to the arched hangar. Ivory feathers and two gold rings outline the station.</p>
+  <p><strong>What changes.</strong> At 39 m the entrance fills more of the view. The runway is a continuous deck and the gloves show broader panels with fewer folds. The simulator gives the player steering and braking controls.</p>
+ </div>
+</article>
+<article id="hangar" aria-labelledby="hangar-title">
+ <div class="chapter"><b>07</b><h2 id="hangar-title">Aircraft in the bay</h2><span class="type">Hull and lighting · Art check before HUD polish</span></div>
+ <div class="pair">
+  <a class="frame" href="plan/art/04-home-port.png">
+   <span>Concept 04 · Home port</span>
+   <img loading="lazy" src="plan/art/04-home-port.png" alt="A slim scout floats between the hangar ribs in front of Earth.">
+  </a>
+  <a class="frame capture" href="game/views/art-review/craft.jpg">
+   <span>3D capture · Aircraft</span>
+   <img loading="lazy" src="game/views/art-review/craft.jpg" alt="Close frontal view of the parked aircraft, split wings and landing gear.">
+  </a>
+ </div>
+ <div class="notes">
+  <p><strong>Shared details.</strong> The front view preserves the ink-blue canopy, fine gold seams and the gap between swept ivory wings. Amber ribs repeat the outline overhead.</p>
+  <p><strong>What changes.</strong> The concept suspends a small craft against Earth. Here the nose and landing gear dominate a closed bay. A side view would be needed to compare the longer cabin in plate 07.</p>
+ </div>
+</article>
+<article id="rover" aria-labelledby="rover-title">
+ <div class="chapter"><b>08</b><h2 id="rover-title">The ground crew</h2><span class="type">Vehicle detail · Art check before HUD polish</span></div>
+ <div class="pair">
+  <a class="frame" href="plan/art/24-ground-crew.png">
+   <span>Concept 24 · Ground crew</span>
+   <img loading="lazy" src="plan/art/24-ground-crew.png" alt="A wheeled tug extends its claw toward the docking pin beside the cockpit.">
+  </a>
+  <a class="frame capture" href="game/views/art-review/rover.jpg">
+   <span>3D capture · Service rover</span>
+   <img loading="lazy" src="game/views/art-review/rover.jpg" alt="Front view of a service tug parked under the aircraft wing.">
+  </a>
+ </div>
+ <div class="notes">
+  <p><strong>Shared details.</strong> Two square amber lamps, a squat ivory chassis and metal jaws identify the service vehicle. The aircraft’s wing gives a sense of its scale.</p>
+  <p><strong>What changes.</strong> The player faces the tug on foot. The plate looks through the side window along an extended arm. The docking and release shots belong to the film. This view shows the parked vehicle.</p>
+ </div>
+</article>
+<section class="extras" id="exhibits">
+ <div class="chapter"><h2>Beyond the plates</h2><span class="type">Art check before HUD polish</span></div>
+ <p>Two additions to the walkable station reuse the eight-point star and concentric brass rings. Neither exhibit has a direct counterpart in the 32 concepts.</p>
+ <div class="extra-grid">
+  <div>
+  <a class="frame capture" href="game/views/art-review/recorder.jpg">
+   <span>3D capture · Flight recorder</span>
+   <img loading="lazy" src="game/views/art-review/recorder.jpg" alt="Orange flight recorder beneath two large reels with star-shaped hubs.">
+  </a>
+   <p><strong>Flight recorder.</strong> Orange separates the recorder from the dark wall. The twin spools echo the paired rings over the main desk.</p>
+  </div>
+  <div>
+  <a class="frame capture" href="game/views/art-review/orrery.jpg">
+   <span>3D capture · Orrery</span>
+   <img loading="lazy" src="game/views/art-review/orrery.jpg" alt="Orbital model with a bright central sun and brass tracks on a blue dial.">
+  </a>
+   <p><strong>Orrery.</strong> The large planets sit on tracks inside a wall display. The observation window keeps the horizon and small crescent.</p>
+  </div>
+ </div>
+</section>
+<section class="archive" id="plates">
+ <div class="chapter"><h2>All 32 concept plates</h2><span class="type">Grouped by subject · Original numbering</span></div>
+ <p>The arrival film uses illustrated poses and particle effects. The fixed-view edition overlays controls on selected plates. The desktop captures above come from the walkable 3D station and its separate flight simulator. Differences in framing and game state limit direct comparisons.</p>
+ <section class="group">
+  <div><h3>Instrument and gates</h3><p>The early studies establish the silhouette and rail. Plate 32 clears the trays for the archive. Compare the open rings at entry with the shutters in lockdown.</p></div>
+  <div class="plates">
+   <a class="thumb" href="plan/art/01-twin-wings.png"><img loading="lazy" src="plan/art/01-twin-wings.png" alt=""><span><b class="num">01</b>Twin wings</span></a>
+   <a class="thumb" href="plan/art/02-gate.png"><img loading="lazy" src="plan/art/02-gate.png" alt=""><span><b class="num">02</b>Gate mechanism</span></a>
+   <a class="thumb" href="plan/art/03-cutaway.png"><img loading="lazy" src="plan/art/03-cutaway.png" alt=""><span><b class="num">03</b>Cutaway</span></a>
+   <a class="thumb" href="plan/art/32-unloaded.png"><img loading="lazy" src="plan/art/32-unloaded.png" alt=""><span><b class="num">32</b>Unloaded</span></a>
+  </div>
+ </section>
+ <section class="group">
+  <div><h3>Ship and station</h3><p>The exterior studies explore two hull lengths. The bay capture shows the scout’s front profile. The simulator shows the destination through the canopy.</p></div>
+  <div class="plates">
+   <a class="thumb" href="plan/art/04-home-port.png"><img loading="lazy" src="plan/art/04-home-port.png" alt=""><span><b class="num">04</b>Home port</span></a>
+   <a class="thumb" href="plan/art/05-crossing.png"><img loading="lazy" src="plan/art/05-crossing.png" alt=""><span><b class="num">05</b>Orbital crossing</span></a>
+   <a class="thumb" href="plan/art/06-approach.png"><img loading="lazy" src="plan/art/06-approach.png" alt=""><span><b class="num">06</b>Approach</span></a>
+   <a class="thumb" href="plan/art/07-crew-study.png"><img loading="lazy" src="plan/art/07-crew-study.png" alt=""><span><b class="num">07</b>Crew variant</span></a>
+  </div>
+ </section>
+ <section class="group">
+  <div><h3>Camera studies</h3><p>The first cockpit drawings omit the pilot’s hands. The earlier hangar has a closed wall behind the dais. The later window composition governs the playable room.</p></div>
+  <div class="plates">
+   <a class="thumb" href="plan/art/08-night.png"><img loading="lazy" src="plan/art/08-night.png" alt=""><span><b class="num">08</b>Night cockpit</span></a>
+   <a class="thumb" href="plan/art/09-first-light.png"><img loading="lazy" src="plan/art/09-first-light.png" alt=""><span><b class="num">09</b>First light</span></a>
+   <a class="thumb" href="plan/art/10-inbound.png"><img loading="lazy" src="plan/art/10-inbound.png" alt=""><span><b class="num">10</b>Inbound</span></a>
+   <a class="thumb" href="plan/art/11-docked.png"><img loading="lazy" src="plan/art/11-docked.png" alt=""><span><b class="num">11</b>Docked</span></a>
+   <a class="thumb" href="plan/art/12-on-foot.png"><img loading="lazy" src="plan/art/12-on-foot.png" alt=""><span><b class="num">12</b>On foot</span></a>
+  </div>
+ </section>
+ <section class="group">
+  <div><h3>Pilot and controls</h3><p>The film stages the reach, switch contact and return to the yoke. The simulator captures show the grip during flight. A still cannot verify the hand motion.</p></div>
+  <div class="plates">
+   <a class="thumb" href="plan/art/13-contact.png"><img loading="lazy" src="plan/art/13-contact.png" alt=""><span><b class="num">13</b>Ignition switch</span></a>
+   <a class="thumb" href="plan/art/14-grip.png"><img loading="lazy" src="plan/art/14-grip.png" alt=""><span><b class="num">14</b>Grip</span></a>
+   <a class="thumb" href="plan/art/15-dawn.png"><img loading="lazy" src="plan/art/15-dawn.png" alt=""><span><b class="num">15</b>Dawn</span></a>
+   <a class="thumb" href="plan/art/16-final-approach.png"><img loading="lazy" src="plan/art/16-final-approach.png" alt=""><span><b class="num">16</b>Final approach</span></a>
+   <a class="thumb" href="plan/art/17-latch.png"><img loading="lazy" src="plan/art/17-latch.png" alt=""><span><b class="num">17</b>Docking brace</span></a>
+   <a class="thumb" href="plan/art/18-reach.png"><img loading="lazy" src="plan/art/18-reach.png" alt=""><span><b class="num">18</b>Reach</span></a>
+   <a class="thumb" href="plan/art/19-return.png"><img loading="lazy" src="plan/art/19-return.png" alt=""><span><b class="num">19</b>Return</span></a>
+  </div>
+ </section>
+ <section class="group">
+  <div><h3>The observation window</h3><p>Plate 21 revises the crescent and star field from 20. The entrance view shows the low sun and crescent. The hand on the observation rail is a separate study.</p></div>
+  <div class="plates">
+   <a class="thumb" href="plan/art/20-earthrise.png"><img loading="lazy" src="plan/art/20-earthrise.png" alt=""><span><b class="num">20</b>Earthrise</span></a>
+   <a class="thumb" href="plan/art/21-solar-window.png"><img loading="lazy" src="plan/art/21-solar-window.png" alt=""><span><b class="num">21</b>Solar window</span></a>
+   <a class="thumb" href="plan/art/22-at-the-glass.png"><img loading="lazy" src="plan/art/22-at-the-glass.png" alt=""><span><b class="num">22</b>At the rail</span></a>
+  </div>
+ </section>
+ <section class="group">
+  <div><h3>Docking and exit</h3><p>The film links braking, clamping, release and descent to the guide’s arrival. The playable hangar gives the player separate access to the aircraft and tug.</p></div>
+  <div class="plates">
+   <a class="thumb" href="plan/art/23-brakes.png"><img loading="lazy" src="plan/art/23-brakes.png" alt=""><span><b class="num">23</b>Wheel brake</span></a>
+   <a class="thumb" href="plan/art/24-ground-crew.png"><img loading="lazy" src="plan/art/24-ground-crew.png" alt=""><span><b class="num">24</b>Ground crew</span></a>
+   <a class="thumb" href="plan/art/25-secured.png"><img loading="lazy" src="plan/art/25-secured.png" alt=""><span><b class="num">25</b>Secured</span></a>
+   <a class="thumb" href="plan/art/26-stairs.png"><img loading="lazy" src="plan/art/26-stairs.png" alt=""><span><b class="num">26</b>Hatch stairs</span></a>
+   <a class="thumb" href="plan/art/27-guide.png"><img loading="lazy" src="plan/art/27-guide.png" alt=""><span><b class="num">27</b>Meet the guide</span></a>
+   <a class="thumb" href="plan/art/30-release.png"><img loading="lazy" src="plan/art/30-release.png" alt=""><span><b class="num">30</b>Hatch release</span></a>
+  </div>
+ </section>
+ <section class="group">
+  <div><h3>Console and interface</h3><p>These studies cover the perch, wake key and interface. The fixed-view edition places controls over the artwork. The walkable edition renders the room in 3D.</p></div>
+  <div class="plates">
+   <a class="thumb" href="plan/art/28-perch.png"><img loading="lazy" src="plan/art/28-perch.png" alt=""><span><b class="num">28</b>Perch</span></a>
+   <a class="thumb" href="plan/art/29-wake.png"><img loading="lazy" src="plan/art/29-wake.png" alt=""><span><b class="num">29</b>Wake key</span></a>
+   <a class="thumb" href="plan/art/31-hud.png"><img loading="lazy" src="plan/art/31-hud.png" alt=""><span><b class="num">31</b>HUD study</span></a>
+  </div>
+ </section>
+</section>
+</main>
+<footer>
+ <p>Simurgh · The Last Slot &nbsp; / &nbsp; Local visual review</p>
+ <div class="links"><a href="plan/art/REFERENCES.md">Art register</a><a href="plan/intro/STORY.md">Film sequence</a><a href="#top">Back to top ↑</a></div>
+</footer>
+</body>
+</html>

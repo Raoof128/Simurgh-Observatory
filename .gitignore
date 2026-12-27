@@ -2,7 +2,8 @@
 node_modules/
 .npm/
 .cache/
-.impeccable/
+.impeccable/*
+!.impeccable/config.json
 .DS_Store
 __pycache__/
 *.py[cod]
