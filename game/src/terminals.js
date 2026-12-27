@@ -1,12 +1,12 @@
 import * as THREE from 'three';
-import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { mergeGeometries, toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
+import { frieze } from './girih.js';
 import { CONTACT, DONE, glowAt, strokeAt } from './hands.js';
 
 const TAU = Math.PI * 2;
 const { sin, cos } = Math;
 const TILE = .21;
-const PARTS = 14;
+const PARTS = 16;
 
 const hints = {
   deck: 'Begin rehearsal', approved: 'Inspect the pair', pair: 'Inspect extra cargo',
@@ -16,8 +16,7 @@ const hints = {
 };
 const timing = ['EARLY', 'MIDDLE', 'LATE'];
 const replays = ['trace', 'proof', 'contain', 'outcome', 'solved'];
-const cyan = '#8ff6f1';
-const amber = '#ffc778';
+const paint = { brass: '#ffce7c', ice: '#a9e4ea', white: '#eef4f6', ivory: '#e9dfc8', ink: '#0b1a28', glass: '#06121c', line: '#2c4a5c' };
 
 // A slot stays charged after its report leaves. In the late trial that release
 // happened before the first visible event, so the label alone cannot show it.
@@ -51,47 +50,16 @@ export function readout(id, state, lanes, active) {
   };
 }
 
-// One data tile feeds every glazed and machined part. R is the distance from
-// the cloisonné wire, so the wire stays sharp at any magnification. G is the
-// distance from a crack in the glaze, B a soft mottle and A a brushed grain.
+// One data tile feeds every painted and machined part: a soft mottle in R and
+// a brushed grain in G.
 function makeRelief() {
-  const size = 256, half = size / 2;
-  const data = new Uint8Array(size * size * 4);
+  const size = 256;
+  const data = new Uint8Array(size * size * 2);
   let seed = 4889;
   function random() {
     seed = (Math.imul(1664525, seed) + 1013904223) >>> 0;
     return seed / 4294967296;
   }
-  const wire = [];
-  function curve(...p) {
-    const from = wire.at(-1) ?? [0, 0];
-    for (let i = 1; i <= 14; i++) {
-      const t = i / 14, s = 1 - t;
-      wire.push([0, 1].map(k => s ** 3 * from[k] + 3 * s * s * t * p[k] + 3 * s * t * t * p[k + 2] + t ** 3 * p[k + 4]));
-    }
-  }
-  wire.push([0, 0]);
-  curve(13, 60, 48, 59, 57, 71);
-  wire.push([71, 71], [71, 85]);
-  curve(82, 118, 116, 118, 128, 128);
-  function toSegment(x, y, [ax, ay], [bx, by]) {
-    const dx = bx - ax, dy = by - ay;
-    const t = Math.min(1, Math.max(0, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy)));
-    return Math.hypot(x - ax - t * dx, y - ay - t * dy);
-  }
-  const petal = (x, y) => Math.min(
-    Math.hypot((x - 9.5) / 1.9, y) * 1.25 - 5, Math.hypot(x, (y - 9.5) / 1.9) * 1.25 - 5, Math.hypot(x, y) - 3);
-  // The lattice mirrors about both axes, so one quadrant describes the tile.
-  const quadrant = new Float32Array((half + 1) ** 2);
-  for (let y = 0; y <= half; y++) {
-    for (let x = 0; x <= half; x++) {
-      let d = Infinity;
-      for (let i = 1; i < wire.length; i++) d = Math.min(d, toSegment(x, y, wire[i - 1], wire[i]));
-      quadrant[y * (half + 1) + x] = Math.min(d - 1.75, petal(x, y), petal(half - x, half - y));
-    }
-  }
-  const grid = 11;
-  const cells = Array.from({ length: grid * grid }, () => [random(), random()]);
   const lattices = [8, 32, 128].map(n => ({ n, value: Float32Array.from({ length: n * n }, random) }));
   function mottle(x, y, { n, value }) {
     const u = x * n / size, v = y * n / size, i = Math.floor(u), j = Math.floor(v);
@@ -101,24 +69,12 @@ function makeRelief() {
   for (let y = 0; y < size; y++) {
     const streak = random();
     for (let x = 0; x < size; x++) {
-      const qx = Math.min(x, size - x), qy = Math.min(y, size - y);
-      const u = x * grid / size, v = y * grid / size;
-      let first = Infinity, second = Infinity;
-      for (let j = Math.floor(v) - 1; j <= Math.floor(v) + 1; j++) {
-        for (let i = Math.floor(u) - 1; i <= Math.floor(u) + 1; i++) {
-          const [cx, cy] = cells[(i + grid) % grid + ((j + grid) % grid) * grid];
-          const d = Math.hypot(i + cx - u, j + cy - v);
-          if (d < first) { second = first; first = d; } else if (d < second) second = d;
-        }
-      }
-      const k = 4 * (y * size + x);
-      data[k] = 255 * Math.min(1, Math.max(0, (quadrant[qy * (half + 1) + qx] + 4) / 28));
-      data[k + 1] = 255 * Math.min(1, (second - first) * 1.6);
-      data[k + 2] = 255 * (.5 * mottle(x, y, lattices[0]) + .32 * mottle(x, y, lattices[1]) + .18 * mottle(x, y, lattices[2]));
-      data[k + 3] = 255 * (.72 * streak + .28 * random());
+      const k = 2 * (y * size + x);
+      data[k] = 255 * (.5 * mottle(x, y, lattices[0]) + .32 * mottle(x, y, lattices[1]) + .18 * mottle(x, y, lattices[2]));
+      data[k + 1] = 255 * (.72 * streak + .28 * random());
     }
   }
-  const texture = new THREE.DataTexture(data, size, size);
+  const texture = new THREE.DataTexture(data, size, size, THREE.RGFormat);
   texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
   texture.magFilter = THREE.LinearFilter;
   texture.minFilter = THREE.LinearMipmapLinearFilter;
@@ -128,9 +84,156 @@ function makeRelief() {
   return texture;
 }
 
+const font = (size, weight = 600) => `${weight} ${size.toFixed(1)}px Outfit, system-ui, sans-serif`;
+// Canvas text ignores a face that is still loading, so draw again once it is in.
+function lettered(draw) {
+  draw();
+  document.fonts?.load(font(40))?.then(draw, () => {});
+}
+// A report keeps its own shape everywhere: A square, B round.
+function badge(ctx, letter, x, y, size, outline) {
+  const r = size / 2;
+  ctx.beginPath();
+  if (letter === 'A') ctx.roundRect(x - r, y - r, size, size, size * .1);
+  else ctx.arc(x, y, r, 0, TAU);
+  ctx.fillStyle = letter === 'A' ? paint.brass : paint.ice;
+  ctx.fill();
+  if (outline) {
+    ctx.strokeStyle = outline;
+    ctx.lineWidth = size * .05;
+    ctx.stroke();
+  }
+  ctx.fillStyle = paint.ink;
+  ctx.font = font(size * .74, 700);
+  ctx.textAlign = 'center';
+  ctx.fillText(letter, x, y + size * .26);
+}
+
+// Every engraved label, tick and printed sheet shares one page. The cells are
+// fixed, so a late font repaints them without moving any geometry.
+const PAGE = 1024, EM = 40, KNOTS = 26;
+const words = ['OPEN', 'TRIAL', 'EARLY', 'MIDDLE', 'LATE', 'RECORD', 'NONE', 'SAVED', 'HANDOVER', 'PENDING', 'COMPLETE',
+  'LEFT', 'RIGHT', 'HELD', 'SPENT', 'MAIN', 'GATE', 'ARCHIVE'];
+const cells = {};
+{
+  let x = 0, y = 0, tall = 0;
+  const cell = (name, w, h, em = h) => {
+    if (x + w > PAGE) { x = 0; y += tall + 6; tall = 0; }
+    cells[name] = { x, y, w, h, em };
+    x += w + 6;
+    tall = Math.max(tall, h);
+  };
+  cell('order', 1024, 104);
+  cell('girih', 1024, 40);
+  for (const name of words) cell(name, Math.ceil(name.length * EM * .8 + 16), 48, EM);
+  for (const letter of ['A', 'B']) cell('letter ' + letter, 72, 72);
+  cell('screw', 24, 24);
+  cell('scale', 40, 256);
+  for (const letter of ['A', 'B']) cell('report ' + letter, 320, 240);
+  cell('field', 320, 160);
+}
+function printPage(ctx) {
+  ctx.clearRect(0, 0, PAGE, PAGE);
+  const at = (name, draw) => {
+    const { x, y, w, h } = cells[name];
+    ctx.save();
+    ctx.translate(x, y);
+    draw(w, h);
+    ctx.restore();
+  };
+  const text = (value, x, y, size, color, align = 'left', weight = 600, tracking = 0) => {
+    ctx.font = font(size, weight);
+    ctx.letterSpacing = tracking * size + 'px';
+    ctx.textAlign = align;
+    ctx.fillStyle = color;
+    ctx.fillText(value, x, y);
+    ctx.letterSpacing = '0px';
+  };
+  for (const name of words) at(name, (w, h) => text(name, w / 2, h / 2 + EM * .35, EM, paint.ivory, 'center', 600, .08));
+  at('order', (w, h) => {
+    text('ORDER', 34, h * .62, 34, paint.ink, 'left', 700, .1);
+    ctx.fillStyle = '#8b8069';
+    for (const x of [214, 618]) ctx.fillRect(x, 16, 2, h - 32);
+    badge(ctx, 'A', 280, h / 2, 60, paint.ink);
+    text('cancelled', 334, h * .65, 48, paint.ink);
+    badge(ctx, 'B', 684, h / 2, 60, paint.ink);
+    text('approved', 738, h * .65, 48, paint.ink);
+  });
+  at('girih', (w, h) => {
+    const unit = w / KNOTS;
+    ctx.translate(w / 2, h / 2);
+    ctx.strokeStyle = paint.brass;
+    ctx.lineWidth = 1.7;
+    ctx.globalAlpha = .7;
+    for (const { points, closed } of frieze(KNOTS, unit, 1.18)) {
+      ctx.beginPath();
+      points.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y));
+      if (closed) ctx.closePath();
+      ctx.stroke();
+    }
+  });
+  for (const letter of ['A', 'B']) {
+    at('letter ' + letter, (w, h) => text(letter, w / 2, h * .77, 76, paint.ink, 'center', 700));
+    at('report ' + letter, (w, h) => {
+      text('REPORT', 26, 50, 28, paint.ink, 'left', 700, .1);
+      ctx.fillStyle = '#8b8069';
+      ctx.fillRect(26, 66, w - 52, 3);
+      badge(ctx, letter, 84, 148, 112, paint.ink);
+      ctx.fillStyle = '#57606a';
+      for (const [y, long] of [[108, 130], [138, 130], [168, 130], [198, 78]]) ctx.fillRect(166, y, long, 7);
+    });
+  }
+  at('screw', w => {
+    ctx.fillStyle = '#7d8b97';
+    ctx.beginPath();
+    ctx.arc(w / 2, w / 2, w / 2 - 1, 0, TAU);
+    ctx.fill();
+    ctx.fillStyle = '#050a10';
+    ctx.fillRect(w * .2, w / 2 - 2, w * .6, 4);
+    ctx.fillRect(w / 2 - 2, w * .2, 4, w * .6);
+  });
+  at('scale', (w, h) => {
+    ctx.fillStyle = paint.brass;
+    for (let i = 0; i < 13; i++) ctx.fillRect(0, 4 + i * (h - 11) / 12, i % 6 ? 16 : 34, 3);
+  });
+  at('field', (w, h) => {
+    ctx.fillStyle = paint.ice;
+    for (const [x, y] of [[0, 0], [1, 0], [0, 1], [1, 1]]) {
+      ctx.fillRect(x ? w - 34 : 4, y ? h - 7 : 4, 30, 3);
+      ctx.fillRect(x ? w - 7 : 4, y ? h - 34 : 4, 3, 30);
+    }
+  });
+}
+function makePage() {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = PAGE;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('Terminal labels require Canvas 2D.');
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.premultiplyAlpha = true;
+  texture.anisotropy = 8;
+  lettered(() => {
+    printPage(ctx);
+    texture.needsUpdate = true;
+  });
+  return texture;
+}
+const printedWidth = (name, size) => size * cells[name].w / cells[name].em;
+// A flat quad for one cell, sized by the height of its letters or its artwork.
+// `part` keeps only the first share of a repeating strip.
+export function printed(name, size, part = 1) {
+  const { x, y, w, h, em } = cells[name];
+  const geometry = new THREE.PlaneGeometry(size * w / em * part, size * h / em), { uv } = geometry.attributes;
+  for (let i = 0; i < 4; i++) uv.setXY(i, (x + uv.getX(i) * w * part) / PAGE, 1 - (y + (1 - uv.getY(i)) * h) / PAGE);
+  geometry.userData.mapped = true;
+  return geometry;
+}
+
 // Every finish on a desk shares one draw. Per-vertex data picks the surface:
-//   0 satin   1 cloisonné   2 crackled ivory   3 machined metal
+//   0 satin paint   1 enamel   2 ivory   3 machined metal
 //   4 fixed light   5 the station lamp   6 the guide's eye
+//   7 a printed cell on paint or metal   8 the same on ivory
 // Uniform offsets carry the few moving parts, so nothing is uploaded in motion.
 function patch(shader) {
   Object.assign(shader.uniforms, this.ware);
@@ -142,29 +245,20 @@ function patch(shader) {
       varying vec2 vTile;
       varying vec3 vLook, vSpot;`)
     .replace('#include <begin_vertex>', /* glsl */`#include <begin_vertex>
-      transformed += shift[int(ware.w)] * (fract(ware.w) * 2.);
+      transformed += shift[int(ware.w + .5)];
       vWare = ware.xyz;
       vTile = uv;
       vSpot = position;
       vLook = (cameraPosition - (modelMatrix * vec4(transformed, 1.)).xyz) * mat3(modelMatrix);`);
   shader.fragmentShader = shader.fragmentShader
     .replace('#include <common>', /* glsl */`#include <common>
-      uniform sampler2D relief;
+      uniform sampler2D relief, page;
       uniform vec3 lamp;
       uniform vec4 spill, gaze;
       uniform float halo;
       flat varying vec3 vWare;
       varying vec2 vTile;
       varying vec3 vLook, vSpot;
-      float fromWire(vec4 tile) { return (tile.r * 28. - 4.) * ${(TILE / 256).toFixed(6)}; }
-      float swell(vec2 at, float kind) {
-        vec4 tile = texture2D(relief, at * ${(1 / TILE).toFixed(4)});
-        if (kind < 1.5) {
-          float d = fromWire(tile);
-          return .0011 * smoothstep(.0016, -.0016, d) + .0017 * exp(-max(d, 0.) * 260.) + .00035 * tile.b;
-        }
-        return .00022 * smoothstep(0., .16, tile.g) + .0004 * tile.b;
-      }
       // Four stepped baffles, a ribbed iris and a lit well, each displaced by
       // its own depth so the eye keeps looking inward as the pilot walks past.
       vec3 eye(vec2 at, vec3 look, out float gloss) {
@@ -199,11 +293,15 @@ function patch(shader) {
         return color;
       }`)
     .replace('#include <roughnessmap_fragment>', /* glsl */`
-      vec4 tile = texture2D(relief, vTile * ${(1 / TILE).toFixed(4)});
-      float kind = vWare.z, foot = max(1e-5, .7 * length(fwidth(vTile)));
-      float roughnessFactor = vWare.x, finishMetal = vWare.y, relieve = 0.;
+      vec2 tile = texture2D(relief, vTile * ${(1 / TILE).toFixed(4)}).rg;
+      float kind = vWare.z, roughnessFactor = vWare.x;
       vec3 shine = vec3(0.);
-      if (kind > 5.5) {
+      if (kind > 6.5) {
+        // Engraved and filled. A faint light of its own keeps it readable.
+        vec4 ink = texture2D(page, vTile);
+        diffuseColor.rgb = diffuseColor.rgb * (1. - ink.a) + ink.rgb;
+        shine = ink.rgb * .06;
+      } else if (kind > 5.5) {
         float gloss;
         shine = eye(vTile, normalize(vLook), gloss);
         diffuseColor.rgb = vec3(.004);
@@ -214,44 +312,19 @@ function patch(shader) {
       } else if (kind > 3.5) {
         shine = diffuseColor.rgb;
         diffuseColor.rgb = vec3(.1);
-      } else if (kind > 2.5) {
-        float streak = tile.a - .5, wear = tile.b - .5;
-        roughnessFactor = clamp(roughnessFactor + streak * .16 + wear * .22, .08, 1.);
-        diffuseColor.rgb *= 1. + .5 * wear;
-      } else if (kind > 1.5) {
-        float crack = smoothstep(.09 + foot * 60., .0, tile.g) * smoothstep(.0045, .0006, foot);
-        diffuseColor.rgb *= mix(vec3(1.), vec3(.55, .43, .31), crack * .55) * (.88 + .24 * tile.b);
-        roughnessFactor += .3 * crack;
-        relieve = smoothstep(.0028, .0004, foot);
-      } else if (kind > .5) {
-        float d = fromWire(tile);
-        float wire = clamp(.5 - d / foot, 0., 1.);
-        float pool = smoothstep(.0, .021, d);
-        float crack = smoothstep(.07 + foot * 60., .0, tile.g) * smoothstep(.0022, .0004, foot);
-        vec3 glaze = diffuseColor.rgb * mix(.3, 1.2, pool) * (.68 + .64 * tile.b);
-        glaze = glaze * (1. - .45 * crack) + vec3(.0, .004, .016) * pool;
-        diffuseColor.rgb = mix(glaze, vec3(.98, .56, .2), wire);
-        roughnessFactor = mix(roughnessFactor + .1 * crack, .27, wire);
-        finishMetal = wire;
-        relieve = smoothstep(.0028, .0005, foot);
+      } else {
+        float machined = step(2.5, kind);
+        roughnessFactor = clamp(roughnessFactor + (tile.r - .5) * .14 * machined + (tile.g - .5) * .16 * machined, .06, 1.);
+        diffuseColor.rgb *= 1. + (tile.r - .5) * mix(.08, .3, machined);
       }
       // Light leaves the ring at its own radius, so the key face stays readable.
       float away = (distance(vSpot, spill.xyz) - halo) / (halo * .8);
-      if (kind > .5 && kind < 3.5) {
-        shine += diffuseColor.rgb * max(lamp, 0.) * spill.w * exp(-away * away) * (away < 0. ? .3 : 1.);
-      }`)
-    .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = finishMetal;')
-    .replace('#include <normal_fragment_maps>', /* glsl */`
-      if (relieve > .01) {
-        vec2 sx = dFdx(vTile), sy = dFdy(vTile);
-        float rise = swell(vTile, kind);
-        vec2 slope = vec2(swell(vTile + sx, kind), swell(vTile + sy, kind)) - rise;
-        vec3 px = dFdx(-vViewPosition), py = dFdy(-vViewPosition);
-        vec3 rx = cross(py, normal), ry = cross(normal, px);
-        float det = dot(px, rx) * faceDirection;
-        normal = normalize(abs(det) * normal - sign(det) * relieve * (slope.x * rx + slope.y * ry));
-      }`)
+      if (kind < 3.5) shine += diffuseColor.rgb * max(lamp, 0.) * spill.w * exp(-away * away) * (away < 0. ? .3 : 1.);`)
+    .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vWare.y;')
     .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += shine;')
+    // Satin paint and engraved plates stay dark under the bay's warm lamps.
+    .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
+      if (vWare.y < .5 && (vWare.z < 1.5 || abs(vWare.z - 7.) < .5)) material.specularColor *= .3;`)
     // The bay's soft environment is dim for polished metal. A narrow horizon
     // and a warm sill give rolled edges the light and dark bands they need.
     .replace('#include <lights_fragment_end>', /* glsl */`
@@ -265,13 +338,14 @@ function patch(shader) {
       #include <lights_fragment_end>`);
 }
 
-let shared;
+let relief, page;
 export function createWare() {
-  const relief = shared ??= makeRelief();
   const material = new THREE.MeshStandardMaterial({ vertexColors: true });
-  material.relief = relief;
+  material.relief = relief ??= makeRelief();
+  material.page = page ??= makePage();
   material.ware = {
     relief: { value: relief },
+    page: { value: page },
     lamp: { value: new THREE.Vector3() },
     spill: { value: new THREE.Vector4() },
     halo: { value: 1 },
@@ -288,7 +362,7 @@ export const finish = (hex, roughness, metalness = 0, kind = 0, strength = 1) =>
 
 // Attributes shared by every ware mesh. UVs are metres on the surface; parts
 // without their own mapping take a projection along their dominant axis.
-export function dress(geometry, { tint, roughness, metalness, kind }, part = 0, weight = null) {
+export function dress(geometry, { tint, roughness, metalness, kind }, part = 0) {
   const { position, normal } = geometry.attributes;
   const count = position.count;
   const color = new Float32Array(count * 3), ware = new Float32Array(count * 4);
@@ -303,7 +377,7 @@ export function dress(geometry, { tint, roughness, metalness, kind }, part = 0, 
   }
   for (let i = 0; i < count; i++) {
     tint.toArray(color, 3 * i);
-    ware.set([roughness, metalness, kind, part + .5 * (weight ? weight(position.getZ(i)) : 1)], 4 * i);
+    ware.set([roughness, metalness, kind, part], 4 * i);
   }
   geometry.setAttribute('color', new THREE.BufferAttribute(color, 3));
   geometry.setAttribute('ware', new THREE.BufferAttribute(ware, 4));
@@ -314,29 +388,20 @@ export function dress(geometry, { tint, roughness, metalness, kind }, part = 0, 
 
 // Turn a [radius, height] profile about +Z. Rows run from the outer foot to
 // the crown; reverse them for the inside of a bore.
-export function turned(profile, segments = 36, repeats = 0) {
+export function turned(profile, segments = 36) {
   const geometry = new THREE.LatheGeometry(profile.map(([r, h]) => new THREE.Vector2(r, h)), segments);
   const { uv } = geometry.attributes;
   const girth = TAU * Math.max(...profile.map(([r]) => r));
   let length = 0;
   const along = profile.map(([r, h], i) => i ? length += Math.hypot(r - profile[i - 1][0], h - profile[i - 1][1]) : 0);
-  // A band can carry a whole number of wire repeats, centred between nodes.
-  const scale = repeats ? repeats * TILE / girth : 1;
-  const start = repeats ? TILE / 4 - length * scale / 2 : 0;
-  for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * girth * scale, start + along[i % profile.length] * scale);
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * girth, along[i % profile.length]);
   geometry.userData.mapped = true;
   return geometry.rotateX(Math.PI / 2);
 }
 
-const arc = (x, z, r, from, to, steps) => Array.from({ length: steps + 1 }, (_, i) => {
-  const a = from + (to - from) * i / steps;
-  return [x + r * cos(a), z + r * sin(a)];
-});
-
 // Closed, counter-clockwise outline with mitred normals.
-function outlined(shape, segments) {
-  const points = shape.getPoints(segments);
-  const clean = points.filter((p, i) => p.distanceTo(points[(i + 1) % points.length]) > 1e-5);
+function outlined(points) {
+  const clean = points.map(([x, y]) => new THREE.Vector2(x, y));
   if (THREE.ShapeUtils.area(clean) < 0) clean.reverse();
   return clean.map((p, i) => {
     const before = clean[(i || clean.length) - 1], after = clean[(i + 1) % clean.length];
@@ -345,523 +410,440 @@ function outlined(shape, segments) {
     return { x: p.x, y: p.y, nx: nx * scale, ny: ny * scale };
   });
 }
-function plaque(width, height, r) {
-  const shape = new THREE.Shape(), w = width / 2, h = height / 2;
-  shape.moveTo(r - w, -h).lineTo(w - r, -h).quadraticCurveTo(w, -h, w, r - h)
-    .lineTo(w, h - r).quadraticCurveTo(w, h, w - r, h)
-    .lineTo(r - w, h).quadraticCurveTo(-w, h, -w, h - r)
-    .lineTo(-w, r - h).quadraticCurveTo(-w, -h, r - w, -h);
-  return outlined(shape, 4);
-}
-const inset = (outline, offset) => outline.map(p => new THREE.Vector2(p.x + p.nx * offset, p.y + p.ny * offset));
-
-// Sweep a [offset, height] profile around an outline. The UVs unfold outwards
-// from the face, so the cloisonné carries on over an edge without a break.
-function loft(outline, profile, place) {
-  const vertices = [], uv = [], indices = [], columns = outline.length;
-  let s = profile[0][0];
-  profile.forEach(([offset, z], j) => {
-    if (j) s += Math.hypot(offset - profile[j - 1][0], z - profile[j - 1][1]);
-    outline.forEach((p, i) => {
-      const at = [p.x + p.nx * offset, p.y + p.ny * offset, z];
-      place?.(at, j);
-      vertices.push(...at);
-      uv.push(p.x + p.nx * s, p.y + p.ny * s);
-      if (!j) return;
-      const c = j * columns + i, d = j * columns + (i + 1) % columns;
-      indices.push(c - columns, c, d - columns, c, d, d - columns);
-    });
-  });
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
-  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-  geometry.setIndex(indices);
-  geometry.computeVertexNormals();
-  geometry.userData.mapped = true;
-  return geometry;
-}
-// A chamfered block with no back, for parts that sit against a panel.
-function brick(w, h, d, r) {
-  const x = w / 2, y = h / 2, corner = [[r - x, -y], [x - r, -y], [x, r - y], [x, y - r], [x - r, y], [r - x, y], [-x, y - r], [-x, r - y]];
-  const outline = outlined(new THREE.Shape(corner.map(([u, v]) => new THREE.Vector2(u, v))), 1);
-  const front = fill(inset(outline, -r), d / 2), rim = loft(outline, [[-r, d / 2], [-r * .25, d / 2 - r * .25], [0, d / 2 - r], [0, -d / 2]]);
-  const geometry = mergeGeometries([front, rim]);
-  geometry.userData.mapped = true;
-  return geometry;
-}
-function fill(points, z = 0, holes = []) {
-  const shape = new THREE.Shape(points);
-  shape.holes = holes.map(hole => new THREE.Path(hole));
-  const geometry = new THREE.ShapeGeometry(shape, 1).translate(0, 0, z);
-  geometry.userData.mapped = true;
-  return geometry;
-}
-const circle = (x, y, r, n = 40) => Array.from({ length: n }, (_, i) =>
-  new THREE.Vector2(x + r * cos(i / n * TAU), y + r * sin(i / n * TAU)));
-
-// Letters A and B, drawn once and used for counters and receipts.
-function glyph(letter, height, raised = true) {
-  const shape = new THREE.Shape(), s = height, path = points => points.map(([x, y]) => new THREE.Vector2(x * s, y * s));
-  if (letter === 'A') {
-    shape.setFromPoints(path([[-.42, -.5], [-.24, -.5], [-.17, -.27], [.17, -.27], [.24, -.5], [.42, -.5], [.11, .5], [-.11, .5]]));
-    shape.holes.push(new THREE.Path(path([[-.125, -.12], [0, .3], [.125, -.12]])));
-  } else {
-    shape.moveTo(-.34 * s, -.5 * s).lineTo(.06 * s, -.5 * s).bezierCurveTo(.44 * s, -.5 * s, .44 * s, -.02 * s, .15 * s, .02 * s)
-      .bezierCurveTo(.38 * s, .08 * s, .36 * s, .5 * s, .04 * s, .5 * s).lineTo(-.34 * s, .5 * s).closePath();
-    for (const [low, high] of [[-.35, -.07], [.1, .35]]) {
-      const hole = new THREE.Path(), mid = (low + high) / 2;
-      hole.moveTo(-.16 * s, low * s).lineTo(-.16 * s, high * s).lineTo(.02 * s, high * s)
-        .quadraticCurveTo(.17 * s, high * s, .17 * s, mid * s).quadraticCurveTo(.17 * s, low * s, .02 * s, low * s);
-      shape.holes.push(hole);
+export function plaque(width, height, r, x = 0, y = 0) {
+  const points = [];
+  for (const [sx, sy, from] of [[1, -1, 3], [1, 1, 0], [-1, 1, 1], [-1, -1, 2]]) {
+    for (let i = 0; i <= 3; i++) {
+      const a = (from + i / 3) * Math.PI / 2;
+      points.push([x + sx * (width / 2 - r) + r * cos(a), y + sy * (height / 2 - r) + r * sin(a)]);
     }
   }
-  return new THREE.ExtrudeGeometry(shape, {
-    depth: height * .04, curveSegments: 4, bevelEnabled: raised, bevelSegments: 1, bevelSize: height * .018, bevelThickness: height * .03,
-  });
+  return outlined(points);
+}
+const ring = (x, y, r, n = 32) => outlined(Array.from({ length: n }, (_, i) =>
+  [x + r * cos(i / n * TAU), y + r * sin(i / n * TAU)]));
+const inset = (outline, offset) => outline.map(p => new THREE.Vector2(p.x + p.nx * offset, p.y + p.ny * offset));
+
+// Sweep a [offset, height] profile around an outline. A 45 degree chamfer stays
+// a crisp facet and a rounded corner stays smooth.
+export function loft(outline, profile) {
+  const vertices = [], indices = [], columns = outline.length;
+  profile.forEach(([offset, z], j) => outline.forEach((p, i) => {
+    vertices.push(p.x + p.nx * offset, p.y + p.ny * offset, z);
+    if (!j) return;
+    const c = j * columns + i, d = j * columns + (i + 1) % columns;
+    indices.push(c - columns, c, d - columns, c, d, d - columns);
+  }));
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  return toCreasedNormals(geometry, .6);
+}
+export function fill(points, z = 0, holes = []) {
+  const shape = new THREE.Shape(points);
+  shape.holes = holes.map(hole => new THREE.Path(hole));
+  return new THREE.ShapeGeometry(shape, 1).translate(0, 0, z);
+}
+// A flat plate on z = 0: its body, then the chamfer that may take a second
+// finish. There is no back, because a plate always sits on something.
+export function plate(outline, depth, chamfer = .003, holes = []) {
+  const body = [loft(outline, [[0, depth - chamfer], [0, 0]]), fill(inset(outline, -chamfer), depth, holes)];
+  return [body, loft(outline, [[-chamfer, depth], [0, depth - chamfer]])];
+}
+// A side profile of [z, y] points drawn along x, chamfered at both ends.
+// `taper` narrows it towards the pilot, per metre.
+export function hull(profile, width, chamfer = .005, taper = 0) {
+  const outline = outlined(profile.map(([z, y]) => [-z, y])), w = width / 2, back = Math.min(...profile.map(p => p[0]));
+  const end = fill(inset(outline, -chamfer), w), other = fill(inset(outline, -chamfer), -w);
+  other.index.array.reverse();
+  const place = geometry => {
+    const flat = (geometry.index ? geometry.toNonIndexed() : geometry).rotateY(Math.PI / 2), { position } = flat.attributes;
+    for (let i = 0; i < position.count; i++) position.setX(i, position.getX(i) * (1 - taper * (position.getZ(i) - back)));
+    flat.computeVertexNormals();
+    return flat;
+  };
+  return [
+    [loft(outline, [[0, w - chamfer], [0, chamfer - w]]), end, other].map(place),
+    [loft(outline, [[-chamfer, w], [0, w - chamfer]]), loft(outline, [[0, chamfer - w], [-chamfer, -w]])].map(place),
+  ];
 }
 
-function makeDisplay(width, height) {
+function makeDisplay(width, height, pixels) {
   const canvas = document.createElement('canvas');
-  canvas.width = 1200;
-  canvas.height = Math.round(1200 * height / width);
+  canvas.width = pixels;
+  canvas.height = Math.round(pixels * height / width);
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('Terminal displays require Canvas 2D.');
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.anisotropy = 8;
   const material = new THREE.MeshBasicMaterial({ map: texture, toneMapped: false });
-  material.color.setScalar(.88);
+  // Below the bloom threshold, so no letter grows a halo.
+  material.color.setScalar(.68);
   const mesh = new THREE.Mesh(new THREE.PlaneGeometry(width, height), material);
-  const w = canvas.width, h = canvas.height, edge = 46;
-  const field = ctx.createLinearGradient(0, 0, 0, h);
-  field.addColorStop(0, '#0c2a3e');
-  field.addColorStop(.3, '#05182b');
-  field.addColorStop(1, '#020d1a');
+  const w = canvas.width, h = canvas.height;
 
   // Shrink a long phrase instead of squeezing its letters.
-  function print(value, x, y, size, color, room, align = 'left') {
-    const fit = Math.min(size, room / (.603 * value.length));
-    ctx.fillStyle = color;
-    ctx.font = 'bold ' + fit.toFixed(1) + 'px Menlo, Consolas, monospace';
+  function print(value, x, y, size, color, { room = w, align = 'left', weight = 600, tracking = 0 } = {}) {
     ctx.textAlign = align;
+    ctx.fillStyle = color;
+    ctx.font = font(size, weight);
+    ctx.letterSpacing = tracking * size + 'px';
+    const long = ctx.measureText(value)?.width ?? 0;
+    if (long > room) {
+      ctx.letterSpacing = '0px';
+      ctx.font = font(size * room / long, weight);
+    }
     ctx.fillText(value, x, y);
-    return .603 * value.length * fit;
+    ctx.letterSpacing = '0px';
+    return Math.min(long, room);
   }
-  // Saved evidence carries a solid seal, a rehearsal only an open outline.
-  function tag(value, x, y, size, saved, accent) {
-    const long = .603 * value.length * size + size * .9;
+  // Even figures: every digit takes the same advance, ending at x.
+  function figures(value, x, y, size, color) {
+    [...value].reverse().forEach((digit, i) => print(digit, x - (i + .5) * size * .62, y, size, color, { align: 'center' }));
+  }
+  // Saved evidence is a solid plate with one cut corner. A rehearsal is an open
+  // rounded outline. No record is only words.
+  function tag(value, x, y, size, accent) {
+    if (value === 'NO RECORD OPEN') return void print(value, x, y + size * .36, size, '#87a0ad', { tracking: .06 });
+    ctx.font = font(size, 700);
+    ctx.letterSpacing = size * .06 + 'px';
+    const long = (ctx.measureText(value)?.width ?? 0) + size * 1.1, half = size * .82;
     ctx.beginPath();
-    ctx.roundRect(x - long, y, long, size * 1.5, size * .22);
-    if (saved) {
+    if (value === 'SAVED RECORD') {
+      ctx.moveTo(x, y - half);
+      ctx.lineTo(x + long - half * .8, y - half);
+      ctx.lineTo(x + long, y - half * .2);
+      ctx.lineTo(x + long, y + half);
+      ctx.lineTo(x, y + half);
+      ctx.closePath();
       ctx.fillStyle = accent;
       ctx.fill();
     } else {
+      ctx.roundRect(x + 2, y - half, long, half * 2, half);
       ctx.strokeStyle = accent;
       ctx.lineWidth = 3;
       ctx.stroke();
     }
-    print(value, x - long / 2, y + size * 1.1, size, saved ? '#04121f' : accent, long, 'center');
+    print(value, x + size * .55, y + size * .36, size, value === 'SAVED RECORD' ? paint.ink : accent, { weight: 700, tracking: .06 });
+  }
+  // A leading report letter becomes its badge.
+  function phrase(value, x, y, size, color, room) {
+    const [, letter, rest] = /^([AB]) (.+)$/.exec(value) ?? [, '', value];
+    if (letter) badge(ctx, letter, x + size * .52, y - size * .35, size * 1.04);
+    else if (value === 'FREE') {
+      ctx.beginPath();
+      ctx.arc(x + size * .5, y - size * .35, size * .4, 0, TAU);
+      ctx.strokeStyle = paint.ice;
+      ctx.lineWidth = size * .11;
+      ctx.stroke();
+    }
+    const shift = letter || value === 'FREE' ? size * 1.36 : 0;
+    print(rest, x + shift, y, size, color, { room: room - shift });
   }
 
-  function paint({ title, tag: mark, line, note, lanes, lit }, main) {
-    const accent = lit ? amber : cyan;
-    ctx.fillStyle = field;
+  function draw({ title, tag: mark, line, note, lanes, lit }, main) {
+    const accent = lit ? paint.brass : paint.ice, edge = 46;
+    ctx.fillStyle = paint.glass;
     ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = paint.line;
+    const split = main ? 474 : 420, first = split + 44;
+    ctx.fillRect(split, edge, 2, h - 2 * edge);
     if (main) {
-      print(title, edge, h * .45, 74, '#f4fbff', 300);
-      tag(mark, edge + 292, h * .58, 45, false, accent);
-      ctx.fillStyle = '#4c7486';
-      ctx.fillRect(376, h * .16, 3, h * .68);
-      print(line, 416, h * (note ? .47 : .61), 86, accent, w - 416 - edge);
-      if (note) print(note, 416, h * .82, 56, '#f4fbff', w - 416 - edge);
+      print(title, edge, h / 2 - 12, 66, paint.white, { tracking: .04 });
+      tag(mark, edge, h / 2 + 46, 40, accent);
+      print(line, first, note ? h / 2 - 4 : h / 2 + 33, note ? 84 : 94, accent, { room: w - first - edge });
+      if (note) phrase(note, first, h / 2 + 66, 54, paint.white, w - first - edge);
       texture.needsUpdate = true;
       return;
     }
-    print(title, edge, 108, 92, '#f4fbff', 520);
-    tag(mark, w - edge, 44, 46, Boolean(lanes), accent);
-    ctx.fillStyle = '#4c7486';
-    ctx.fillRect(edge, 146, w - 2 * edge, 3);
+    print(title, edge, edge + 44, 62, paint.white, { tracking: .04 });
+    tag(mark, edge, h - edge - 26, 32, accent);
     if (lanes) {
+      print(note, edge, h / 2 + 18, 38, accent, { tracking: .05 });
+      const long = (w - first - edge - 40) / 2;
       lanes.forEach(({ label, value }, i) => {
-        const x = edge + i * (w / 2 - 16);
-        print(label, x, 215, 54, cyan, 500);
-        print(value, x, 324, 104, '#ffffff', 500);
+        const x = first + i * (long + 40), [side, seq] = label.split(/\s+/);
+        print(side, x, edge + 38, 38, paint.ice, { tracking: .05 });
+        figures(seq, x + long, edge + 38, 38, paint.ice);
+        ctx.fillStyle = paint.line;
+        ctx.fillRect(x, edge + 62, long, 2);
+        phrase(value, x, h - edge - 16, 82, paint.white, long);
       });
-      ctx.fillStyle = '#35586a';
-      ctx.fillRect(w / 2 - 6, 176, 3, 160);
-      print(note, w / 2 - 4, h - 26, 44, accent, 700, 'center');
-    } else {
-      print(line, edge, 262, 92, accent, w - 2 * edge);
-      for (let i = 0; i < 37; i++) {
-        ctx.fillStyle = i % 6 ? '#2f5361' : accent;
-        ctx.fillRect(edge + 30 * i, 346, 15, 9);
-      }
-    }
+    } else print(line, first, h / 2 + 30, 86, accent, { room: w - first - edge });
     texture.needsUpdate = true;
   }
-  return { mesh, paint };
+  return { mesh, draw };
 }
 
 export function createTerminals(scene) {
-  const gold = finish(0xe3a041, .25, 1, 3), polished = finish(0xf8c46c, .17, 1, 3);
-  const bronze = finish(0x92522a, .34, 1, 3), steel = finish(0x35414f, .4, .85, 3);
-  const clasp = finish(0x8494a4, .3, .8, 3);
-  const ink = finish(0x060b12, .42), rubber = finish(0x0a0d12, .72), navy = finish(0x0e2144, .3);
-  const lapis = finish(0x081e58, .11, 0, 1), ivory = finish(0xecd6b0, .2, 0, 2);
-  const dial = finish(0x24140a, .5, .55, 3), leaf = finish(0xffc661, .24, .72, 3), paper = finish(0xe9dcc2, .7);
-  const warm = finish(0xffab46, .5, 0, 4, 1.5), ice = finish(0x9df4ff, .5, 0, 4, 1.7);
-  const lamp = finish(0xffffff, .5, 0, 5);
+  const graphite = finish(0x081624, .5), shadow = finish(0x010204, .9), lapis = finish(0x0e2940, .36, 0, 1);
+  const brass = finish(0xf0b45e, .3, 1, 3), steel = finish(0x465462, .38, .85, 3);
+  const ivory = finish(0xa3977e, .36, 0, 2), ice = finish(0x8fd3da, .28, 0, 2);
+  const warm = finish(0xffab46, .5, 0, 4, 1.3), free = finish(0xa9f2ff, .5, 0, 4, 1.5), lamp = finish(0xffffff, .5, 0, 5);
+  const line = finish(0x4d5f6d, .6);
+  const on = mat => ({ ...mat, kind: mat.kind === 2 ? 8 : 7 });
   const anchors = {};
   const RAKE = -.54;
 
   function desk(id, x, z) {
     const main = id === 'main';
+    // Main is read from further back, so its engraving is larger.
+    const size = main ? 1.42 : 1;
     const material = createWare();
     const { shift, spill, halo, lamp: glow } = material.ware;
     const group = new THREE.Group();
     group.name = 'Console • ' + id;
     group.position.set(x, 0, z);
-    const pieces = [];
-    const base = new THREE.Matrix4();
-    const face = new THREE.Matrix4().makeRotationX(RAKE).setPosition(0, 1.016, main ? 0 : .058);
-    const move = new THREE.Matrix4();
-    function add(frame, geometry, mat, px = 0, py = 0, pz = 0, part = 0, weight = null) {
-      dress(geometry, mat, part, weight);
-      pieces.push(geometry.applyMatrix4(move.makeTranslation(px, py, pz).premultiply(frame)));
+    const pieces = [], seats = [];
+    const base = new THREE.Matrix4(), move = new THREE.Matrix4();
+    const frame = (px, py, pz, pitch = 0, yaw = 0) =>
+      new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(pitch, yaw, 0, 'YXZ')).setPosition(px, py, pz);
+    function add(at, geometry, mat, px = 0, py = 0, pz = 0, part = 0) {
+      for (const piece of [geometry].flat()) {
+        dress(piece, mat, part);
+        pieces.push(piece.applyMatrix4(move.makeTranslation(px, py, pz).premultiply(at)));
+      }
     }
-    const box = (frame, mat, px, py, pz, w, h, d, r = 0) =>
-      add(frame, r ? new RoundedBoxGeometry(w, h, d, 1, r) : new THREE.BoxGeometry(w, h, d), mat, px, py, pz);
-    const block = (frame, mat, px, py, pz, w, h, d, r) => add(frame, brick(w, h, d, r), mat, px, py, pz);
-    const turn = (frame, mat, profile, px, py, pz, segments, repeats) =>
-      add(frame, turned(profile, segments, repeats), mat, px, py, pz);
-    function screw(frame, px, py, pz, r) {
-      turn(frame, gold, [[r, 0], [r, r * .25], [r * .72, r * .55], [0, r * .62]], px, py, pz, 14);
-      block(frame, ink, px, py, pz + r * .56, r * 1.25, r * .2, r * .2, r * .05);
+    function solid(at, [body, edge], mat, trim, px, py, pz, part) {
+      add(at, body, mat, px, py, pz, part);
+      add(at, edge, trim, px, py, pz, part);
+    }
+    const slab = (at, mat, trim, px, py, pz, w, h, d, r = .006, chamfer = .003, part = 0) =>
+      solid(at, plate(plaque(w, h, r), d, chamfer), mat, trim, px, py, pz, part);
+    // The inside of an opening, from its floor up to the face.
+    const walls = (at, outline, mat, floor, top, px, py) => add(at, loft(outline, [[0, floor], [0, top]]), mat, px, py);
+    const place = (part, offset) => offset ? shift.value[part].copy(offset) : shift.value[part].set(0, 0, 0);
+    const offset = (at, u, v, lift) => new THREE.Vector3(u, v, lift).applyMatrix4(new THREE.Matrix4().extractRotation(at));
+    const mark = (at, name, em, px, py, pz, mat = graphite, part = 0) => add(at, printed(name, em), on(mat), px, py, pz + .0006, part);
+    function screws(at, w, h, pz, px = 0, py = 0) {
+      for (const u of [-1, 1]) for (const v of [-1, 1]) mark(at, 'screw', .0085 * size, px + u * (w / 2 - .017 * size), py + v * (h / 2 - .017 * size), pz);
     }
 
-    function pedestal() {
-      box(base, ink, 0, .029, 0, 1.66, .058, .546, .02);
-      box(base, gold, 0, .07, 0, 1.612, .03, .52, .013);
-      box(base, warm, 0, .09, 0, 1.56, .009, .5);
-      box(base, steel, 0, .128, 0, 1.58, .066, .505, .022);
-      box(base, navy, 0, .44, -.042, 1.344, .607, .372, .04);
-      box(base, ink, 0, .421, .144, .997, .398, .034, .012);
-      for (let i = 0; i < 7; i++) block(base, steel, 0, .256 + i * .054, .164, .96, .022, .026, .008);
+    // Working face: the key sits at its origin on every desk.
+    const face = main ? frame(0, 1, .05, RAKE) : frame(0, 1.01, .17, RAKE);
+    const THICK = .009;
+
+    function trunk(wide) {
+      solid(base, hull([[-.25, 0], [.12, 0], [.12, .045], [-.25, .045]], wide + .14, .006), shadow, steel);
+      add(base, hull([[-.23, .045], [.075, .045], [.075, .06], [-.23, .06]], wide - .02, .002).flat(), warm);
+      solid(base, hull([[-.245, .06], [.062, .06], [.172, .72], [-.245, .72]], wide), graphite, steel);
+      const front = frame(0, .39, .1172, Math.atan2(.11, .66));
+      const w = wide - .2, opening = plaque(w - .09, .40, .018, 0, -.045);
+      solid(front, plate(plaque(w, .56, .018), THICK, .003, [inset(opening, 0)]), graphite, steel);
+      add(front, fill(inset(opening, 0), .001), shadow);
+      walls(front, opening, shadow, .001, THICK);
+      for (let i = 0; i < 8; i++) slab(front, steel, steel, 0, .109 - i * .044, .001, w - .12, .02, .0075, .004, .004);
+      mark(front, id.toUpperCase(), .052, 0, .207, THICK);
+      screws(front, w, .56, THICK);
+      // A service hatch each side, and the one cable the desk needs.
       for (const side of [-1, 1]) {
-        const px = side * .624;
-        // A half-round enamel pier between turned gold collars.
-        const pier = plaque(.235, .444, .09);
-        const upright = new THREE.Matrix4().makeRotationX(-Math.PI / 2).setPosition(px, .165, -.01);
-        add(upright, loft(pier, [[0, .5], [0, 0]]), lapis);
-        for (const y of [.03, .485]) {
-          add(upright, loft(pier, arc(0, y, .015, Math.PI / 2, -Math.PI / 2, 5)), gold);
-        }
-        block(base, ink, px, .42, .211, .07, .4, .014, .006);
-        block(base, warm, px, .42, .218, .018, .32, .006, .002);
-        for (const y of [.248, .592]) block(base, gold, px, y, .217, .052, .018, .014, .006);
+        const flank = frame(side * wide / 2, .37, -.08, 0, side * Math.PI / 2);
+        slab(flank, graphite, steel, 0, 0, .0005, .2, .46, .006, .018);
+        screws(flank, .2, .46, .0065);
       }
-      box(base, ink, 0, .668, -.008, 1.69, .05, .452, .018);
-      box(base, gold, 0, .7, -.008, 1.75, .034, .482, .015);
-      box(base, steel, 0, .737, -.023, 1.758, .05, .478, .02);
+      const inlet = frame(wide / 2 + .006, .24, -.08, 0, Math.PI / 2);
+      add(inlet, turned([[.03, 0], [.03, .012], [.025, .016], [.02, .016], [.02, .03], [.015, .034]], 16), steel);
+      const lead = new THREE.QuadraticBezierCurve3(new THREE.Vector3(0, 0, .03), new THREE.Vector3(0, 0, .075), new THREE.Vector3(0, -.2, .05));
+      add(inlet, new THREE.TubeGeometry(lead, 8, .011, 6), shadow);
     }
 
-    // The casting: glazed panel, dark reveal, rolled gold rim, then the glaze
-    // again down the flank to the vertical back plane inside the footprint.
-    function casting(outline, holes) {
-      const slope = sin(RAKE), rise = cos(RAKE), depth = main ? .265 : .323;
-      const back = at => {
-        const dz = -depth - at[1] * slope;
-        at[2] = rise * dz;
-        at[1] += slope * dz;
-      };
-      add(face, fill(inset(outline, -.058), .02, holes), lapis);
-      add(face, loft(outline, [[-.058, .02], [-.052, .0192], [-.048, .016], [-.046, .004]]), lapis);
-      add(face, loft(outline, [[-.046, .006], [-.034, .006]]), ink);
-      add(face, loft(outline, arc(-.04, .008, .006, Math.PI, 0, 4)), polished);
-      add(face, loft(outline, arc(-.008, .004, .027, Math.PI, -Math.PI / 2, main ? 10 : 8)), gold);
-      add(face, loft(outline, [[-.01, -.021], [-.01, -.05], [-.01, -.3]], (at, j) => { if (j === 2) back(at); }), lapis);
-      const rear = fill(inset(outline, -.01).reverse());
-      const { position } = rear.attributes, at = [0, 0, 0];
-      for (let i = 0; i < position.count; i++) {
-        at[0] = position.getX(i);
-        at[1] = position.getY(i);
-        back(at);
-        position.setXYZ(i, ...at);
+    // One plate carries every control. Its openings show the dark casting below.
+    function working(w, h, v, holes) {
+      solid(face, plate(plaque(w, h, .018), THICK, .003, holes.map(hole => inset(hole, 0))), graphite, brass, 0, v);
+      add(face, loft(plaque(w, h, .018), [[.0025, .0008], [-.01, .0008]]), shadow, 0, v);
+      for (const hole of holes) {
+        add(face, fill(inset(hole, 0), .001), shadow, 0, v);
+        walls(face, hole, steel, .001, THICK, 0, v);
       }
-      rear.index.array.reverse();
-      rear.computeVertexNormals();
-      add(face, rear, steel);
+      screws(face, w, h, THICK, 0, v);
     }
 
-    // A gold frame steps down past a rubber gasket to the glass.
-    function screen(width, height, y) {
-      const outline = plaque(width + .034, height + .034, .02);
-      add(face, loft(outline, [[-.017, .0065], [-.0155, .0125], [-.012, .0145], [-.0075, .0125]]), rubber, 0, y);
-      add(face, loft(outline, [[-.0075, .0125], [-.004, .027], [.001, .0315], [.009, .0315], [.0145, .027], [.017, .018]]), gold, 0, y);
-      add(face, fill(inset(outline, 0), .005), ink, 0, y);
-      const display = makeDisplay(width, height);
-      display.mesh.applyMatrix4(move.makeTranslation(0, y, .0075).premultiply(face));
-      group.add(display.mesh);
-      return { ...display, hole: inset(outline, .008).map(p => p.setY(p.y + y)) };
-    }
-
-    // The key rides in a dark bore. A lit gasket and a coil sit under the gap.
-    function starKey(frame, px, py, pz, k) {
-      const scaled = profile => profile.map(([r, h]) => [r * k, h * k]);
-      const at = (mat, profile, segments = main ? 44 : 28) => turn(frame, mat, scaled(profile), px, py, pz, segments);
-      at(ink, [[.163, .012], [.162, .019], [.156, .021], [.151, .018]]);
-      at(gold, [[.153, .012], [.152, .024], [.148, .032], [.142, .036], [.136, .036], [.131, .032], [.1285, .024], [.128, .006]]);
-      at(ink, [[.128, .006], [.127, -.026], [.09, -.026]]);
-      at(lamp, [[.1235, -.012], [.122, .002], [.117, .007], [.1105, .007], [.1065, .002], [.105, -.012]]);
-      const coil = new THREE.Curve();
-      const turns = 3;
-      coil.getPoint = (t, target = new THREE.Vector3()) =>
-        target.set(.1015 * k * cos(t * turns * TAU), .1015 * k * sin(t * turns * TAU), k * (-.008 + .034 * t));
-      add(frame, new THREE.TubeGeometry(coil, main ? 54 : 36, .0021 * k, 4), polished, px, py, pz, 2,
-        height => THREE.MathUtils.clamp((height / k + .008) / .034, 0, 1));
-      const cap = (mat, profile, segments = main ? 44 : 28) => add(frame, turned(scaled(profile), segments), mat, px, py, pz, 1);
-      cap(ink, [[.092, -.016], [.092, .026], [.0985, .029]]);
-      cap(gold, [[.0985, .029], [.0985, .038], [.0965, .0435], [.092, .0455], [.0885, .0445], [.0865, .0395]]);
-      cap(dial, [[.0865, .0395], [.05, .0368], [0, .0365]]);
-      const vertices = [], rim = i => {
-        const a = i * TAU / 16, r = i % 2 ? .029 : i % 4 ? .058 : .081;
-        return [r * k * sin(a), r * k * cos(a), .0385 * k];
+    function starKey(u, v, k) {
+      const turn = (mat, profile, segments = main ? 40 : 28, part = 0) =>
+        add(face, turned(profile.map(([r, h]) => [r * k, h * k]), segments), mat, u, v, THICK, part);
+      turn(graphite, [[.106, 0], [.106, .01]]);
+      turn(brass, [[.106, .01], [.101, .015]]);
+      turn(graphite, [[.101, .015], [.089, .015], [.0862, .012], [.0862, -.006]]);
+      turn(shadow, [[.0862, .001], [.0745, .001]]);
+      turn(lamp, [[.0822, .001], [.0818, .004], [.0792, .004], [.0788, .001]]);
+      const cap = (mat, profile) => turn(mat, profile, undefined, 1);
+      cap(steel, [[.0745, -.006], [.0745, .024]]);
+      cap(brass, [[.0745, .024], [.0745, .029], [.0695, .034], [.06, .034], [.057, .031], [.057, .028]]);
+      cap(lapis, [[.057, .028], [0, .028]]);
+      const vertices = [], tip = i => {
+        const a = i * TAU / 16, r = i % 2 ? .0195 : i % 4 ? .037 : .053;
+        return [r * k * sin(a), r * k * cos(a), .0283 * k];
       };
-      for (let i = 0; i < 16; i++) vertices.push(0, 0, .0615 * k, ...rim(i + 1), ...rim(i));
+      for (let i = 0; i < 16; i++) vertices.push(0, 0, .034 * k, ...tip(i + 1), ...tip(i));
       const star = new THREE.BufferGeometry();
       star.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
       star.computeVertexNormals();
-      add(frame, star, leaf, px, py, pz, 1);
-      cap(gold, [[.0115, .054], [.0112, .0598], [.0095, .061], [0, .061]], 20);
+      add(face, star, brass, u, v, THICK, 1);
+      mark(face, 'OPEN', .02 * size, u, v - .106 * k - .013 * size, THICK);
 
-      const normal = new THREE.Vector3(0, 0, 1).transformDirection(frame);
-      const point = new THREE.Vector3(px, py, pz + .061 * k).applyMatrix4(frame).add(group.position);
+      const normal = new THREE.Vector3(0, 0, 1).transformDirection(face);
+      const point = new THREE.Vector3(u, v, THICK + .034 * k).applyMatrix4(face).add(group.position);
       anchors[id] = { point, normal, travel: .0135 * k };
       spill.value.set(point.x - x, point.y, point.z - z, 0);
-      halo.value = .125 * k;
-      return circle(px, py, .1535 * k, 48);
+      halo.value = .1 * k;
     }
 
-    function handrail() {
-      const axle = new THREE.Matrix4().makeRotationY(Math.PI / 2).setPosition(0, .243, .108).premultiply(face);
-      add(axle, turned([[.049, -.262], [.049, .262]], 32), ivory);
-      for (const side of [-1, 1]) {
-        const clamp = new THREE.Matrix4().makeRotationY(side * Math.PI / 2).setPosition(side * .3, .243, .108).premultiply(face);
-        add(clamp, turned([[.05, -.05], [.058, -.049], [.0635, -.044], [.065, -.036], [.063, -.03], [.058, -.027],
-          [.058, -.023], [.066, -.02], [.069, -.012], [.069, .002], [.066, .01], [.06, .013], [.06, .018],
-          [.0665, .021], [.0675, .03], [.063, .044], [.052, .056], [.034, .064], [.0, .066]], 28), gold);
-        block(face, gold, side * .3, .238, .052, .082, .118, .088, .02);
-        block(face, ink, side * .3, .23, .021, .108, .15, .018, .008);
-        screw(face, side * .3, .196, .096, .0125);
-        for (const [u, v] of [[.734, -.161], [.688, -.29], [.548, .087]]) screw(face, u * side, v, .02, .019);
-      }
+    // An engraved outline, one heading and the names of the positions below.
+    const slot = (u, v, w, h) => plaque(w * size, h * size, Math.min(.006, h * size / 2 - .0002), u, v - .004 * size);
+    function labelled(u, v, w, heading, names, pitch) {
+      const outline = plaque(w * size, .092 * size, .006);
+      add(face, loft(outline, [[-.0016 * size, THICK + .0005], [0, THICK + .0005]]), line, u, v);
+      const long = printedWidth(heading, .019 * size);
+      mark(face, heading, .019 * size, u - w * size / 2 + long / 2 + .008 * size, v + .029 * size, THICK);
+      names.forEach((name, i) => mark(face, name, .0165 * size, u + (i - (names.length - 1) / 2) * pitch * size, v - .032 * size, THICK));
+    }
+    // The blade stands proud, because a pilot could turn it. It follows the
+    // open record and sinks flush when there is none.
+    let selector, flag;
+    function trial(u, v) {
+      labelled(u, v, .272, 'TRIAL', timing, .086);
+      for (let i = -1; i <= 1; i++) slab(face, brass, brass, u + i * .086, v + .013, THICK, .003, .008, .0008, .001, .0004);
+      slab(face, brass, brass, u, v - .004, .001, .014, .021, .028, .003, .003, 2);
+      const sunk = offset(face, 0, 0, -.034), stops = [-1, 0, 1].map(i => offset(face, i * .086, 0, 0));
+      selector = trial => place(2, trial === null ? sunk : stops[trial]);
+    }
+    // The tile slides below the face, because it only reports.
+    function status(u, v, w, heading, names, pitch) {
+      labelled(u, v, w, heading, names, pitch);
+      slab(face, ivory, ivory, u - pitch * size / 2, v - .004 * size, .001, pitch * size * .84, .016 * size, .005, .004, .001, 3);
+      const over = offset(face, pitch * size, 0, 0);
+      flag = shown => place(3, shown && over);
     }
 
-    function perch() {
-      const post = new THREE.Matrix4().makeRotationX(-Math.PI / 2).setPosition(.69, 0, -.1);
-      turn(post, steel, [[.112, .74], [.1, .9], [.076, 1.05], [.07, 1.2]], 0, 0, 0, 32);
-      turn(post, gold, [[.07, 1.19], [.08, 1.2], [.082, 1.212], [.076, 1.222]], 0, 0, 0, 32);
-      turn(post, bronze, [[.074, 1.22], [.084, 1.25], [.112, 1.285], [.146, 1.312], [.15, 1.322]], 0, 0, 0, 32);
-      turn(post, warm, [[.148, 1.322], [.148, 1.334]], 0, 0, 0, 32);
-      turn(post, gold, [[.152, 1.332], [.166, 1.34], [.169, 1.35], [.166, 1.36], [.158, 1.366]], 0, 0, 0, 32);
-      turn(post, steel, [[.158, 1.364], [.16, 1.38], [0, 1.38]], 0, 0, 0, 32);
+    function screen(width, height, v, pixels, lift = THICK) {
+      const outline = plaque(width + .036, height + .036, .018);
+      solid(face, plate(outline, .008, .003, [inset(plaque(width, height, .006), 0)]), shadow, steel, 0, v, lift);
+      const display = makeDisplay(width, height, pixels);
+      display.mesh.applyMatrix4(move.makeTranslation(0, v, lift + .004).premultiply(face));
+      group.add(display.mesh);
+      return display;
+    }
+    const rest = (w, y, front) => solid(base, hull([[front - .018, y], [front - .018, y + .011], [front + .001, y + .009], [front + .005, y + .004], [front + .005, y - .012]], w, .003), ivory, ivory);
+    // The one engraved band. Two whole-number strips meet in the middle.
+    function band(at, w) {
+      const long = printedWidth('girih', .024), share = Math.min(KNOTS, Math.floor(w / 2 / long * KNOTS)) / KNOTS;
+      slab(at, lapis, brass, 0, 0, 0, w, .031, .003, .001, .0012);
+      for (const side of [-.5, .5]) add(at, printed('girih', .024, share), on(lapis), side * long * share, 0, .0036);
     }
 
-    // One seat per wing. The counter stands in closed jaws while the slot is
-    // held, and drops to the lower sill once spent. A shutter then bars the
-    // seat, because a spent slot is empty of cargo without being free.
-    const home = new THREE.Vector3(0, .45, -.05);
-    const seats = [];
-    function portal(side, first) {
-      const px = side * .236, py = 1.402, pz = -.13;
-      const front = (mat, profile, repeats) => turn(base, mat, profile, px, py, pz, 40, repeats);
-      front(bronze, [[0, -.06], [.17, -.06], [.177, -.054], [.178, -.046]]);
-      front(lapis, [[.174, -.048], [.174, .02]], 7);
-      front(gold, [[.173, .016], [.182, .019], [.187, .027], [.187, .036], [.181, .044], [.171, .047], [.162, .043], [.158, .034]]);
-      front(lapis, [[.16, .034], [.143, .037], [.126, .034]], 14);
-      front(gold, [[.128, .033], [.125, .039], [.12, .039], [.1165, .033], [.116, .008]]);
-      front(ink, [[.116, .01], [.116, -.032], [.1, -.034], [.098, -.03], [.08, -.03], [.078, -.034], [0, -.034]]);
-      for (let i = 0; i < 8; i++) {
-        const a = (i + .5) * TAU / 8;
-        turn(base, polished, [[.0065, 0], [.006, .004], [0, .006]], px + .143 * cos(a), py + .143 * sin(a), pz + .036, 8);
-      }
-      const seat = .036, tray = -.06;
-      turn(base, bronze, [[.057, -.03], [.057, -.02], [.054, -.018], [.05, -.02], [.05, -.03]], px, py + seat, pz, 32);
-      const spark = new THREE.Shape(Array.from({ length: 16 }, (_, i) => {
-        const r = i % 2 ? .021 : .045;
-        return new THREE.Vector2(r * sin(i * TAU / 16), r * cos(i * TAU / 16));
-      }));
-      add(base, new THREE.ShapeGeometry(spark), ice, px, py + seat, pz - .027);
-      const sill = new THREE.Shape();
-      const low = Math.asin(.086 / .116);
-      sill.absarc(0, 0, .116, Math.PI + low, TAU - low);
-      sill.closePath();
-      add(base, new THREE.ExtrudeGeometry(sill, { depth: .012, bevelEnabled: false, curveSegments: 14 }), gold, px, py, pz - .002);
-
-      function jaw(way, part) {
-        const shape = new THREE.Shape(), a = Math.PI / 2 - way * Math.PI / 2, open = .82;
-        shape.absarc(0, 0, .074, a - open, a + open);
-        shape.absarc(0, 0, .0515, a + open, a - open, true);
-        const plate = new THREE.ExtrudeGeometry(shape, {
-          depth: .01, curveSegments: 10, bevelSize: .0015, bevelThickness: .0025, bevelSegments: 1,
-        });
-        add(base, plate, clasp, px, py + seat, pz - .02, part);
-      }
-      jaw(-1, first);
-      jaw(1, first + 1);
-      const hidden = part => (geometry, mat, dx = 0, dy = 0, dz = 0) =>
-        add(base, geometry, mat, home.x + dx, home.y + dy, home.z + dz, part);
-      const shutter = hidden(first + 2);
-      shutter(turned([[.051, 0], [.051, .008], [.048, .011], [0, .011]], 32), steel);
-      for (const dy of [-.024, 0, .024]) {
-        shutter(brick(2 * Math.sqrt(.045 ** 2 - dy * dy), .013, .008, .003), gold, 0, dy, .013);
-      }
-      ['A', 'B'].forEach((letter, i) => {
-        const counter = hidden(first + 3 + i);
-        const edge = Array.from({ length: 42 }, (_, k) => {
-          const a = k * TAU / 42, r = k % 3 ? .0465 : .0445;
-          return { x: r * cos(a), y: r * sin(a), nx: cos(a), ny: sin(a) };
-        });
-        counter(loft(edge, [[-.002, .013], [0, .011], [0, 0]]), gold);
-        counter(turned([[.0448, .0128], [.042, .0145], [.038, .0145], [.0365, .0125], [.036, .009]], 36), polished);
-        counter(turned([[.036, .009], [0, .009]], 36), finish(0x4a2a17, .5, .8, 3));
-        counter(glyph(letter, .043), polished, 0, 0, .0105);
-      });
+    // Upright gauge. The counter stands clamped at the upper station while the
+    // slot is held and drops to the lower one once spent. A shutter then bars
+    // the station, because a spent slot is empty of cargo without being free.
+    function gauge(side, first) {
+      const at = frame(side * .17, 1.505, -.075, -.1), high = .068, low = -.114;
+      const channel = outlined([[-.045, -.158], [.045, -.158], [.045, high - .041], [.075, high - .041],
+        [.075, high + .041], [-.075, high + .041], [-.075, high - .041], [-.045, high - .041]]);
+      const field = plaque(.262, .344, .006), hole = inset(channel, 0);
+      solid(at, plate(plaque(.3, .382, .018), .09, .004, [inset(field, 0)]), graphite, brass, 0, 0, -.09);
+      walls(at, field, brass, -.004, 0);
+      add(at, fill(inset(field, 0), -.004, [hole]), lapis);
+      walls(at, channel, steel, -.045, -.004);
+      add(at, fill(hole, -.045), shadow);
+      add(at, loft(ring(0, high, .03), [[-.007, -.044], [0, -.044]]), free, 0, 0, 0, first + 5);
+      mark(at, side < 0 ? 'LEFT' : 'RIGHT', .024, side < 0 ? -.094 : -.088, .151, -.004, lapis);
+      mark(at, 'HELD', .021, .092, high + .055, -.004, lapis);
+      mark(at, 'SPENT', .021, .088, low, -.004, lapis);
+      mark(at, 'scale', .17, -.0625, -.066, -.004, lapis);
+      for (const way of [-1, 1]) slab(at, steel, brass, way * .054, high, -.026, .031, .05, .016, .003, .003, first + (way > 0));
+      slab(at, steel, steel, 0, high, -.022, .15, .082, .01, .003, .003, first + 2);
+      for (const v of [-.024, 0, .024]) slab(at, brass, brass, 0, high + v, -.012, .13, .009, .003, .002, .0015, first + 2);
+      slab(at, brass, brass, 0, high, -.028, .072, .072, .029, .006, .004, first + 3);
+      mark(at, 'letter A', .056, 0, high, .001, brass, first + 3);
+      add(at, turned([[.037, -.028], [.037, -.004]], 32), steel, 0, high, 0, first + 4);
+      add(at, turned([[.037, -.004], [.033, .001], [0, .001]], 32), ice, 0, high, 0, first + 4);
+      mark(at, 'letter B', .054, 0, high, .001, ice, first + 4);
       seats.push({
-        // Offsets from the hidden store to the seat and to the sill.
-        held: new THREE.Vector3(px, py + seat, pz - .016).sub(home),
-        spent: new THREE.Vector3(px, py + tray, pz - .019).sub(home),
-        barred: new THREE.Vector3(px, py + seat, pz - .024).sub(home), first,
+        first, spent: offset(at, 0, low - high, 0), away: offset(at, 0, 0, -.054),
+        left: offset(at, -.03, 0, 0), right: offset(at, .03, 0, 0),
       });
     }
 
-    // Hooded inbox with a raked tray. A louvred door stays shut until the
-    // record reaches its final event, so an early glance cannot give it away.
-    function inbox(side, first) {
-      const px = side * .269, width = .364;
-      const hood = new THREE.Shape();
-      hood.moveTo(.03, 1.175).lineTo(.03, 1.36).quadraticCurveTo(.03, 1.43, .1, 1.43)
-        .bezierCurveTo(.18, 1.43, .235, 1.385, .235, 1.3).lineTo(.235, 1.175).closePath();
-      const profile = outlined(hood, 8);
-      // The outline lives in the (-z, y) plane. Extrude it along x.
-      const flank = new THREE.Matrix4().makeRotationY(Math.PI / 2).setPosition(px, 0, 0);
-      add(flank, loft(profile, [[0, width / 2], [0, -width / 2]]), lapis);
-      for (const end of [-1, 1]) {
-        const cap = new THREE.Matrix4().makeRotationY(end * Math.PI / 2).setPosition(px + end * width / 2, 0, 0);
-        const outline = end > 0 ? profile : outlined(new THREE.Shape(profile.map(p => new THREE.Vector2(-p.x, p.y))), 1);
-        add(cap, fill(inset(outline, -.012), .004), lapis);
-        add(cap, loft(outline, arc(-.004, 0, .011, Math.PI, 0, 6)), gold);
-      }
-      const mouth = plaque(.336, .148, .02);
-      const frame = new THREE.Matrix4().makeTranslation(px, 1.292, -.03);
-      add(frame, loft(mouth, [[-.012, .001], [-.008, .009], [0, .012], [.007, .008], [.01, -.002]]), gold);
-      add(frame, fill(inset(mouth, -.008), .002), ink);
-
-      const rake = new THREE.Matrix4().makeRotationX(-.72).setPosition(px, 1.247, .012);
-      box(rake, steel, 0, 0, -.006, .33, .17, .012, .004);
-      for (const end of [-1, 1]) box(rake, gold, end * .167, -.004, .005, .012, .172, .034, .005);
-      block(rake, gold, 0, -.086, .008, .346, .018, .036, .008);
-      for (const end of [-1, 1]) block(rake, bronze, end * .11, .005, .0015, .012, .13, .005, .002);
-
-      const hidden = (part, geometry, mat, matrix) => {
-        geometry.applyMatrix4(matrix ?? new THREE.Matrix4());
-        add(base, geometry, mat, home.x, home.y, home.z, part);
-      };
-      const stand = new THREE.Matrix4().makeRotationX(-.72);
-      for (let i = 0; i < 6; i++) {
-        hidden(first, brick(.318, .02, .008, .003), i % 5 ? steel : gold,
-          new THREE.Matrix4().makeRotationX(.3).setPosition(0, .056 - i * .0225, 0));
-      }
-      ['A', 'B'].forEach((letter, i) => {
-        const sheet = new THREE.PlaneGeometry(.25, .2, 1, 10);
-        const { position } = sheet.attributes;
-        for (let k = 0; k < position.count; k++) {
-          const v = position.getY(k) / .1;
-          position.setZ(k, .006 + .012 * Math.max(0, v) ** 2);
-        }
-        sheet.computeVertexNormals();
-        const reverse = sheet.clone();
-        reverse.index.array.reverse();
-        reverse.computeVertexNormals();
-        hidden(first + 1 + i, sheet, paper, stand);
-        hidden(first + 1 + i, reverse, paper, stand);
-        const print = (geometry, u, v, mat = navy) => hidden(first + 1 + i, geometry.translate(u, v, .007), mat, stand);
-        print(glyph(letter, .1, false), -.058, -.018);
-        for (const [u, v, w] of [[.052, .012, .092], [.052, -.012, .092], [.036, -.036, .06]]) {
-          print(new THREE.BoxGeometry(w, .008, .002), u, v);
-        }
-        print(turned([[.017, 0], [.017, .003], [0, .004]], 16), .082, -.052, gold);
-      });
-      seats.push({
-        door: new THREE.Vector3(px, 1.292, -.022).sub(home),
-        paper: new THREE.Vector3(px, 1.258, .016).sub(home), first,
-      });
+    // One leaf of the ledger. Louvres cover the window until the record reaches
+    // its final event, so an early glance cannot give it away.
+    function leaf(side, first) {
+      const at = frame(side * .012, 1.452, -.15, -.32, -side * .2), u = side * .236;
+      const window = plaque(.38, .19, .006, u, -.014), hole = [inset(window, 0)];
+      solid(at, plate(plaque(.464, .272, .018, u), .05, .004, hole), graphite, brass, 0, 0, -.05);
+      walls(at, window, steel, -.014, 0);
+      add(at, fill(hole[0], -.014), lapis);
+      mark(at, 'field', .172, u, -.014, -.014, lapis);
+      mark(at, side < 0 ? 'LEFT' : 'RIGHT', .026, u - .15, .108, 0);
+      screws(at, .464, .272, 0, u);
+      for (let i = 0; i < 6; i++) slab(at, steel, steel, u, .066 - i * .032, -.012, .376, .029, .008, .003, .004, first);
+      ['A', 'B'].forEach((letter, i) => mark(at, 'report ' + letter, .178, u, -.014, -.012, ivory, first + 1 + i));
+      seats.push({ first, away: offset(at, 0, 0, -.03) });
     }
 
-    // Instruments either side of the glass: guarded throws at the gate,
-    // labelled drawers at the archive.
-    function flanks() {
+    // A bolted access panel follows the tapered flank of the casting.
+    function access(width, taper, y, h) {
+      const lean = Math.atan(taper * width / 2), half = width / 2 * (1 - taper * .185);
       for (const side of [-1, 1]) {
-        const px = side * .668;
-        add(face, loft(plaque(.236, .3, .02), arc(0, .02, .007, Math.PI, 0, 5)), gold, px, -.045);
-        if (id === 'gate') {
-          for (const k of [-1, 1]) {
-            const u = px + k * .052;
-            block(face, ink, u, .002, .024, .07, .16, .02, .009);
-            turn(face, bronze, [[.024, .03], [.023, .044], [.017, .05], [0, .05]], u, -.012, 0, 20);
-            block(face, polished, u, .016, .064, .017, .082, .02, .007);
-          }
-          for (let i = 0; i < 5; i++) {
-            turn(face, i === 2 ? gold : steel, [[.0135, .018], [.013, .028], [0, .03]], px + (i - 2) * .041, -.138, 0, 12);
-          }
-        } else {
-          for (let row = 0; row < 3; row++) {
-            for (const k of [-1, 1]) {
-              const u = px + k * .053, v = .048 - row * .092;
-              block(face, ivory, u, v, .024, .094, .08, .022, .006);
-              block(face, gold, u, v - .014, .042, .036, .012, .018, .005);
-              block(face, ink, u, v + .018, .0355, .05, .015, .002, .001);
-            }
-          }
-        }
-        for (const v of [-.222, .148]) screw(face, side * .772, v, .02, .012);
+        const flank = frame(side * half, y, -.09, 0, side * (Math.PI / 2 - lean));
+        slab(flank, graphite, brass, 0, 0, .0005, .27, h, .005, .018, .002);
+        screws(flank, .27, h, .0055);
       }
     }
 
-    pedestal();
-    const outline = new THREE.Shape();
     let display;
     if (main) {
-      const low = -.4;
-      outline.moveTo(-.77, low).lineTo(.77, low).quadraticCurveTo(.873, low, .873, low + .109)
-        // The recessed shoulders leave the right perch clear.
-        .lineTo(.873, -.178).bezierCurveTo(.873, -.015, .728, -.033, .637, .14)
-        .bezierCurveTo(.532, .34, .464, .397, .256, .397).lineTo(-.256, .397)
-        .bezierCurveTo(-.464, .397, -.532, .34, -.637, .14).bezierCurveTo(-.728, -.033, -.873, -.015, -.873, -.178)
-        .lineTo(-.873, low + .109).quadraticCurveTo(-.873, low, -.77, low);
-      display = screen(1.16, .178, -.222);
-      const bore = starKey(face, 0, .054, 0, .85);
-      casting(outlined(outline, 10), [display.hole, bore]);
-      handrail();
+      trunk(1.2);
+      const cut = -.142, top = .098, head = .345;
+      const along = (v, lift = 0) => [.05 + v * sin(RAKE) + lift * cos(RAKE), 1 + v * cos(RAKE) - lift * sin(RAKE)];
+      solid(base, hull([[.275, .755], [.275, .8], along(cut), along(top), [-.275, along(top)[1]], [-.275, .725], [.2, .725]], 1.74, .005, .36), graphite, brass);
+      access(1.74, .36, .905, .27);
+      const vent = slot(-.43, 0, .24, .06), lit = slot(.43, 0, .27, .02);
+      working(1.36, .226, -.02, [vent, lit].map(o => o.map(p => ({ ...p, y: p.y + .02 }))));
+      for (let i = 0; i < 9; i++) slab(face, steel, steel, -.43 + (i - 4) * .032, -.0057, .001, .013, .07, .006, .003, .003);
+      starKey(0, 0, .8);
+      status(.43, 0, .285, 'HANDOVER', ['PENDING', 'COMPLETE'], .134);
+      // The display stands on the deck in its own housing.
+      solid(base, hull([along(top + .003, .0), along(top + .003, .02), along(head, .02), along(head + .012, .008), [-.235, 1.12], [-.235, along(top)[1]]], 1.24, .005), graphite, brass);
+      display = screen(1.14, .178, .221, 1440, .02);
+      // The order lies flat under glass, in front of the key.
+      const [z0, y0] = along(cut), dz = .275 - z0, dy = y0 - .8;
+      const table = frame(0, (y0 + .8) / 2, (z0 + .275) / 2, -Math.atan2(dz, dy));
+      const sheet = plaque(1.03, .1, .006);
+      solid(table, plate(plaque(1.09, .138, .018), .007, .003, [inset(sheet, 0)]), graphite, brass, 0, .004);
+      walls(table, sheet, steel, .001, .007, 0, .004);
+      mark(table, 'order', .1, 0, .004, .0008, finish(0x8d8269, .14));
+      band(frame(0, .7775, .2755), 1.24);
       perch();
     } else {
-      const low = -.298, top = .215;
-      outline.moveTo(-.77, low).lineTo(.77, low).quadraticCurveTo(.873, low, .873, low + .109)
-        .lineTo(.873, top - .12).quadraticCurveTo(.873, top, .75, top).lineTo(-.75, top)
-        .quadraticCurveTo(-.873, top, -.873, top - .12).lineTo(-.873, low + .109).quadraticCurveTo(-.873, low, -.77, low);
-      display = screen(.94, .332, -.045);
-      casting(outlined(outline, 7), [display.hole]);
-      flanks();
-      // The keystone between the two wings carries the desk's star key.
-      const crown = new THREE.Matrix4().makeRotationX(RAKE).setPosition(0, 1.282, -.082);
-      box(crown, steel, 0, -.012, -.05, .16, .175, .1, .02);
-      starKey(crown, 0, 0, .006, .46);
-      for (const side of [-1, 1]) {
-        if (id === 'gate') {
-          portal(side, side < 0 ? 3 : 8);
-          box(base, steel, side * .236, 1.2, -.15, .2, .1, .1, .02);
-        } else inbox(side, side < 0 ? 3 : 6);
-      }
+      trunk(1.12);
+      const along = v => [.17 + v * sin(RAKE), 1.01 + v * cos(RAKE)], top = .345;
+      solid(base, hull([[.232, .86], along(-.105), along(top), [-.275, along(top)[1] + .004], [-.275, .725], [.18, .725]],
+        id === 'gate' ? 1.4 : 1.58, .005, .3), graphite, brass);
+      access(id === 'gate' ? 1.4 : 1.58, .3, 1.01, .44);
+      const track = slot(-.27, 0, .204, .012), lit = slot(.27, 0, .2, .02);
+      working(1.1, .424, .121, [track, lit].map(o => o.map(p => ({ ...p, y: p.y - .121 }))));
+      starKey(0, 0, .56);
+      trial(-.27, 0);
+      status(.27, 0, .272, 'RECORD', ['NONE', 'SAVED'], .1);
+      display = screen(.94, .22, .196, 1280);
+      rest(.34, .92, .224);
+      band(frame(0, 1.327, -.02), id === 'gate' ? .72 : .96);
+      solid(base, hull([[-.0205, 1.29], [-.0205, 1.346], [-.2, 1.346], [-.2, 1.29]], id === 'gate' ? .74 : .98, .004), graphite, steel);
+      for (const side of [-1, 1]) (id === 'gate' ? gauge : leaf)(side, side < 0 ? 4 : id === 'gate' ? 10 : 7);
+      // A beam ties the two gauges at the height where a slot is held.
+      if (id === 'gate') slab(frame(0, 1.573, -.112, -.1), steel, brass, 0, 0, 0, .05, .018, .012, .003);
+    }
+
+    // The guide's post carries a dished collar and grows out of the deck.
+    function perch() {
+      const post = new THREE.Matrix4().makeRotationX(-Math.PI / 2).setPosition(.69, 0, -.1);
+      const turn = (mat, profile) => add(post, turned(profile, 32), mat);
+      turn(graphite, [[.1, 1.084], [.1, 1.094], [.096, 1.098], [.062, 1.098], [.052, 1.108], [.052, 1.288]]);
+      turn(brass, [[.052, 1.288], [.056, 1.291], [.056, 1.296], [.052, 1.299]]);
+      turn(graphite, [[.052, 1.299], [.148, 1.33], [.154, 1.338], [.154, 1.358]]);
+      turn(brass, [[.154, 1.358], [.149, 1.363]]);
+      turn(shadow, [[.149, 1.363], [.14, 1.363], [.14, 1.38], [0, 1.38]]);
     }
 
     const body = new THREE.Mesh(mergeGeometries(pieces), material);
@@ -871,47 +853,47 @@ export function createTerminals(scene) {
 
     const { normal, travel } = anchors[id];
     // AgX pulls strong amber towards cream. A trace of negative blue holds it.
-    const hot = new THREE.Vector3(3.4, .92, -.3), rest = new THREE.Vector3();
+    const hot = new THREE.Vector3(3.4, .92, -.3), calm = new THREE.Vector3();
     let clock = Infinity, still = false;
     function settle() {
       const depth = still ? 0 : strokeAt(clock);
       const light = still ? Number(clock < DONE) : glowAt(clock);
       shift.value[1].copy(normal).multiplyScalar(-travel * depth);
-      shift.value[2].copy(shift.value[1]);
-      glow.value.copy(rest).lerp(hot, light);
-      spill.value.w = .12 + .5 * light;
+      glow.value.copy(calm).lerp(hot, light);
+      spill.value.w = .05 + .55 * light;
     }
 
-    function place(part, offset) {
-      if (offset) shift.value[part].copy(offset);
-      else shift.value[part].set(0, 0, 0);
-    }
+    // Parts are built in view, at the upper station or in the window. An
+    // offset takes them down the channel or back behind its floor.
+    let view;
     function update(state, lanes, targetId) {
       const active = id === targetId;
-      const view = readout(id, state, lanes, active);
-      display.paint(view, main);
-      if (view.lit) rest.set(1.5, .3, -.13);
-      else rest.set(.05, .22, .27);
+      view = readout(id, state, lanes, active);
+      display.draw(view, main);
+      if (view.lit) calm.set(1.05, .27, -.07);
+      else calm.set(.04, .17, .21);
       settle();
+      flag(main ? state.scene === 'solved' : Boolean(view.lanes));
+      selector?.(view.lanes ? state.row : null);
       seats.forEach((seat, side) => {
-        const lane = view.lanes && lanes[side], { first } = seat;
+        const lane = view.lanes && lanes[side], { first, away } = seat;
         if (id === 'gate') {
-          const charge = slotState(lane, state.row);
-          const apart = charge === 'free' ? .02 : 0;
-          shift.value[first].set(-apart, 0, 0);
-          shift.value[first + 1].set(apart, 0, 0);
-          place(first + 2, charge === 'spent' && seat.barred);
+          const charge = slotState(lane, state.row), held = charge === 'held';
+          place(first, held ? null : seat.left);
+          place(first + 1, held ? null : seat.right);
+          place(first + 2, charge === 'spent' ? null : away);
+          // With no record open the channel stays dark. It claims nothing.
+          place(first + 5, lane && charge === 'free' ? null : away);
           for (const [i, letter] of ['A', 'B'].entries()) {
-            place(first + 3 + i, lane?.slot === letter && seat[charge]);
+            place(first + 3 + i, lane?.slot !== letter ? away : held ? null : seat.spent);
           }
         } else {
-          place(first, (!lane || lane.receipt === 'Pending') && seat.door);
-          for (const [i, letter] of ['A', 'B'].entries()) {
-            place(first + 1 + i, lane?.receipt === letter && seat.paper);
-          }
+          place(first, !lane || lane.receipt === 'Pending' ? null : away);
+          for (const [i, letter] of ['A', 'B'].entries()) place(first + 1 + i, lane?.receipt === letter ? null : away);
         }
       });
     }
+    lettered(() => view && display.draw(view, main));
     return {
       update,
       // Without a hand on the way the key answers at once. A key already in

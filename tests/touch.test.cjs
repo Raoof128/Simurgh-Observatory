@@ -199,3 +199,56 @@ test('displays never run ahead of the cursor and name the kind of evidence', asy
   assert.deepEqual(at('gate').lanes.map(lane => lane.value), ['A HELD', 'B SPENT']);
   assert.deepEqual(at('archive').lanes.map(lane => lane.value), ['EMPTY', 'B ×1']);
 });
+
+// What a pilot looking straight at a station meets first, by part number. The
+// moving parts are offset on the GPU, so apply the same offsets here.
+function sight({ scene }, id) {
+  const group = scene.getObjectByName('Console • ' + id);
+  const { geometry, material } = group.children.find(mesh => mesh.material.ware);
+  const { position, ware } = geometry.attributes, moved = position.clone(), at = new THREE.Vector3();
+  for (let i = 0; i < position.count; i++) {
+    at.fromBufferAttribute(position, i).add(material.ware.shift.value[ware.getW(i)]);
+    moved.setXYZ(i, ...at);
+  }
+  const solid = new THREE.Mesh(new THREE.BufferGeometry().setAttribute('position', moved).setIndex(geometry.index));
+  const ray = new THREE.Raycaster();
+  return (origin, pitch, yaw, u, v) => {
+    const frame = new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(pitch, yaw, 0, 'YXZ')).setPosition(...origin);
+    ray.set(new THREE.Vector3(u, v, .5).applyMatrix4(frame), new THREE.Vector3(0, 0, -1).transformDirection(frame));
+    const [hit] = ray.intersectObject(solid);
+    return hit ? ware.getW(hit.face.a) : null;
+  };
+}
+
+test('the gauges, windows, selector and flag show the saved record at every cursor', async () => {
+  const rig = await build(), letters = ['A', 'B'];
+  const { shift } = rig.scene.getObjectByName('Console • gate').children.find(mesh => mesh.material.ware).material.ware;
+  const upper = (see, side) => see([side ? .17 : -.17, 1.505, -.075], -.1, 0, .0265, .068);
+  const lower = (see, side) => see([side ? .17 : -.17, 1.505, -.075], -.1, 0, .0265, -.114);
+  const window = (see, side) => see([side ? .012 : -.012, 1.452, -.15], -.32, side ? -.2 : .2, side ? .21 : -.21, .01);
+
+  rig.desks.update(reach([]), [], 'main');
+  const idle = sight(rig, 'gate'), shut = sight(rig, 'archive');
+  for (const side of [0, 1]) {
+    assert.deepEqual([upper(idle, side), lower(idle, side)], [0, 0], 'no record open claims no slot state');
+    assert.equal(window(shut, side), side ? 7 : 4, 'the louvres stay shut');
+  }
+  assert.ok(shift.value[2].length() > .03 && shift.value[3].length() === 0, 'no trial selected, no record saved');
+
+  const { slotState } = (await load())[1];
+  for (const row of [0, 1, 2]) for (let index = 0; index <= model.last(row); index++) {
+    const state = { ...reach(toTrace), row, index }, lanes = model.lanes(state);
+    rig.desks.update(state, lanes, 'gate');
+    const gate = sight(rig, 'gate'), archive = sight(rig, 'archive');
+    lanes.forEach((lane, side) => {
+      const where = `row ${row}, cursor ${index}, side ${side}`;
+      const first = side ? 10 : 4, counter = first + 3 + letters.indexOf(lane.slot);
+      const expected = { held: [counter, 0], spent: [first + 2, counter], free: [first + 5, 0] }[slotState(lane, row)];
+      assert.deepEqual([upper(gate, side), lower(gate, side)], expected, where);
+      const leaf = side ? 7 : 4, sheet = letters.indexOf(lane.receipt);
+      assert.equal(window(archive, side), lane.receipt === 'Pending' ? leaf : sheet < 0 ? 0 : leaf + 1 + sheet, where);
+    });
+    assert.ok(Math.abs(shift.value[2].x - (row - 1) * .086) < 1e-6 && Math.abs(shift.value[2].z) < 1e-6, 'the selector names the trial');
+    assert.ok(shift.value[3].x > .09, 'the flag shows a saved record');
+  }
+});
