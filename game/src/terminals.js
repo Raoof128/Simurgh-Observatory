@@ -578,7 +578,7 @@ export function createTerminals(scene) {
       add(face, loft(outline, [[-.058, .02], [-.052, .0192], [-.048, .016], [-.046, .004]]), lapis);
       add(face, loft(outline, [[-.046, .006], [-.034, .006]]), ink);
       add(face, loft(outline, arc(-.04, .008, .006, Math.PI, 0, 4)), polished);
-      add(face, loft(outline, arc(-.008, .004, .027, Math.PI, -Math.PI / 2, 12)), gold);
+      add(face, loft(outline, arc(-.008, .004, .027, Math.PI, -Math.PI / 2, main ? 10 : 8)), gold);
       add(face, loft(outline, [[-.01, -.021], [-.01, -.05], [-.01, -.3]], (at, j) => { if (j === 2) back(at); }), lapis);
       const rear = fill(inset(outline, -.01).reverse());
       const { position } = rear.attributes, at = [0, 0, 0];
@@ -608,7 +608,7 @@ export function createTerminals(scene) {
     // The key rides in a dark bore. A lit gasket and a coil sit under the gap.
     function starKey(frame, px, py, pz, k) {
       const scaled = profile => profile.map(([r, h]) => [r * k, h * k]);
-      const at = (mat, profile, segments = main ? 52 : 36) => turn(frame, mat, scaled(profile), px, py, pz, segments);
+      const at = (mat, profile, segments = main ? 44 : 28) => turn(frame, mat, scaled(profile), px, py, pz, segments);
       at(ink, [[.163, .012], [.162, .019], [.156, .021], [.151, .018]]);
       at(gold, [[.153, .012], [.152, .024], [.148, .032], [.142, .036], [.136, .036], [.131, .032], [.1285, .024], [.128, .006]]);
       at(ink, [[.128, .006], [.127, -.026], [.09, -.026]]);
@@ -617,9 +617,9 @@ export function createTerminals(scene) {
       const turns = 3;
       coil.getPoint = (t, target = new THREE.Vector3()) =>
         target.set(.1015 * k * cos(t * turns * TAU), .1015 * k * sin(t * turns * TAU), k * (-.008 + .034 * t));
-      add(frame, new THREE.TubeGeometry(coil, 54, .0021 * k, 4), polished, px, py, pz, 2,
+      add(frame, new THREE.TubeGeometry(coil, main ? 54 : 36, .0021 * k, 4), polished, px, py, pz, 2,
         height => THREE.MathUtils.clamp((height / k + .008) / .034, 0, 1));
-      const cap = (mat, profile, segments = main ? 52 : 36) => add(frame, turned(scaled(profile), segments), mat, px, py, pz, 1);
+      const cap = (mat, profile, segments = main ? 44 : 28) => add(frame, turned(scaled(profile), segments), mat, px, py, pz, 1);
       cap(ink, [[.092, -.016], [.092, .026], [.0985, .029]]);
       cap(gold, [[.0985, .029], [.0985, .038], [.0965, .0435], [.092, .0455], [.0885, .0445], [.0865, .0395]]);
       cap(dial, [[.0865, .0395], [.05, .0368], [0, .0365]]);
@@ -644,12 +644,12 @@ export function createTerminals(scene) {
 
     function handrail() {
       const axle = new THREE.Matrix4().makeRotationY(Math.PI / 2).setPosition(0, .243, .108).premultiply(face);
-      add(axle, turned([[.049, -.262], [.049, .262]], 40), ivory);
+      add(axle, turned([[.049, -.262], [.049, .262]], 32), ivory);
       for (const side of [-1, 1]) {
         const clamp = new THREE.Matrix4().makeRotationY(side * Math.PI / 2).setPosition(side * .3, .243, .108).premultiply(face);
         add(clamp, turned([[.05, -.05], [.058, -.049], [.0635, -.044], [.065, -.036], [.063, -.03], [.058, -.027],
           [.058, -.023], [.066, -.02], [.069, -.012], [.069, .002], [.066, .01], [.06, .013], [.06, .018],
-          [.0665, .021], [.0675, .03], [.063, .044], [.052, .056], [.034, .064], [.0, .066]], 40), gold);
+          [.0665, .021], [.0675, .03], [.063, .044], [.052, .056], [.034, .064], [.0, .066]], 28), gold);
         block(face, gold, side * .3, .238, .052, .082, .118, .088, .02);
         block(face, ink, side * .3, .23, .021, .108, .15, .018, .008);
         screw(face, side * .3, .196, .096, .0125);
@@ -661,10 +661,10 @@ export function createTerminals(scene) {
       const post = new THREE.Matrix4().makeRotationX(-Math.PI / 2).setPosition(.69, 0, -.1);
       turn(post, steel, [[.112, .74], [.1, .9], [.076, 1.05], [.07, 1.2]], 0, 0, 0, 32);
       turn(post, gold, [[.07, 1.19], [.08, 1.2], [.082, 1.212], [.076, 1.222]], 0, 0, 0, 32);
-      turn(post, bronze, [[.074, 1.22], [.084, 1.25], [.112, 1.285], [.146, 1.312], [.15, 1.322]], 0, 0, 0, 40);
-      turn(post, warm, [[.148, 1.322], [.148, 1.334]], 0, 0, 0, 40);
-      turn(post, gold, [[.152, 1.332], [.166, 1.34], [.169, 1.35], [.166, 1.36], [.158, 1.366]], 0, 0, 0, 40);
-      turn(post, steel, [[.158, 1.364], [.16, 1.38], [0, 1.38]], 0, 0, 0, 40);
+      turn(post, bronze, [[.074, 1.22], [.084, 1.25], [.112, 1.285], [.146, 1.312], [.15, 1.322]], 0, 0, 0, 32);
+      turn(post, warm, [[.148, 1.322], [.148, 1.334]], 0, 0, 0, 32);
+      turn(post, gold, [[.152, 1.332], [.166, 1.34], [.169, 1.35], [.166, 1.36], [.158, 1.366]], 0, 0, 0, 32);
+      turn(post, steel, [[.158, 1.364], [.16, 1.38], [0, 1.38]], 0, 0, 0, 32);
     }
 
     // One seat per wing. The counter stands in closed jaws while the slot is
@@ -674,7 +674,7 @@ export function createTerminals(scene) {
     const seats = [];
     function portal(side, first) {
       const px = side * .236, py = 1.402, pz = -.13;
-      const front = (mat, profile, repeats) => turn(base, mat, profile, px, py, pz, 48, repeats);
+      const front = (mat, profile, repeats) => turn(base, mat, profile, px, py, pz, 40, repeats);
       front(bronze, [[0, -.06], [.17, -.06], [.177, -.054], [.178, -.046]]);
       front(lapis, [[.174, -.048], [.174, .02]], 7);
       front(gold, [[.173, .016], [.182, .019], [.187, .027], [.187, .036], [.181, .044], [.171, .047], [.162, .043], [.158, .034]]);
@@ -718,8 +718,8 @@ export function createTerminals(scene) {
       }
       ['A', 'B'].forEach((letter, i) => {
         const counter = hidden(first + 3 + i);
-        const edge = Array.from({ length: 60 }, (_, k) => {
-          const a = k * TAU / 60, r = k % 3 ? .0465 : .0445;
+        const edge = Array.from({ length: 42 }, (_, k) => {
+          const a = k * TAU / 42, r = k % 3 ? .0465 : .0445;
           return { x: r * cos(a), y: r * sin(a), nx: cos(a), ny: sin(a) };
         });
         counter(loft(edge, [[-.002, .013], [0, .011], [0, 0]]), gold);
@@ -738,7 +738,7 @@ export function createTerminals(scene) {
     // Hooded inbox with a raked tray. A louvred door stays shut until the
     // record reaches its final event, so an early glance cannot give it away.
     function inbox(side, first) {
-      const px = side * .243, width = .4;
+      const px = side * .269, width = .364;
       const hood = new THREE.Shape();
       hood.moveTo(.03, 1.175).lineTo(.03, 1.36).quadraticCurveTo(.03, 1.43, .1, 1.43)
         .bezierCurveTo(.18, 1.43, .235, 1.385, .235, 1.3).lineTo(.235, 1.175).closePath();

@@ -45,7 +45,7 @@ export function createDock(scene) {
   function plinth(mat, profile) {
     add(mat, turned(profile, 48).rotateX(-Math.PI / 2));
   }
-  function barrel(mat, profile, segments = 48) {
+  function barrel(mat, profile, segments = 40) {
     add(mat, turned(profile, segments).translate(0, EYE, 0));
   }
   function piping(sample, thickness, steps, mat = gold) {
@@ -104,8 +104,8 @@ export function createDock(scene) {
 
     // A pierced breathing grille low on the breast.
     const vent = (u, v) => body(.24 + .058 * cos(TAU * u) * v, side * (2.24 + .13 * sin(TAU * u) * v), 1.6);
-    add(ink, surface(20, 1, vent, flip));
-    piping(u => vent(u, 1), 2, 20);
+    add(ink, surface(14, 1, vent, flip));
+    piping(u => vent(u, 1), 2, 14);
     for (let i = -2; i <= 2; i++) {
       const reach = Math.sqrt(1 - (i / 2.9) ** 2);
       piping(u => body(.24 + .058 * i / 2.9, side * (2.24 + .13 * reach * (2 * u - 1)), 2), 1.2, 4);
