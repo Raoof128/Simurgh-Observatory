@@ -1,3 +1,5 @@
+import { renderChart } from './chart.js';
+import { briefing, interaction } from './brief.js';
 import { Vector3 } from 'three';
 import { createReplay } from './replay.js';
 import { createWorld } from './world.js';
@@ -26,7 +28,7 @@ $('intro').textContent = intro;
 
 const active = () => mode === 'play' && !panel.open;
 const controls = createControls(canvas, {
-  active, use, map, guide, pause,
+  active, use, map, guide, pause, journal,
   look(horizontal, vertical) {
     yaw = (yaw + horizontal) % (2 * Math.PI);
     pitch = Math.max(-1.25, Math.min(1.25, pitch + vertical));
@@ -83,17 +85,22 @@ for (const el of document.querySelectorAll('[data-sound]')) {
 }
 
 function updateMission() {
-  const [id, stage, goal, key] = objective(state.scene, breach, found);
+  const [id, , , key] = objective(state.scene, breach, found);
+  const [stage, goal, detail] = briefing(state, breach, id, found);
   target = id;
   guideKey = key;
   $('hud').classList.toggle('danger', !!breach);
   $('stage').textContent = stage;
   $('goal').textContent = goal;
+  $('detail').textContent = detail;
+  $('journal').classList.toggle('has-logs', found.size > 0);
+  $('journal').setAttribute('aria-label', 'Log · ' + found.size + ' of 4 found');
   setLock('port', !!breach);
   setLock('starboard', !!breach);
   world.configure(state, model.lanes(state), target, !!breach);
   dirty = true;
   updatePrompt();
+  $('use').querySelector('span').textContent = interaction(near, target, breach);
 }
 function updatePrompt() {
   let current = null, score = -Infinity;
@@ -115,7 +122,8 @@ function updatePrompt() {
       if (['gate', 'archive', 'return'].includes(guideKey) && !$('radio').classList.contains('enemy')) audio.say('clear');
     }
     $('use').hidden = !near;
-    $('use').textContent = near ? 'E  ·  ' + stations[near].name : '';
+    $('hud').classList.toggle('in-reach', Boolean(near));
+    $('use').querySelector('span').textContent = interaction(near, target, breach);
   }
 }
 function updateMarker() {
@@ -130,9 +138,13 @@ function updateMarker() {
   markerPoint.set(spot.fx, target === 'main' ? 1.28 : 1.83, spot.fz).project(world.camera);
   const x = behind ? (side >= 0 ? 2 : -2) : markerPoint.x;
   const y = behind ? 0 : markerPoint.y;
-  const arrow = x < -.79 ? '◀' : x > .79 ? '▶' : y > .6 ? '▲' : y < -.52 ? '▼' : '◇';
-  const legend = arrow + '  ' + distance.toFixed(1) + ' m';
-  if (el.textContent !== legend) el.textContent = legend;
+  const arrow = x < -.79 ? 'left' : x > .79 ? 'right' : y > .6 ? 'up' : y < -.52 ? 'down' : '';
+  const legend = distance.toFixed(1) + ' m';
+  const reading = el.lastElementChild;
+  if (reading.textContent !== legend) reading.textContent = legend;
+  if (el.dataset.bearing !== arrow) el.dataset.bearing = arrow;
+  // Keep the reticle legible when it crosses the objective directly.
+  el.classList.toggle('centered', !arrow && Math.abs(x) < .09 && Math.abs(y) < .26);
   const margin = Math.min(62, innerWidth * .18);
   el.style.left = Math.max(margin, Math.min(innerWidth - margin, (x + 1) * .5 * innerWidth)) + 'px';
   el.style.top = Math.max(.25, Math.min(.73, .5 - .5 * y)) * innerHeight + 'px';
@@ -141,6 +153,7 @@ function openPanel(name, wide = false) {
   controls.reset();
   $('heading').textContent = name;
   content.replaceChildren();
+  content.classList.remove('journal');
   panel.classList.toggle('compact', !wide);
   $('radio').setAttribute('aria-hidden', 'true');
   if (!panel.open) panel.showModal();
@@ -162,33 +175,45 @@ panel.addEventListener('cancel', event => { event.preventDefault(); closePanel()
 
 function map() {
   if (!active()) return;
-  openPanel('Deck map  /  ' + found.size + ' of 4 logs');
-  label('p', 'Window ahead · Hangar aft. Choose a location to move there. ' +
-    (breach ? 'Vesper has sealed the lab crossing.' : ''));
-  const grid = label('div', '');
-  grid.className = 'grid';
-  for (const [id, spot] of entries) {
-    const locked = !available(id, breach);
-    const item = button(spot.name, () => {
-      if (!available(id, breach) || !clear(spot, spot)) return;
-      player.x = spot.x;
-      player.z = spot.z;
-      yaw = spot.yaw;
-      pitch = spot.pitch;
-      gestureUntil = 0;
-      world.resetVega(player, yaw);
-      updatePrompt();
-      closePanel();
-      audio.cue('shutter');
-    }, grid);
-    item.dataset.jump = id;
-    item.disabled = locked;
-    if (id === near) item.classList.add('here');
-    if (id === target) item.classList.add('target');
-    label('small', locked ? 'Sealed' : id === target ? '◆ Objective' : id === near ? 'You are here' :
-      id === 'plane' ? 'Fly + log' : found.has(id) ? 'Log read' : logs[id] ? 'Flight log' : 'Station', item);
+  openPanel('Deck map  /  ' + found.size + ' of 4 logs', true);
+  renderChart(content, { player, yaw, target, near, found, breach, jump });
+}
+function jump(id) {
+  if (!Object.hasOwn(stations, id) || !available(id, breach)) return;
+  const spot = stations[id];
+  if (!clear(spot, spot)) return;
+  player.x = spot.x;
+  player.z = spot.z;
+  yaw = spot.yaw;
+  pitch = spot.pitch;
+  gestureUntil = 0;
+  world.resetVega(player, yaw);
+  updatePrompt();
+  closePanel();
+  audio.cue('shutter');
+}
+function journal() {
+  if (!active()) return;
+  openPanel('Engineer’s log');
+  content.classList.add('journal');
+  label('small', 'CURRENT ORDER');
+  label('h3', $('goal').textContent);
+  label('p', $('detail').textContent);
+  const header = label('small', 'FLIGHT RECORDINGS    /    ' + found.size + ' OF 4');
+  header.className = 'log-divider';
+  for (const [id, log] of Object.entries(logs)) {
+    const entry = label(found.has(id) ? 'details' : 'div', '');
+    entry.className = 'entry';
+    const title = label(found.has(id) ? 'summary' : 'span', '', entry);
+    label('b', stations[id].name, title);
+    label('span', found.has(id) ? log.title : 'Unrecovered', title);
+    if (found.has(id)) label('p', log.body, entry);
   }
-  label('small', 'Your objective is marked in gold. At a station, press E or tap its name.');
+  if (found.size === 4 && state.scene === 'solved') {
+    label('h3', epilogue.title);
+    label('p', epilogue.body);
+  }
+  button('Open deck map', () => { closePanel(); map(); }).className = 'prime';
 }
 function guide() {
   if (!active()) return;
@@ -427,7 +452,10 @@ function draw(dt) {
   const x = player.x, z = player.z;
   move(player, dx, dz);
   const speed = dt > 0 ? Math.hypot(player.x - x, player.z - z) / dt : 0;
-  if (walking) updatePrompt();
+  if (walking) {
+    updatePrompt();
+    if (speed > .1) $('keys').hidden = true;
+  }
   if (walking && player.z > 5 && !locationCue && !breach && !audio.talking()) {
     locationCue = 'hangar';
     say('hangar');
@@ -484,6 +512,7 @@ async function enter() {
     draw(0);
     $('title').hidden = true;
     $('hud').hidden = false;
+    $('keys').hidden = false;
     $('status').textContent = '';
     $('enter').disabled = $('watch').disabled = false;
     previous = performance.now();
@@ -535,6 +564,7 @@ $('skip').onclick = $('enter').onclick = enter;
 $('guide').onclick = guide;
 $('use').onclick = use;
 $('map').onclick = map;
+$('journal').onclick = journal;
 $('pause').onclick = pause;
 canvas.addEventListener('webglcontextlost', unavailable);
 window.addEventListener('resize', () => { world?.resize(qualityLow); replay?.resize(); dirty = true; });

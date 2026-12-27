@@ -8,7 +8,7 @@ A first-person investigation aboard the Observatory. You’re the engineer on ca
 
 [Download the game and source](https://github.com/Raoof128/Simurgh-Observatory/archive/refs/heads/main.zip), extract the whole folder and open **index.html** in a current desktop browser with WebGL 2. Choose **Enter station** to play or watch the optional 110-second arrival film. Use the sound toggle on the title screen for silent play. All music, voices, models and records run locally. No installation, account or API key is needed.
 
-Start by walking forward to the **Main console**. Follow the gold marker or call Vega. The [fixed-view edition](plan/prototype/index.html) offers the original investigation on browsers without 3D support. Progress lasts for this session. A reload starts a fresh shift.
+Start by walking forward to the **Main console**. Use the reticle and objective marker, or call Vega. The [fixed-view edition](plan/prototype/index.html) offers the original investigation on browsers without 3D support. Progress lasts for this session. A reload starts a fresh shift.
 
 | Control | Action |
 | --- | --- |
@@ -17,10 +17,13 @@ Start by walking forward to the **Main console**. Follow the gold marker or call
 | E | Inspect a nearby object or operate a station |
 | V | Ask Vega for directions and turn toward the objective |
 | M | Open the deck map and travel to accessible locations |
+| L | Review the current order and recovered recordings |
 | Esc | Release mouse capture, close a panel or pause |
 | Tab · Enter | Select and activate console controls |
 
 On touchscreens, hold a direction and swipe the view. Tap a station name when it appears. Settings include reduced motion, sound and a lower detail mode.
+
+![The navigation chart with location and heading](game/views/chart.jpg)
 
 ## A shift at the Observatory
 

@@ -1,118 +1,307 @@
 .breach-panel {
-  --wire: #95ebe9;
-  --metal: #ffcd82;
-  --edge: #36535b;
-  --ink: #06141d;
-  color: #e7f6f6;
-  font: 400 clamp(14px, 1.6vw, 16px)/1.4 system-ui, sans-serif;
-  text-align: left;
-  text-transform: none;
-  letter-spacing: normal;
+  --power: #91f6f5;
+  --alarm: #ffa68c;
+  --paper: #fff3db;
+  --ferrule: linear-gradient(90deg, #885328, #ffda91 20%, #fff1bc 34%, #bf8041 70%, #774628);
   margin-inline: auto;
-  max-width: 36rem;
-}
-.breach-panel .breach-heading { margin: 0; font-size: 1.3em; color: var(--metal); }
-.breach-panel .breach-copy { margin: .35em 0 .8em; }
-.breach-panel .breach-seal,
-.breach-panel .breach-status {
-  padding: .55em .75em;
-  color: var(--wire);
-  background: var(--ink);
-  border-left: 3px solid currentColor;
-  font: 600 .94em/1.35 ui-monospace, monospace;
-  margin: .75em 0;
-}
-.breach-panel .breach-status { min-height: 2.7em; box-sizing: content-box; }
-.breach-panel button {
-  box-sizing: border-box;
-  border-radius: 4px;
-  border: 1px solid var(--edge);
-  background: #0e2630;
-  color: inherit;
-  font: inherit;
+  max-width: 37rem;
+  container-type: inline-size;
+  color: var(--paper);
+  font: 400 clamp(.94rem, 1.45vw, 1.04rem)/1.4 Outfit, system-ui, sans-serif;
+  text-align: left;
   letter-spacing: normal;
   text-transform: none;
-  padding: .6em .8em;
-  min-height: 42px;
-  cursor: pointer;
-  touch-action: manipulation;
 }
-.breach-panel button:hover { border-color: var(--wire); }
-.breach-panel button:focus-visible { outline: 2px solid white; outline-offset: 2px; z-index: 2; }
-.breach-records, .breach-actions { display: grid; gap: .45em; }
-.breach-panel .breach-record {
-  display: grid;
-  grid-template-columns: 5ch 1fr 7ch 9ch;
-  gap: .75em;
+.breach-heading {
+  margin: 0;
+  font-size: 1.5em;
+  font-weight: 570;
+  line-height: 1.17;
+  letter-spacing: -.018em;
+}
+.breach-copy {
+  margin: .36em 0 .9em;
+  color: #cadbe6;
+  text-wrap: pretty;
+}
+.breach-seal,
+.breach-status {
+  display: flex;
   align-items: center;
-  font: 500 .95em/1.4 ui-monospace, monospace;
+  gap: .85em;
+  margin: .72em 0;
+  color: var(--power);
+  font-weight: 500;
+  font-size: .94em;
+  line-height: 1.34;
+}
+.breach-status { min-height: 2.68em; padding-inline: .35em; }
+.breach-status::before,
+.breach-time::before {
+  content: '';
+  width: .52em;
+  height: .52em;
+  flex: none;
+  border-radius: 50%;
+  background: currentColor;
+  box-shadow: 0 0 0 2px #020811, 0 0 0 3px #69818a, 0 0 12px currentColor;
+}
+.breach-status.breach-danger { color: var(--alarm); }
+.breach-status.breach-danger::before { border-radius: 0; transform: rotate(45deg); }
+
+/* Perforations stay clear of the four printed fields, even on folded rows. */
+.breach-seal {
+  padding: .75em 1em;
+  margin-bottom: .9em;
+  font-variant-numeric: tabular-nums;
+  background: linear-gradient(90deg, #164456a6, #10334444);
+  border-block: 1px solid #78c7d252;
+}
+.breach-seal::before {
+  content: '';
+  flex: none;
+  width: 1em;
+  height: 1em;
+  background: currentColor;
+  clip-path: polygon(50% 0, 95% 14%, 90% 63%, 50% 100%, 10% 63%, 5% 14%,
+    50% 0, 50% 14%, 20% 24%, 24% 56%, 50% 81%, 76% 56%, 80% 24%, 50% 14%);
+}
+.breach-records, .breach-actions { display: grid; gap: .56em; }
+.breach-panel button.breach-record {
+  position: relative;
+  display: grid;
+  grid-template-columns: 5.9em 1fr 5.3em 6.2em;
+  align-items: center;
+  gap: .6em;
+  min-height: 3.75em;
+  padding: .8em 1.15em;
+  color: #d7e6ed;
+  background: linear-gradient(170deg, #253d4e, #142a3c 60%, #122436);
+  border: 1px solid #486073;
+  border-radius: 2px;
+  box-shadow: inset 0 1px #ffffff17, 0 3px 4px #02091355;
+  font: 500 .96em/1.3 var(--mono);
   text-align: left;
+  letter-spacing: 0;
+  text-transform: none;
 }
-.breach-panel .breach-record[aria-pressed=true] {
-  border-color: var(--metal);
-  color: var(--metal);
-  background: #30291f;
-  box-shadow: inset 4px 0 var(--metal);
+.breach-record::before,
+.breach-record::after {
+  content: '';
+  position: absolute;
+  inset-inline: 5px;
+  height: 3px;
+  background: repeating-linear-gradient(90deg, #040d18 0 4px, transparent 4px 11px);
+  opacity: .68;
+  pointer-events: none;
 }
+.breach-record::before { top: 3px; }
+.breach-record::after { bottom: 3px; }
+.breach-time { display: flex; align-items: center; gap: .9em; color: #ffd799; }
+.breach-time::before { background: #031423; box-shadow: 0 0 0 1px currentColor; }
+.breach-signer { font: 570 1.1em/1.28 Outfit, system-ui, sans-serif; }
 .breach-scope { text-align: right; }
-.breach-actions { grid-template-columns: 1fr 1fr 2fr; }
-.breach-panel .breach-confirm { background: var(--metal); color: var(--ink); font-weight: 750; }
-.breach-panel .breach-confirm:hover { background: #ffe1af; }
-.breach-rack {
-  display: grid;
-  grid-template-columns: 1fr minmax(126px, min(44vw, 34vh, 240px)) 1fr;
-  grid-template-rows: repeat(3, 1fr);
-  gap: 0 .5em;
-  align-items: center;
-  color: #a0b7be;
-  font: 700 clamp(11px, 1.7vw, 14px)/1.3 ui-monospace, monospace;
+.breach-panel .breach-record[aria-pressed=true] {
+  color: #241f1a;
+  background: linear-gradient(175deg, #fff6da, #eed3a7 80%, #dbb67a);
+  border-color: #ffdb9f;
+  box-shadow: inset 0 1px #fff7e3, 0 2px 9px #0005;
+  text-shadow: none;
 }
-.breach-battery { text-align: right; color: var(--wire); }
+.breach-record[aria-pressed=true] .breach-time { color: inherit; }
+.breach-record[aria-pressed=true] .breach-time::before {
+  border-radius: 0;
+  transform: rotate(45deg);
+  box-shadow: 0 0 0 2px #ffe7bb, 0 0 0 3px currentColor;
+}
+
+/* A single recessed plate carries the three terminal leads and the dial bank. */
+.breach-rack {
+  --stud: radial-gradient(circle, #563916 14%, #ca9960 24%, #57391e 38%, #020913 49%, transparent 55%);
+  --lead: clamp(12px, 4cqi, 25px);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(138px, min(55cqi, 36vh), 300px) minmax(0, 1fr);
+  grid-template-rows: repeat(3, 1fr);
+  align-items: center;
+  padding-block: 12px;
+  border-block: 1px solid #526473;
+  background:
+    var(--stud) left 6px top 6px / 10px 10px no-repeat,
+    var(--stud) right 6px top 6px / 10px 10px no-repeat,
+    var(--stud) left 6px bottom 6px / 10px 10px no-repeat,
+    var(--stud) right 6px bottom 6px / 10px 10px no-repeat,
+    linear-gradient(115deg, #1c3548, #071421 46%, #102638);
+  box-shadow: inset 0 2px 6px #010811a6, 0 1px #0008;
+}
+.breach-rack strong {
+  position: relative;
+  color: #afc0ce;
+  font-size: clamp(.72rem, 2.35cqi, .84rem);
+  line-height: 1.25;
+  font-weight: 580;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  padding-left: calc(var(--lead) + .6em);
+}
+.breach-rack .breach-battery {
+  grid-area: 1 / 1;
+  text-align: right;
+  padding-left: 0;
+  padding-right: calc(var(--lead) + .6em);
+}
 .breach-port { grid-area: 1 / 3; }
 .breach-lab { grid-area: 3 / 3; }
+.breach-rack .breach-battery, .breach-rack .breach-live { color: var(--power); }
+.breach-rack .breach-danger { color: var(--alarm); }
+.breach-rack strong::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: calc(50% - 2px);
+  width: var(--lead);
+  height: 4px;
+  background: currentColor;
+  box-shadow: 0 0 0 1px #000b, 0 0 8px currentColor;
+}
+.breach-rack strong::after {
+  content: '';
+  position: absolute;
+  left: calc(var(--lead) - 5px);
+  top: calc(50% - 5px);
+  width: 5px;
+  height: 10px;
+  background: var(--ferrule);
+}
+.breach-rack .breach-battery::before { left: auto; right: 0; }
+.breach-rack .breach-battery::after { left: auto; right: calc(var(--lead) - 5px); }
+.breach-rack .breach-port:not(.breach-danger)::before,
+.breach-rack .breach-lab:not(.breach-live)::before { background: #758894; box-shadow: 0 0 0 1px #000b; }
 .breach-grid {
   grid-area: 1 / 2 / 4 / 3;
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 3px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 2px;
+  border-radius: 5px;
+  background: #01080d;
+  box-shadow: 0 0 0 3px #030b11, 0 0 0 4px #957049, 0 4px 10px #010911aa;
 }
-.breach-panel .breach-tile {
+.breach-panel button.breach-tile {
+  --wire: linear-gradient(90deg, #4b6578, #98aebb 37%, #627e92 85%, #384957);
+  --lens: radial-gradient(circle at 38% 27%, #708695, #152634 35%, #02080e 70%);
+  --glow: transparent;
   position: relative;
   width: 100%;
-  height: auto;
+  min-height: 0;
   aspect-ratio: 1;
   padding: 0;
-  min-height: 0;
-  color: #789098;
-  background: radial-gradient(circle, #173643, var(--ink));
+  border: 0;
+  border-radius: 5px;
+  background: linear-gradient(145deg, #344e62, #162b3e 45%, #0b1828);
+  box-shadow: inset 0 1px #94b1be55, inset 0 -2px #060f19;
+  touch-action: manipulation;
 }
-.breach-panel .breach-live { color: var(--wire); }
-.breach-panel .breach-danger { color: #ff998e; }
-.breach-tile span, .breach-tile::after {
-  position: absolute;
-  background: currentColor;
-  pointer-events: none;
+.breach-panel .breach-tile.breach-live {
+  --wire: linear-gradient(90deg, #25b2c4, #d8ffff 38%, #8bffff 68%, #3dcbd7);
+  --lens: radial-gradient(circle at 42% 34%, #fff, #b3ffff 34%, #4aebf3 70%, #0892ae);
+  --glow: #44eeee94;
 }
-.breach-north, .breach-south { width: 12%; height: 50%; left: 44%; }
-.breach-east, .breach-west { width: 50%; height: 12%; top: 44%; }
-.breach-north { top: 0; }
-.breach-south { bottom: 0; }
-.breach-east { right: 0; }
-.breach-west { left: 0; }
-.breach-panel .breach-tile::after {
-  content: '';
-  inset: 35%;
-  background: var(--ink);
-  border: 3px solid;
+.breach-tile::before,
+.breach-tile::after,
+.breach-tile span,
+.breach-tile span::before { content: ''; position: absolute; pointer-events: none; }
+.breach-tile::before {
+  inset: 8%;
   border-radius: 50%;
+  background:
+    radial-gradient(circle, #152f45 10%, #091724 57%, #050d16 58% 61%, transparent 62% 69%, #07101c 70%),
+    repeating-conic-gradient(#bd975f 0 2deg, #203544 2deg 15deg);
+  box-shadow: 0 0 0 1px #040c15, 0 1px 1px 1px #91a8b54a, inset 0 2px 4px #000a;
 }
-.breach-panel .breach-live::after { background: currentColor; box-shadow: 0 0 10px currentColor; }
-@media (max-width: 500px) {
-  .breach-panel .breach-record { grid-template-columns: 1fr 2fr; gap: .15em; }
+/* Rotate each spoke around the hub so its connector ends exactly at the tile edge. */
+.breach-tile span {
+  top: 0;
+  left: 44%;
+  width: 12%;
+  height: 50%;
+  transform-origin: center bottom;
+  background: var(--wire);
+  box-shadow: 0 0 8px var(--glow);
+}
+.breach-east { transform: rotate(90deg); }
+.breach-south { transform: rotate(180deg); }
+.breach-west { transform: rotate(270deg); }
+.breach-tile span::before {
+  top: 8%;
+  left: -20%;
+  width: 140%;
+  height: 12%;
+  background: var(--ferrule);
+  box-shadow: 0 1px 1px #0009;
+}
+.breach-tile::after {
+  inset: 34%;
+  border-radius: 50%;
+  border: clamp(2px, .54cqi, 3px) solid transparent;
+  background: var(--lens) padding-box, conic-gradient(#ffdfa8, #916335, #e4a667, #714627, #fff1c2, #ffdfa8) border-box;
+  box-shadow: inset 0 0 0 1px #0008, 0 0 0 2px #09141c, 0 0 13px 2px var(--glow), 0 3px 4px #040b13;
+}
+
+.breach-actions { grid-template-columns: 1fr 1fr 2fr; }
+.breach-panel .breach-actions button {
+  min-height: 44px;
+  font-size: .98em;
+  padding-inline: .5em;
+}
+.breach-actions button.breach-confirm {
+  font-weight: 650;
+  color: #241606;
+  border: 1px solid #ffdb98;
+  background: linear-gradient(#fff1cf, #ffda97 56%, #efb961);
+  box-shadow: inset 0 1px #fffbee, inset 0 -2px #b57b37, 0 2px 6px #010812;
+  text-shadow: 0 1px #fff7;
+}
+.breach-panel button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; z-index: 2; }
+@media (hover: hover) {
+  .breach-panel :is(.breach-tile, .breach-record, .breach-confirm):enabled:hover:not(:focus-visible) {
+    filter: brightness(1.16);
+    outline: 1px solid #ffe0a6;
+    outline-offset: -1px;
+  }
+}
+.breach-panel :is(.breach-tile, .breach-record, .breach-confirm):enabled:active {
+  filter: brightness(.89);
+}
+@container (max-width: 480px) {
+  .breach-rack strong { letter-spacing: .01em; text-transform: none; font-size: .82rem; }
+  .breach-panel button.breach-record {
+    grid-template-columns: auto 1fr;
+    padding: .78em 1em;
+    gap: .2em .75em;
+  }
   .breach-signer { text-align: right; }
-  .breach-panel .breach-actions button { padding-inline: .3em; }
+  .breach-revision, .breach-scope { font-size: .93em; }
 }
-@media (max-height: 560px) {
-  .breach-panel .breach-status { min-height: 0; }
-  .breach-panel .breach-copy, .breach-panel .breach-status { margin-block: .35em; }
+@container (max-width: 360px) {
+  .breach-rack strong::before, .breach-rack strong::after { display: none; }
+  .breach-rack strong, .breach-rack .breach-battery { padding-inline: 7px; font-size: .74rem; }
+  .breach-panel .breach-actions button { padding-inline: .23em; font-size: .92em; }
+}
+@container (max-width: 300px) {
+  .breach-rack { grid-template-columns: 1fr 138px 1fr; }
+  .breach-rack strong, .breach-rack .breach-battery { padding-inline: 5px; font-size: .7rem; }
+}
+@media (forced-colors: active) {
+  /* The circuit is drawn with gradients. Erasing them also erases the puzzle. */
+  .breach-panel button.breach-tile { forced-color-adjust: none; }
+  .breach-panel .breach-record[aria-pressed=true] { border: 3px double Highlight; }
+}
+@media (max-height: 760px) {
+  .breach-status { margin-block: .36em; }
+  .breach-copy { margin-block: .3em .65em; }
+  .breach-rack { padding-block: 9px; }
+}
+@media (max-height: 620px) {
+  .breach-status { min-height: 0; }
+  .breach-status, .breach-copy { margin-block: .45em; }
+  .breach-rack { padding-block: 7px; }
 }

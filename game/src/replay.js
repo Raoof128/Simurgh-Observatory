@@ -62,7 +62,11 @@ function guidance(root) {
   brake.setAttribute('role', 'status');
 
   const controls = add('div', 'flight-controls');
-  add('div', 'flight-keys', 'WASD or arrows to steer     /     Hold Space to brake', controls);
+  const hints = add('div', 'flight-keys', '', controls);
+  add('kbd', '', 'WASD', hints);
+  hints.append(' or arrows to steer     /     Hold ');
+  add('kbd', '', 'Space', hints);
+  hints.append(' to brake');
   const pad = add('div', 'flight-pad', '', controls);
   const buttons = [];
   for (const [id, label] of [['up', '↑'], ['left', '←'], ['down', '↓'], ['right', '→'], ['brake', 'Brake']]) {

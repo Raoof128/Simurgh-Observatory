@@ -1,6 +1,6 @@
 // Held keys and fingers have separate lifetimes. Releasing one input must
 // never cancel another finger or a hardware key on the same direction.
-export function createControls(canvas, { active, look, use, map, guide, pause }) {
+export function createControls(canvas, { active, look, use, map, guide, pause, journal }) {
   const keys = new Set();
   const fingers = new Map();
   const held = new Set([
@@ -8,7 +8,7 @@ export function createControls(canvas, { active, look, use, map, guide, pause })
     'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
   ]);
   const shortcuts = new Map([
-    ['KeyE', use], ['KeyM', map], ['KeyV', guide], ['Escape', pause], ['KeyF', toggleLock],
+    ['KeyE', use], ['KeyL', journal], ['KeyM', map], ['KeyV', guide], ['Escape', pause], ['KeyF', toggleLock],
   ]);
   let drag = null;
   let lockWanted = false;

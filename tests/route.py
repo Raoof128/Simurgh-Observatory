@@ -79,6 +79,13 @@ def exercise(page: Page, snapshot: Callable[[str], None]) -> None:
     expect(page.locator("#map")).to_be_visible()
     expect(use).to_be_hidden()
     snapshot("arrival")
+    page.keyboard.press("l")
+    expect(panel).to_contain_text("0 OF 4")
+    page.keyboard.press("Escape")
+    page.keyboard.press("m")
+    expect(panel.locator(".chart-position")).to_be_attached()
+    snapshot("map")
+    page.keyboard.press("Escape")
 
     # Wait for the proximity prompt instead of assuming hardware-specific FPS.
     page.keyboard.down("w")
@@ -194,6 +201,10 @@ def exercise(page: Page, snapshot: Callable[[str], None]) -> None:
         if station == "rail":
             snapshot("logs")
         panel.locator("#close").click()
+    page.locator("#journal").click()
+    expect(panel.locator("details.entry")).to_have_count(4)
+    expect(panel).to_contain_text("At her own pace")
+    panel.locator("#close").click()
     visit("main")
     scene("solved")
     print("All three outcomes, four logs and persistent completion passed", flush=True)

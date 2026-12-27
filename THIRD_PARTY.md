@@ -12,6 +12,10 @@ The [case extract](plan/evidence/last-slot.json) contains selected event fields 
 
 The [capacity](plan/evidence/capacity-replay.json) and [continuity](plan/evidence/continuity-replay.json) files are offline replay summaries. The [reproduction notes](plan/BUILD-PLAN.md#scope-of-the-checks) identify the commands and the pinned research revision. Project Simurgh publishes its software under the [GNU Affero General Public License v3](https://github.com/Raoof128/Project-Simurgh/blob/e1c859d6b2cc6869cae66edc864fbef92e590b3d/LICENSE). This game includes the selected results and summaries. The research software itself stays upstream.
 
+## Type
+
+The game includes the [Outfit Latin variable font](game/type/README.md), copyright 2021 The Outfit Project Authors, under the [SIL Open Font License 1.1](game/type/OFL.txt).
+
 ## Art and sound
 
 The [art register](plan/art/REFERENCES.md) credits the generated concept plates and links to the artists studied during development. The [sound credits](plan/audio/README.md) describe the synthetic speech, score, effects and pre-existing flight audio.

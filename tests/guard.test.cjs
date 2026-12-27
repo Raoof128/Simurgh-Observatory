@@ -52,7 +52,7 @@ test('offline page loads deferred dependencies in order and restricts network ac
     if (name === 'img-src') allowed.push('data:');
     assert.ok(sources.every(source => allowed.includes(source)), 'Review CSP directive ' + name);
   }
-  for (const name of ['script-src', 'style-src', 'img-src', 'media-src']) {
+  for (const name of ['script-src', 'style-src', 'img-src', 'media-src', 'font-src']) {
     assert.ok(rules.get(name)?.includes("'self'"), 'Missing local ' + name);
   }
   const scripts = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)];
@@ -64,9 +64,13 @@ test('offline page loads deferred dependencies in order and restricts network ac
   }), ['plan/prototype/model.js', 'plan/evidence/record.js', 'plan/prototype/archive.js',
     'plan/prototype/sound.js', bundle]);
   const refs = [...html.matchAll(/\b(?:src|href|poster)=["']([^"']+)["']/gi)].map(m => m[1]);
-  for (const name of ['game/style.css', 'game/breach.css', 'game/mission.css',
+  for (const name of ['game/style.css', 'game/breach.css', 'game/mission.css', 'game/chart.css', 'game/replay.css',
     'plan/intro/Flight.mp4', 'plan/intro/Title.jpg', 'plan/prototype/index.html']) assert.ok(refs.includes(name), name);
+  assert.equal(refs.filter(ref => ref === '#rose').length, 2);
+  assert.match(html, /<symbol id="rose"/);
   for (const ref of refs) {
+    // Both compass emblems reference this document's inline SVG definition.
+    if (ref === '#rose') continue;
     local(ref);
     if (!ref.endsWith('.css')) continue;
     const css = read(ref);
@@ -75,6 +79,12 @@ test('offline page loads deferred dependencies in order and restricts network ac
       local(path.posix.join(path.posix.dirname(ref), url));
     }
   }
+});
+
+test('the HUD uses the packaged typeface with its distribution license', () => {
+  assert.match(read('game/style.css'), /url\('type\/Outfit\.woff2'\)/);
+  assert.equal(fs.readFileSync(local('game/type/Outfit.woff2')).subarray(0,4).toString(), 'wOF2');
+  assert.match(read('game/type/OFL.txt'), /SIL OPEN FONT LICENSE/i);
 });
 
 test('shipped game and linked notices match a clean in-memory build with no external imports', () => {
