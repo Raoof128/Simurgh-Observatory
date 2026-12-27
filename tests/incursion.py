@@ -68,6 +68,10 @@ def exercise(page: Page, reduced: bool) -> None:
         expect(page.locator("#use")).to_be_visible()
         page.keyboard.press("e")
         expect(panel).to_be_visible()
+        if station in ("main", "gate", "archive"):
+            # The panel waits for the finger, but never in reduced motion.
+            waits = expect(panel).not_to_have_class if reduced else expect(panel).to_have_class
+            waits(re.compile(r"\bpressed\b"))
 
     def act(*actions: str) -> None:
         for name in actions:

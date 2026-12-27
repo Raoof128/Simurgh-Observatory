@@ -184,6 +184,13 @@ export function createWorld(canvas, lowQuality = false) {
       terminals.update(state, lanes, targetId ?? null);
     }
 
+    // Send the finger to the key. True means it will land, so a panel can wait
+    // for it. Without a hand on the way, the console answers alone.
+    function interact(id, reduced) {
+      const landing = !reduced && hands.use(terminals.anchors[id]);
+      return terminals.press(id, landing, reduced) && landing;
+    }
+
     function advance(time, step, reduced) {
       const ambient = reduced ? 0 : time;
       const light = mood.update(step, state.scene, locked, reduced);
@@ -205,6 +212,7 @@ export function createWorld(canvas, lowQuality = false) {
       const gait = follow(step, player, yaw, talking, camera.aspect, 1.52);
       vega.animate(time, step, gait, talking);
       hands.update(time, step, reduced ? 0 : speed, true);
+      terminals.tick(step);
       advance(time, step, reduced);
       optics.draw(camera, lowQuality);
     }
@@ -224,7 +232,11 @@ export function createWorld(canvas, lowQuality = false) {
       inspector.updateProjectionMatrix();
       inspector.updateMatrixWorld();
       if (!disposed) {
-        advance(time, THREE.MathUtils.clamp(dt, 0, .1), reduced);
+        const step = THREE.MathUtils.clamp(dt, 0, .1);
+        // A press that began before the panel opened still runs to its end.
+        hands.update(time, step, 0, true);
+        terminals.tick(step);
+        advance(time, step, reduced);
         const figure = vega.root.visible, props = camera.visible;
         vega.root.visible = camera.visible = false;
         optics.draw(inspector, lowQuality);
@@ -236,7 +248,7 @@ export function createWorld(canvas, lowQuality = false) {
     }
 
     const settled = () => mood.settled(state.scene, locked) && instrument.settled() && flock.settled();
-    return { render, inspect, configure, snapMood: mood.snap, settled, resize, interact: hands.use, dispose, renderer, camera, resetVega, environment: environment.texture };
+    return { render, inspect, configure, snapMood: mood.snap, settled, resize, interact, dispose, renderer, camera, resetVega, environment: environment.texture };
   } catch (error) {
     dispose();
     throw error;
