@@ -84,6 +84,36 @@ test('incompatible colour and depth sample counts fall back to single-sample HDR
   optics.dispose();
 });
 
+test('Low frees the lunar shadow target once and High can allocate it again', () => {
+  const scene = new THREE.Scene();
+  const lighting = createLunarLight(scene);
+  const sun = scene.children.find(node => node.isDirectionalLight);
+  const { shadow } = sun;
+  const released = [];
+  // WebGLShadowMap allocates a fresh target on the first High draw with a null map.
+  function highDraw() {
+    lighting.quality(false);
+    assert.ok(sun.castShadow);
+    assert.equal(shadow.map, null);
+    const target = new THREE.WebGLRenderTarget(shadow.mapSize.x, shadow.mapSize.y);
+    target.addEventListener('dispose', () => released.push(target));
+    shadow.map = target;
+    return target;
+  }
+  const first = highDraw();
+  lighting.quality(false);
+  assert.equal(shadow.map, first);
+  assert.equal(released.length, 0);
+  lighting.quality(true);
+  assert.equal(released.length, 1);
+  assert.equal(shadow.map, null);
+  lighting.quality(true);
+  assert.equal(released.length, 1);
+  const second = highDraw();
+  shadow.dispose();
+  assert.deepEqual(released, [first, second]);
+});
+
 test('the active strip follows the route and both detail levels lose power at shutdown', () => {
   const scene = new THREE.Scene();
   const lighting = createLunarLight(scene);

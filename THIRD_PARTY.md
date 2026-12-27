@@ -2,7 +2,7 @@
 
 ## Runtime and build
 
-The offline game includes [Three.js r180](https://github.com/mrdoob/three.js/tree/r180) and its RoomEnvironment, Reflector, RoundedBoxGeometry and BufferGeometryUtils add-ons. Copyright © 2010–2025 three.js authors. Keep the [MIT license](game/THREE-LICENSE.txt) and the notices generated alongside the bundle with distributed copies.
+The offline game includes [Three.js r180](https://github.com/mrdoob/three.js/tree/r180) and its RoomEnvironment, Reflector, RoundedBoxGeometry and BufferGeometryUtils add-ons. The lunar lights also use RectAreaLightUniformsLib and RectAreaLightTexturesLib. Copyright © 2010–2025 three.js authors. Keep the [MIT license](game/THREE-LICENSE.txt) and the [bundled notices](game/dist/game.js.LEGAL.txt) with distributed copies.
 
 [esbuild 0.25.12](https://github.com/evanw/esbuild/tree/v0.25.12) compiles the bundle. The [MIT-licensed build tool](https://github.com/evanw/esbuild/blob/v0.25.12/LICENSE.md) is a development dependency. Exact npm versions and integrity values appear in [package-lock.json](package-lock.json).
 

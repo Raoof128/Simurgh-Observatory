@@ -150,6 +150,31 @@ test('the gate is open whenever a report crosses it', async () => {
   }
 });
 
+test('closed and waiting gates open for crossings, then return to the selected pose', async () => {
+  const { createMotion, CH, pose, REPORTS } = await load();
+  const late = trial('LATE', 2), extra = reach(toQueue.slice(0, -1)), contain = reach(toContain);
+  for (const [state, action, side, report] of [
+    [late, 'MIDDLE', 0, 'A'], [late, 'MIDDLE', 1, 'A'],
+    [extra, 'QUEUE', 1, 'A'], [extra, 'QUEUE', 1, 'B'],
+    [contain, 'IGNORE', 2, 'A'], [contain, 'ISOLATE', 2, 'B'],
+  ]) {
+    const host = ({ wings, spine }) => side === 2 ? spine : wings[side];
+    const motion = createMotion(), target = host(await show(model.step(state, action)));
+    motion.aim(host(await show(state)));
+    motion.aim(target);
+    const where = `${action} host ${side} report ${report}`;
+    let crossed = false;
+    while (motion.advance(1 / 120)) {
+      const travel = motion.values[CH.travel + REPORTS.indexOf(report)];
+      if (travel <= 1.15 || travel >= 1.6) continue;
+      crossed = true;
+      assert.ok(motion.values[CH.gate] > .8, `${where} at ${travel}`);
+    }
+    assert.ok(crossed, where);
+    assert.deepEqual(motion.values, pose(target), where);
+  }
+});
+
 test('rapid stepping and rewinding always end on the selected record', async () => {
   const { createMotion, pose } = await load();
   for (const side of [0, 1]) {

@@ -1,10 +1,90 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { getEventListeners } = require('node:events');
 
 const deck = () => import('../game/src/chart.js');
 const moon = () => import('../game/src/lunar-chart.js');
 // The room left for the plan on a desk, a large desk, a tablet, a phone and a phone on its side.
 const faces = [['wide', 1280, 612, 16], ['wide', 1920, 945, 20], ['wide', 1024, 660, 16], ['tall', 390, 535, 16], ['short', 844, 328, 16]];
+
+// Model the panel's replaceChildren calls without firing resize or key events
+// between touch visits. The actual chart still builds and steers its buttons.
+function chartPanel(t) {
+  class Element extends EventTarget {
+    children = [];
+    dataset = {};
+    style = {};
+    classList = { toggle: () => {} };
+    clientWidth = 1280;
+    clientHeight = 612;
+    offsetWidth = 100;
+    isConnected = true;
+    append(...items) { this.children.push(...items); }
+    replaceChildren(...items) {
+      for (const child of this.children) if (typeof child === 'object') child.isConnected = false;
+      this.children = items;
+      this.changed?.();
+    }
+    setAttribute() {}
+    set innerHTML(_) { this.replaceChildren(new Element()); }
+    get firstElementChild() { return this.children[0]; }
+    get lastElementChild() { return this.children.at(-1); }
+    getBoundingClientRect() { return { left: 0, top: 0, width: this.clientWidth, height: this.clientHeight }; }
+    closest() { return null; }
+    focus() {
+      document.activeElement?.dispatchEvent(new Event('blur'));
+      document.activeElement = this;
+      this.dispatchEvent(new Event('focus'));
+    }
+  }
+  const doc = Object.assign(new EventTarget(), {
+    createElement: () => new Element(), createElementNS: () => new Element(),
+  });
+  const globals = {
+    document: doc,
+    getComputedStyle: () => ({ fontSize: '16px' }),
+    ResizeObserver: class { observe() {} disconnect() {} },
+    MutationObserver: class {
+      constructor(run) { this.run = run; }
+      observe(node) { this.node = node; node.changed = this.run; }
+      disconnect() { delete this.node.changed; }
+    },
+  };
+  for (const [name, value] of Object.entries(globals)) {
+    const prior = Object.getOwnPropertyDescriptor(globalThis, name);
+    Object.defineProperty(globalThis, name, { value, configurable: true });
+    t.after(() => prior ? Object.defineProperty(globalThis, name, prior) : delete globalThis[name]);
+  }
+  return new Element();
+}
+
+test('arrow navigation replaces a stationary pointer preview and travels to the described place', async t => {
+  const { renderChart, deckView } = await deck(), content = chartPanel(t);
+  let chosen;
+  renderChart(content, { player: { x: 0, z: 3.35 }, yaw: 0, target: 'main', found: new Set(), reduced: true,
+    jump: id => { chosen = id; } });
+  const [stage, detail] = content.firstElementChild.children;
+  const { x, y } = deckView(1280, 612).places.find(place => place.id === 'fuel');
+  stage.dispatchEvent(Object.assign(new Event('pointermove'), { clientX: x, clientY: y, pointerType: 'mouse' }));
+  const description = () => detail.children[1].textContent;
+  assert.equal(description(), 'Fuel pumps');
+  for (const place of ['Main console', 'Window rail']) {
+    document.dispatchEvent(Object.assign(new Event('keydown'), { key: 'ArrowUp' }));
+    assert.equal(description(), place);
+  }
+  document.activeElement.dispatchEvent(new Event('click'));
+  assert.equal(chosen, 'rail');
+});
+
+test('touch-only visits release the document listener as soon as the panel replaces the map', async t => {
+  const { renderChart } = await deck(), content = chartPanel(t);
+  for (let i = 0; i < 3; i++) {
+    renderChart(content, { player: { x: 0, z: 3.35 }, yaw: 0, target: 'main', found: new Set(), reduced: true });
+    assert.equal(getEventListeners(document, 'keydown').length, 1);
+    content.replaceChildren();
+    assert.equal(getEventListeners(document, 'keydown').length, 0);
+  }
+});
 
 test('the lens keeps starboard to the right, the hangar below and height above', async () => {
   const { lens } = await deck();

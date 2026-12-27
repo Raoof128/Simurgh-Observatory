@@ -489,8 +489,9 @@ export function createLunarHabitat(scene) {
     const index = stages.indexOf(phase);
     // Re-entering a completed mission starts powered down. Only the actual
     // transition plays the physical removal, once, on the supplied clock.
+    const restoringShutdown = index === 3 && lastPhase < 0;
     if (index === 3 && (lastPhase !== 3 || reduced)) {
-      cutoff = reduced || lastPhase < 0 ? t - 2 : t;
+      cutoff = reduced || restoringShutdown ? t - 2 : t;
     }
     lastPhase = index;
     const elapsed = index === 3 ? Math.max(0, t - cutoff) : 0;
@@ -508,7 +509,8 @@ export function createLunarHabitat(scene) {
     emission.power = 1 - dark;
     emission.pulse = pulse;
     optics.update(t, emission.power, reduced);
-    interiors.update(t, phase, reduced);
+    // The initial relay preview also primed the bays. Skip their fade on re-entry.
+    interiors.update(t, phase, reduced || restoringShutdown);
     if (index === 2) latch.color.multiplyScalar(1.9 * pulse);
     for (let i = 0; i < 3; i++) {
       if (index === i) routes[i].color.copy(trace).multiplyScalar(2.25 * pulse);

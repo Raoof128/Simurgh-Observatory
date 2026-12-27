@@ -243,49 +243,56 @@ export function createOptics(renderer, scene) {
   function compile(camera, low) {
     if (low) return renderer.compile(scene, camera);
     if (!targets) allocate();
-    renderer.setRenderTarget(targets.hdr);
-    renderer.compile(scene, camera);
-    for (const material of [extract, blur, shafts]) {
-      quad.material = material;
+    const previous = renderer.getRenderTarget();
+    try {
+      renderer.setRenderTarget(targets.hdr);
+      renderer.compile(scene, camera);
+      for (const material of [extract, blur, shafts]) {
+        quad.material = material;
+        renderer.compile(quad, view);
+      }
+      renderer.setRenderTarget(null);
+      quad.material = finish;
       renderer.compile(quad, view);
+    } finally {
+      renderer.setRenderTarget(previous);
     }
-    renderer.setRenderTarget(null);
-    quad.material = finish;
-    renderer.compile(quad, view);
   }
   // Draw a few meshes into one pixel, whether or not they are in view. Their
   // geometry, textures and pipeline are then ready before anyone looks there.
   function rehearse(camera, low, meshes) {
-    const { mask } = camera.layers, hidden = [], corner = new THREE.Vector4();
-    for (const mesh of meshes) {
-      for (let object = mesh; object; object = object.parent) {
-        if (!object.visible) hidden.push(object);
-        object.visible = true;
-      }
-      mesh.layers.enable(WARM);
-    }
-    const culled = meshes.map(mesh => mesh.frustumCulled);
-    for (const mesh of meshes) mesh.frustumCulled = false;
-    camera.layers.set(WARM);
     const target = low ? null : targets.hdr;
-    if (target) {
-      corner.copy(target.viewport);
-      target.viewport.set(0, 0, 1, 1);
-    } else {
-      renderer.getViewport(corner);
-      renderer.setViewport(0, 0, 1, 1);
+    const previous = renderer.getRenderTarget(), corner = new THREE.Vector4();
+    if (target) corner.copy(target.viewport);
+    else renderer.getViewport(corner);
+    const { mask } = camera.layers, hidden = [];
+    const saved = meshes.map(mesh => ({ mesh, mask: mesh.layers.mask, culled: mesh.frustumCulled }));
+    try {
+      for (const mesh of meshes) {
+        for (let object = mesh; object; object = object.parent) {
+          if (!object.visible) hidden.push(object);
+          object.visible = true;
+        }
+        mesh.layers.enable(WARM);
+        mesh.frustumCulled = false;
+      }
+      camera.layers.set(WARM);
+      if (target) target.viewport.set(0, 0, 1, 1);
+      else renderer.setViewport(0, 0, 1, 1);
+      renderer.setRenderTarget(target);
+      renderer.render(scene, camera);
+    } finally {
+      // Play can continue after a failed warm-up, using this same camera.
+      camera.layers.mask = mask;
+      for (const { mesh, mask, culled } of saved) {
+        mesh.layers.mask = mask;
+        mesh.frustumCulled = culled;
+      }
+      for (const object of hidden) object.visible = false;
+      if (target) target.viewport.copy(corner);
+      else renderer.setViewport(corner);
+      renderer.setRenderTarget(previous);
     }
-    renderer.setRenderTarget(target);
-    renderer.render(scene, camera);
-    renderer.setRenderTarget(null);
-    if (target) target.viewport.copy(corner);
-    else renderer.setViewport(corner);
-    camera.layers.mask = mask;
-    meshes.forEach((mesh, i) => {
-      mesh.layers.disable(WARM);
-      mesh.frustumCulled = culled[i];
-    });
-    for (const object of hidden) object.visible = false;
   }
   function dispose() {
     release();

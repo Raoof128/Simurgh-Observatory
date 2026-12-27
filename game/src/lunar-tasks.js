@@ -17,7 +17,7 @@ const switches = [
   ['L_LOCAL', 'Local power', 'local'],
 ];
 
-// A forged order, an authentic duplicate and an old sample are different
+// An unauthorised order, an authentic duplicate and an old sample are different
 // failures. Keep the choices and the evidence used to judge them together.
 const records = [
   ['L_AMBER', 'Amber · signed locally · 48 · open', 'amber', 48],
@@ -28,7 +28,7 @@ const records = [
 ];
 
 const coreSteps = [
-  ['L_SEAL', 'Seal the log', 'The log is sealed. It ties the forged reconnect order to Vesper.'],
+  ['L_SEAL', 'Seal the log', 'The log is sealed. It ties the unauthorised reconnect order to Vesper.'],
   ['L_VAULT', 'Copy to cold storage', 'Copy verified. The crew’s voices and the signed log are safe. The copy cannot answer you.'],
   ['L_TRIP', 'Isolate rack power', 'Rack isolated. Air pumps on local power. The battery is the only thing keeping Vesper awake.'],
 ];
@@ -206,7 +206,6 @@ export function createLunarTasks() {
       button(actions, 'L_STOP', 'Pull Vesper’s battery', 'primary');
       lastWords.id = 'lunar-last';
       warning.id = 'lunar-warning';
-      controls.get('L_STOP').setAttribute('aria-describedby', 'lunar-last lunar-warning');
     }
     button(actions, 'L_HINT', 'Hint');
     button(actions, 'L_RESET', 'Reset this panel');
@@ -231,9 +230,13 @@ export function createLunarTasks() {
           controls.get(action).textContent = name + (i < state.step ? ' · done' : '');
         }
         const unlocked = state.step === coreSteps.length;
-        controls.get('L_STOP').disabled = !unlocked;
+        const pull = controls.get('L_STOP');
         reading.textContent = unlocked ? 'Battery live · latch open' : 'Mains live · battery locked';
         lastWords.hidden = warning.hidden = !unlocked;
+        // A direct ARIA reference can announce hidden text before the latch opens.
+        if (unlocked) pull.setAttribute('aria-describedby', lastWords.id + ' ' + warning.id);
+        else pull.removeAttribute('aria-describedby');
+        pull.disabled = !unlocked;
       }
     }
     refresh();

@@ -225,13 +225,15 @@ function fissures(shared) {
   const next = sequence(2027), position = [], strand = [], index = [];
   function branch(x, y, heading, reach, width, start, depth) {
     const steps = Math.ceil(reach / 1.1);
-    let px = x, py = y, a = heading;
+    let px = x, py = y, a = heading, previous;
     for (let i = 0; i <= steps; i++) {
       const t = i / steps, half = 2.4 * width * Math.pow(1 - t, .7) * (.6 + .8 * next()) + .03;
       const nx = Math.cos(a), ny = -Math.sin(a), k = position.length / 3;
       position.push(px + nx * half, py + ny * half, 0, px - nx * half, py - ny * half, 0);
       strand.push(start + reach * t, 1, start + reach * t, -1);
-      if (i < steps) index.push(k, k + 1, k + 2, k + 2, k + 1, k + 3);
+      // Child branches append their own pairs before this branch resumes.
+      if (i) index.push(previous, previous + 1, k, k, previous + 1, k + 1);
+      previous = k;
       if (depth && i > 1 && i < steps - 3 && next() < .10) {
         branch(px, py, a + (next() < .5 ? -1 : 1) * (.5 + .6 * next()), reach * (1 - t) * .55, half * .7, start + reach * t, depth - 1);
       }

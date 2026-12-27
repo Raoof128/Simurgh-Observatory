@@ -203,6 +203,7 @@ export function createReplay(renderer, environment, audio, onDock, still, destin
 
   const keys = new Set(), fingers = new Map();
   let session, phase = 'off', delivered = false, drawable = false;
+  let resizePending = false;
   let enginePower = null, brakeHeard = false;
   let lastBank = 0;
 
@@ -306,7 +307,8 @@ export function createReplay(renderer, environment, audio, onDock, still, destin
     setText(ui.range.figure, String(Math.ceil(f.range)));
     // Round up so a speed just above clearance never reads as safe.
     setText(ui.speed.figure, (Math.ceil(f.speed * 10) / 10).toFixed(1));
-    setText(ui.speed.call, fix.safe ? 'Safe to dock' : 'Dock below ' + route.limit + ' m/s');
+    setText(ui.speed.call, !fix.safe ? 'Dock below ' + route.limit + ' m/s' :
+      fix.aligned ? 'Safe to dock' : 'Speed safe');
     setText(ui.course, fix.course);
     setText(ui.brake, !capture ? 'Brake at ' + route.brakeAt + ' m' :
       !f.range ? (fix.safe ? 'Speed safe' : 'Too fast') :
@@ -386,6 +388,7 @@ export function createReplay(renderer, environment, audio, onDock, still, destin
     camera.aspect = Math.max(1, window.innerWidth) / Math.max(1, window.innerHeight);
     camera.fov = clamp(64 + (1.2 - camera.aspect) * 35, 64, 95);
     camera.updateProjectionMatrix();
+    resizePending = true;
   }
   // Build the cockpit's shaders together. The pilot can still begin at once.
   async function ready() {
@@ -395,8 +398,15 @@ export function createReplay(renderer, environment, audio, onDock, still, destin
     drawable = true;
   }
   function frame(time, dt) {
-    if (!session || document.hidden || root.hidden || phase === 'paused') return;
+    if (!session || document.hidden || root.hidden) return;
+    if (phase === 'paused') {
+      // Resizing clears the drawing buffer. Restore the frozen view without ticking the instruments.
+      if (resizePending) renderer.render(scene, camera);
+      resizePending = false;
+      return;
+    }
     if (!drawable && phase !== 'flying') return;
+    resizePending = false;
     const f = flight;
     const step = Number.isFinite(dt) ? clamp(dt, 0, .1) : 0;
     if (phase === 'flying') {

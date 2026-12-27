@@ -184,3 +184,96 @@ test('touch entry never captures, and swiping works alongside the movement pad',
   send(win, 'pointercancel', { pointerId: 4 });
   assert.equal(controls.update(.1, 0).dz, 0);
 });
+
+test('a swipe can begin while the mouse lock is still being released', t => {
+  const { controls, doc, canvas, state, win, changeLock, press, relative } = setup(t);
+  controls.resume();
+  changeLock(canvas);
+  let exits = 0;
+  doc.exitPointerLock = () => { exits++; };
+  press(canvas, 'touch', 3);
+  assert.equal(exits, 1);
+  relative(70, 20);
+  const swipe = x => send(win, 'pointermove', { pointerId: 3, pointerType: 'touch', clientX: x, clientY: 10 });
+  swipe(15);
+  assert.equal(state.turns.length, 0);
+  changeLock(null);
+  swipe(20);
+  assert.deepEqual(state.turns, [[-.06, 0]]);
+  assert.equal(state.pauses, 0);
+  send(win, 'pointerup', { pointerId: 3 });
+  swipe(30);
+  assert.equal(state.turns.length, 1);
+});
+
+test('cancelling a swipe before lock release leaves no drag behind', t => {
+  const { controls, doc, canvas, state, win, changeLock, press } = setup(t);
+  controls.resume();
+  changeLock(canvas);
+  doc.exitPointerLock = () => {};
+  press(canvas, 'touch', 3);
+  send(win, 'pointercancel', { pointerId: 3 });
+  changeLock(null);
+  send(win, 'pointermove', { pointerId: 3, pointerType: 'touch', clientX: 25, clientY: 5 });
+  assert.deepEqual(state.turns, []);
+});
+
+test('keyboard and assistive pad clicks take one bounded step, independent of frame rate', t => {
+  const { controls, forward, state, win, press } = setup(t, false);
+  const click = () => send(forward, 'click', { detail: 0 });
+  click();
+  const first = controls.update(.1, 0).dz;
+  assert.ok(first < 0);
+  assert.equal(controls.update(.1, 0).dz, 0);
+  click();
+  const steps = Array.from({ length: 5 }, () => controls.update(.03, 0).dz);
+  assert.ok(Math.abs(steps.reduce((sum, dz) => sum + dz, 0) - first) < 1e-9);
+  assert.equal(steps[4], 0);
+  press(forward, 'touch', 7);
+  assert.equal(controls.update(.1, 0).dz, first);
+  send(win, 'pointerup', { pointerId: 7 });
+  send(forward, 'click', { detail: 1 });
+  assert.equal(controls.update(.1, 0).dz, 0);
+  click();
+  controls.reset();
+  assert.equal(controls.update(.1, 0).dz, 0);
+  state.active = false;
+  click();
+  state.active = true;
+  assert.equal(controls.update(.1, 0).dz, 0);
+});
+
+test('a cancelled event-only request drains its error before the next capture', t => {
+  const { controls, doc, canvas, state, changeLock, relative } = setup(t);
+  controls.resume();
+  controls.reset();
+  controls.resume();
+  controls.resume();
+  assert.equal(state.attempts, 1);
+  send(doc, 'pointerlockerror');
+  assert.equal(state.attempts, 2);
+  changeLock(canvas);
+  relative(5, 10);
+  assert.equal(state.turns.length, 1);
+  assert.equal(doc.pointerLockElement, canvas);
+});
+
+test('an event-only grant can serve a resumed deck, but a later reset drops a queued retry', t => {
+  const { controls, doc, canvas, state, changeLock, relative } = setup(t);
+  controls.resume();
+  controls.reset();
+  controls.resume();
+  changeLock(canvas);
+  relative(5, 10);
+  assert.equal(state.turns.length, 1);
+  assert.equal(state.attempts, 1);
+  controls.reset();
+  controls.resume();
+  controls.reset();
+  controls.resume();
+  controls.reset();
+  send(doc, 'pointerlockerror');
+  assert.equal(state.attempts, 2);
+  controls.resume();
+  assert.equal(state.attempts, 3);
+});

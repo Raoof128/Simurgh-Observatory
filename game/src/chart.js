@@ -521,7 +521,8 @@ export function openChart(content, { kind, view, art, places, player, yaw, first
       .map(t => [player.x + (x - player.x) * t, player.z + (z - player.z) * t, .3 * length * 2 * t * (1 - t)]);
     course.setAttribute('d', pen(now.at).line(points));
   }
-  const settle = () => show(hover ?? held ?? first);
+  // A focused button owns Enter. A parked pointer must not describe another stop.
+  const settle = () => show(held ?? hover ?? first);
 
   for (const place of places) {
     const item = add(marks, 'button', 'chart-place ' + place.state);
@@ -543,9 +544,10 @@ export function openChart(content, { kind, view, art, places, player, yaw, first
     item.addEventListener('click', () => jump(place.id));
     item.addEventListener('focus', () => {
       held = place.id;
+      hover = null;
       settle();
       const spot = spots.get(place.id);
-      if (!hover) lean((spot.x / now.w - .5) * 1.4, (spot.y / now.h - .5) * 1.4);
+      lean((spot.x / now.w - .5) * 1.4, (spot.y / now.h - .5) * 1.4);
     });
     item.addEventListener('blur', () => { held = null; settle(); });
     buttons.set(place.id, item);
@@ -616,23 +618,32 @@ export function openChart(content, { kind, view, art, places, player, yaw, first
 
   content.replaceChildren(chart);
   lay();
-  const watch = new ResizeObserver(() => { if (chart.isConnected) lay(); else watch.disconnect(); });
+  const watch = new ResizeObserver(() => { if (chart.isConnected) lay(); });
   watch.observe(chart);
 
   // Arrow keys work from anywhere on this face. The first press picks up the
   // place already described, and Tab still visits every open place in order. A
   // click on the plate drops focus to the page, so the page has to listen.
   const host = content.closest('dialog');
-  document.addEventListener('keydown', function steer(event) {
-    if (!chart.isConnected) return document.removeEventListener('keydown', steer);
-    if (host && !host.open) return;
+  function steer(event) {
+    if (!chart.isConnected || (host && !host.open)) return;
     const step = arrows[event.key];
     if (!step || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
     event.preventDefault();
     const open = now.places.filter(({ id }) => !byId.get(id).disabled);
     const next = held ? neighbour(open, spots.get(held), ...step)?.id : byId.get(first).disabled ? open[0]?.id : first;
     if (next) buttons.get(next).focus();
+  }
+  document.addEventListener('keydown', steer);
+  // Replacing the panel contents can happen before the first resize, and a
+  // touch player may never press another key to release a detached chart.
+  const lifetime = new MutationObserver(() => {
+    if (chart.isConnected) return;
+    document.removeEventListener('keydown', steer);
+    watch.disconnect();
+    lifetime.disconnect();
   });
+  lifetime.observe(content, { childList: true });
 }
 
 export function renderChart(content, { player, yaw, target, near, found, breach, jump, reduced }) {

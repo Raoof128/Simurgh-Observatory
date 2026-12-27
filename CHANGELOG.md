@@ -2,6 +2,15 @@
 
 [Play and build instructions](README.md) · [Research sources](RESEARCH.md) · [Artwork comparison](Art-review.html)
 
+## Version 1.0.0 · 28 December 2026
+
+- **Flight.** Docking clearance requires safe speed and alignment. The cockpit redraws when you resize a paused flight. Turning the screen while docked on the Moon now updates the lunar camera before you step out.
+- **Vega.** She stays in view as you walk in portrait mode and makes room near the Main console. Select the missing window recording in the log to hear her clue.
+- **Navigation.** Map details follow keyboard focus. At 150% text size, the Main console label leaves room to tap the Orrery. Touching the view on a laptop brings back the movement pad. Keyboard activation of a pad button takes one short step.
+- **Accessibility.** The game remembers your motion preference while the device requests reduced motion. The battery button reveals Vesper’s last message to assistive technology only after isolation.
+- **Investigation.** Reports wait for the animated gates to open. The lunar log identifies the difference between a genuine signature and permission to reconnect.
+- **Recovery.** Losing 3D support during the film pauses playback and gives the fixed-view edition focus. Failed graphics preparation restores the rendering state. Closing a map releases its controls, and lowering detail frees the lunar shadow buffer.
+
 ## 27 December 2026
 
 ### First-person mouse controls

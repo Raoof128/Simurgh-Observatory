@@ -160,3 +160,55 @@ test('shoulder stays ahead through a straight walk and sprint, even at 30 Hz', (
     }
   }
 });
+
+test('the station keeps Vega in portrait while switching from idle to walking and sprinting', async () => {
+  const { createDeckFollower, framing } = await import('../game/src/world.js');
+  for (const aspect of [.42, .46, 9 / 16, .65, 1.78]) for (const hz of [30, 60, 120]) {
+    const fov = Math.min(90, Math.max(61, 61 + (1.6 - aspect) * 25));
+    const frame = framing(aspect, fov);
+    const edge = Math.tan(fov * Math.PI / 360) * aspect;
+    const root = new Group(), player = point(3, 4.8);
+    root.position.set(player.x + frame.offset, 0, player.z - frame.lead);
+    const follow = createDeckFollower(root);
+    for (let i = 0; i < hz; i++) follow(1 / hz, player, 0, false, frame);
+    assert.ok(Math.abs(root.position.x - player.x - frame.offset) < .06);
+    assert.ok(Math.abs(player.z - root.position.z - frame.lead) < .1);
+    for (let i = 0; i < hz * 1.5; i++) {
+      move(player, 0, -(i < hz / 2 ? 2.8 : 4.6) / hz);
+      follow(1 / hz, player, 0, false, frame);
+      const offset = root.position.x - player.x;
+      const lead = player.z - root.position.z;
+      assert.ok(offset > 0 && offset < lead * edge, JSON.stringify({ aspect, hz, i, offset, lead }));
+      assert.ok(clear(root.position, player));
+    }
+    // Looking straight ahead on a narrow screen must not trigger a glance
+    // that pins Vega to the closer walking position when the player stops.
+    for (let i = 0; i < 2 * hz; i++) follow(1 / hz, player, 0, false, frame);
+    assert.ok(Math.abs(root.position.x - player.x - frame.offset) < .06);
+    assert.ok(Math.abs(player.z - root.position.z - frame.lead) < .1);
+    assert.equal(root.userData.pilot.looking, false);
+    const yaw = Math.atan2(player.x - root.position.x, player.z - root.position.z);
+    follow(1 / hz, player, yaw, true, frame);
+    assert.equal(root.userData.pilot.looking, true);
+  }
+});
+
+test('Vega steps aside when the player strafes into her at Main', () => {
+  for (const side of [-1, 1]) {
+    const root = new Group(), player = point(0, 3.35);
+    root.position.set(side * 1.04, 0, 1.83);
+    const follow = createFollower(root);
+    for (let i = 0; i < 465; i++) {
+      if (i >= 60 && i < 150) move(player, 0, -2.8 / 60);
+      if (i >= 150 && i < 165) move(player, side * 2.8 / 60, 0);
+      const old = root.position.clone();
+      const speed = follow(1 / 60, player, 0, false, 1.78, 1.52);
+      assert.ok(speed <= 4.6 && clear(old, root.position));
+      if (i >= 225) {
+        const d = Math.hypot(player.x - root.position.x, player.z - root.position.z);
+        assert.ok(d > .64 && d < 1.9, JSON.stringify({ side, i, d }));
+        assert.ok(clear(player, root.position));
+      }
+    }
+  }
+});

@@ -303,16 +303,22 @@ export function createHud({ panel, reduced }, doc = document) {
   }
   function stage(text, total) {
     const { step, place } = stepView(text, total);
-    $('stage').replaceChildren(...(step ? [element('b', '', step), ', '] : []), place, range);
+    $('stage').replaceChildren(...(step ? [element('b', '', step), ', '] : []), place, ...(goal ? [range] : []));
   }
 
   // The window, the interface scale and the pointer decide the arrangement. The
   // reticle is measured only because its size follows the interface scale.
   const coarse = doc.defaultView.matchMedia('(pointer: coarse)');
+  let touch = coarse.matches;
+  function useTouch(next) {
+    if (touch === next) return;
+    touch = next;
+    arrange();
+  }
   function arrange() {
     if (!root.clientWidth) return;
     const rem = parseFloat(getComputedStyle(doc.documentElement).fontSize);
-    const next = layout(root.clientWidth / rem, root.clientHeight / rem, coarse.matches);
+    const next = layout(root.clientWidth / rem, root.clientHeight / rem, touch);
     if (next !== fitted) root.dataset.fit = fitted = next;
     resized = true;
     // Whole pixels keep the cuts on the scale even.
@@ -324,7 +330,16 @@ export function createHud({ panel, reduced }, doc = document) {
   }
   const sizes = new ResizeObserver(arrange);
   for (const el of [root, tape.parentElement, $('reticle')]) sizes.observe(el);
-  coarse.addEventListener('change', arrange);
+  coarse.addEventListener('change', () => useTouch(coarse.matches));
+  // A laptop's primary pointer may still be fine during a touchscreen swipe.
+  // Let a HUD button finish its click before moving controls underneath it.
+  function pointer(event) {
+    if (event.pointerType === 'touch' || event.pointerType === 'mouse') useTouch(event.pointerType === 'touch');
+  }
+  doc.addEventListener('pointerdown', event => {
+    if (!event.target.closest?.('#hud button')) pointer(event);
+  }, true);
+  root.addEventListener('click', pointer);
 
   return {
     station(state, breach, found, place, text) {

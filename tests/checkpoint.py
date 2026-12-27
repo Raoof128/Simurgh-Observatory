@@ -1,0 +1,149 @@
+"""Check the film fallback, system motion, scaled HUD, map and Vega hint offline."""
+
+import argparse
+from pathlib import Path
+
+from playwright.sync_api import Page, expect, sync_playwright
+
+from docking import dock_at_observatory
+from route import ENTRY, TIMEOUT_MS, free_cursor
+
+
+def recovery(page: Page) -> None:
+    page.goto(ENTRY.as_uri(), wait_until="domcontentloaded")
+    world = page.locator("#world")
+    expect(world).to_have_js_property("inert", True)
+    page.locator("#watch").click()
+    movie = page.locator("#movie")
+    expect(movie).to_have_js_property("paused", False)
+    page.keyboard.press("Shift+Tab")
+    expect(world).not_to_be_focused()
+    # Simulate the event rather than destroying the shared GPU context.
+    world.dispatch_event("webglcontextlost")
+    expect(page.locator("#cinema")).to_be_hidden()
+    expect(movie).to_have_js_property("paused", True)
+    expect(page.locator("#fixed")).to_be_focused()
+    expect(page.locator("#fixed")).to_be_visible()
+    movie.dispatch_event("ended")
+    expect(page.locator("#title")).to_have_attribute("data-state", "unavailable")
+    expect(page.locator("#enter")).to_be_disabled()
+    print("Film context loss and delayed end event passed", flush=True)
+
+
+def scaled_map(page: Page) -> None:
+    """The marker, its caption and the centre must reach the same station."""
+    page.keyboard.press("Escape")
+    page.keyboard.press("Escape")
+    page.locator(".sizes label").filter(has_text="150%").click()
+    page.keyboard.press("m")
+    stops = page.locator(".deck-chart [data-jump]")
+    expect(stops).to_have_count(9)
+    for width, height in (
+        (1280, 720), (844, 390), (640, 360), (390, 844), (375, 667), (320, 568),
+    ):
+        page.set_viewport_size({"width": width, "height": height})
+        # Give ResizeObserver a layout pass before measuring the projected pins.
+        missed = stops.evaluate_all("""async buttons => {
+            await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+            const panel = document.querySelector('#panel');
+            const failures = [];
+            if (panel.scrollWidth > panel.clientWidth + 1) failures.push('horizontal overflow');
+            for (const button of buttons) {
+                button.scrollIntoView({block:'center', inline:'nearest', behavior:'instant'});
+                const label = button.querySelector('.chart-name');
+                const stage = button.closest('.chart-stage').getBoundingClientRect();
+                const box = label.getBoundingClientRect();
+                if (box.left < stage.left - 1 || box.right > stage.right + 1 ||
+                    box.top < stage.top - 1 || box.bottom > stage.bottom + 1) {
+                    failures.push(button.dataset.jump + ' clipped label');
+                }
+                for (const part of [button, label, button.querySelector('.chart-mark')]) {
+                    const r = part.getBoundingClientRect();
+                    const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+                    if (hit?.closest('button') !== button) failures.push(button.dataset.jump);
+                }
+            }
+            panel.scrollTo(0, 0);
+            return failures;
+        }""")
+        assert not missed, (width, height, missed)
+    print("Nine map destinations at six sizes and 150% scale passed", flush=True)
+
+
+def on_foot(page: Page) -> None:
+    page.reload(wait_until="domcontentloaded")
+    page.locator("#title [data-sound]").click()
+    dock_at_observatory(page)
+    free_cursor(page)
+    page.keyboard.press("Escape")
+    control = page.locator("[data-motion] .lever")
+    notice = page.locator(".system-motion")
+    expect(notice).to_be_visible()
+    expect(control).to_be_hidden()
+    page.emulate_media(reduced_motion="no-preference")
+    expect(control).to_contain_text("Full")
+    control.click()
+    expect(control).to_contain_text("Reduced")
+    page.emulate_media(reduced_motion="reduce")
+    expect(control).to_be_hidden()
+    page.emulate_media(reduced_motion="no-preference")
+    expect(control).to_be_visible()
+    expect(control).to_contain_text("Reduced")
+    hints = page.locator('[data-setting="keys"]')
+    expect(hints).to_be_visible()
+    page.set_viewport_size({"width": 1000, "height": 700})
+    page.locator(".sizes label").filter(has_text="150%").click()
+    expect(hints).to_be_hidden()
+    page.locator(".sizes label").filter(has_text="100%").click()
+    page.set_viewport_size({"width": 1280, "height": 720})
+    expect(hints).to_be_visible()
+    page.keyboard.press("Escape")
+    print("Live motion preference and interface scaling passed", flush=True)
+
+    page.keyboard.press("m")
+    page.locator('[data-jump="fuel"]').hover()
+    detail = page.locator(".chart-detail")
+    expect(detail).to_contain_text("Fuel pumps")
+    for stop in ("Main console", "Window rail"):
+        page.keyboard.press("ArrowUp")
+        expect(detail).to_contain_text(stop)
+    expect(page.locator('[data-jump="rail"]')).to_be_focused()
+    page.keyboard.press("Escape")
+    page.keyboard.press("l")
+    page.get_by_role("button", name="Window rail. Not found yet", exact=False).click()
+    expect(page.locator('[data-jump="rail"]')).to_be_focused()
+    expect(page.locator("#comms")).to_contain_text("I found something by the window rail")
+    page.keyboard.press("Escape")
+    page.keyboard.press("l")
+    expect(page.locator("#transmissions")).to_contain_text("I found something by the window rail")
+    print("Mixed keyboard and pointer navigation and Vega's log hint passed", flush=True)
+    scaled_map(page)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--browser", type=Path)
+    parser.add_argument("--metal", action="store_true")
+    args = parser.parse_args()
+    flags = (["--enable-gpu", "--use-angle=metal"] if args.metal
+             else ["--enable-unsafe-swiftshader", "--use-angle=swiftshader"])
+    expect.set_options(timeout=TIMEOUT_MS)
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(headless=True, executable_path=args.browser, args=flags)
+        try:
+            errors = []
+            page = browser.new_page(
+                viewport={"width": 1280, "height": 720},
+                offline=True, reduced_motion="reduce", service_workers="block",
+            )
+            page.set_default_timeout(TIMEOUT_MS)
+            page.on("pageerror", lambda error: errors.append(str(error)))
+            recovery(page)
+            on_foot(page)
+            assert not errors, errors
+        finally:
+            browser.close()
+
+
+if __name__ == "__main__":
+    main()

@@ -35,22 +35,25 @@ function reflections(renderer) {
 
 export function releaseScene(scene) {
   const resources = new Set();
+  function collectMaterial(material) {
+    if (!material || resources.has(material)) return;
+    resources.add(material);
+    for (const value of Object.values(material)) {
+      if (value?.isTexture) resources.add(value);
+    }
+    for (const uniform of Object.values(material.uniforms ?? {})) {
+      if (uniform.value?.isTexture) resources.add(uniform.value);
+    }
+  }
   scene.traverse(object => {
     if (object.shadow) resources.add(object.shadow);
-    if (object.geometry) resources.add(object.geometry);
+    // BatchedMesh disposes its geometry together with its matrix textures.
+    if (object.isBatchedMesh) resources.add(object);
+    else if (object.geometry) resources.add(object.geometry);
     if (object.isInstancedMesh) resources.add(object);
-    if (!object.material) return;
-    const materials = Array.isArray(object.material) ? object.material : [object.material];
-    for (const material of materials) {
-      if (resources.has(material)) continue;
-      resources.add(material);
-      for (const value of Object.values(material)) {
-        if (value?.isTexture) resources.add(value);
-      }
-      for (const uniform of Object.values(material.uniforms ?? {})) {
-        if (uniform.value?.isTexture) resources.add(uniform.value);
-      }
-    }
+    if (Array.isArray(object.material)) object.material.forEach(collectMaterial);
+    else collectMaterial(object.material);
+    collectMaterial(object.customDepthMaterial);
   });
   for (const resource of resources) resource.dispose();
   scene.environment = null;
@@ -62,11 +65,20 @@ export function releaseScene(scene) {
 // shoulder offset onto the same spot.
 const SHOULDER = 1.04;
 export function framing(aspect, fov) {
-  if (aspect >= 1) return { offset: SHOULDER, lead: 1.52, lean: 0 };
+  if (aspect >= 1) return { aspect, offset: SHOULDER, lead: 1.52, lean: 0 };
   const half = Math.tan(fov * Math.PI / 360) * aspect;
   const lead = THREE.MathUtils.clamp(1.31 / half, 1.52, 2.87);
   const offset = Math.min(SHOULDER, .7 * half * lead);
-  return { offset, lead, lean: Math.atan2(SHOULDER, lead) - Math.atan2(offset, lead) };
+  return { aspect, offset, lead, lean: Math.atan2(SHOULDER, lead) - Math.atan2(offset, lead) };
+}
+
+export function createDeckFollower(root) {
+  const follow = createFollower(root);
+  return (step, player, yaw, talking, frame) => {
+    const p = root.position;
+    const side = Math.sign((p.x - player.x) * Math.cos(yaw) - (p.z - player.z) * Math.sin(yaw)) || 1;
+    return follow(step, player, yaw + side * frame.lean, talking, frame.aspect, frame.lead);
+  };
 }
 
 // Building the station takes long enough to be felt, so it is written in steps.
@@ -200,7 +212,7 @@ function* assemble(canvas, lowQuality) {
         }
       }
       vega.root.rotation.y = Math.atan2(player.x - p.x, player.z - p.z);
-      follow = createFollower(vega.root);
+      follow = createDeckFollower(vega.root);
     }
     resetVega(camera.position, 0);
 
@@ -265,9 +277,7 @@ function* assemble(canvas, lowQuality) {
       if (disposed) return;
       const step = THREE.MathUtils.clamp(dt, 0, .1);
       positionCamera(player, yaw, pitch);
-      const p = vega.root.position;
-      const side = Math.sign((p.x - player.x) * Math.cos(yaw) - (p.z - player.z) * Math.sin(yaw)) || 1;
-      const gait = follow(step, player, yaw + side * frame.lean, talking, Math.max(1, camera.aspect), frame.lead);
+      const gait = follow(step, player, yaw, talking, frame);
       const tone = mood.update(step, state.scene, locked, reduced);
       vega.animate(reduced ? 0 : time, step, gait, talking, tone, camera.position);
       hands.update(time, step, reduced ? 0 : speed, true);

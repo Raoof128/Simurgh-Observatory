@@ -117,21 +117,24 @@ export function createMotion() {
   const from = new Float32Array(COUNT), to = new Float32Array(COUNT), values = new Float32Array(COUNT);
   const begin = new Float32Array(COUNT), end = new Float32Array(COUNT);
   let key = null, seen = null, clock = SETTLE;
+  let crossing = false;
 
   // Order the parts so nothing passes through something shut: the gate opens
   // before a report crosses it and closes behind one that returns, a lid lifts
   // before its plate drops, and the latch falls once its report is in place.
   function schedule() {
-    let crossing = false, arriving = false;
+    crossing = false;
+    let arriving = false;
     for (let i = 0; i < 3; i++) {
       const a = from[CH.travel + i], b = to[CH.travel + i];
-      if (Math.min(a, b) < 1.5 && Math.max(a, b) > 1.5) crossing = true;
+      // A change of target can leave a report partway through either gate.
+      if (Math.min(a, b) < 1.9 && Math.max(a, b) > 1.1) crossing = true;
       if (Math.abs(a - b) > .01) arriving = true;
     }
     const plan = (channel, a, b) => { begin[channel] = a; end[channel] = b; };
     for (let i = 0; i < COUNT; i++) plan(i, .1, .6);
-    if (to[CH.gate] > from[CH.gate]) plan(CH.gate, 0, .34);
-    else plan(CH.gate, crossing ? .8 : 0, crossing ? 1 : .46);
+    if (crossing) plan(CH.gate, .84, 1);
+    else plan(CH.gate, 0, to[CH.gate] > from[CH.gate] ? .34 : .46);
     if (to[CH.latch] > from[CH.latch]) plan(CH.latch, arriving ? .62 : .1, arriving ? 1 : .5);
     else plan(CH.latch, 0, .3);
     for (let i = 0; i < 3; i++) {
@@ -175,7 +178,10 @@ export function createMotion() {
     const t = clock / SETTLE;
     for (let i = 0; i < COUNT; i++) {
       const p = clock >= SETTLE ? 1 : Math.min(1, Math.max(0, (t - begin[i]) / (end[i] - begin[i])));
-      values[i] = p === 1 ? to[i] : from[i] + (to[i] - from[i]) * ease(p);
+      // Both endpoints may be shut. Open before travel and only then ease back
+      // from fully open to the gate position required by the selected record.
+      const start = crossing && i === CH.gate ? from[i] + (1 - from[i]) * ease(Math.min(t / .2, 1)) : from[i];
+      values[i] = p === 1 ? to[i] : start + (to[i] - start) * ease(p);
     }
     return true;
   }

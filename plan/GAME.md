@@ -72,9 +72,9 @@ Both archived hosts stop A in the middle case. Each has one dispatch left. **A r
 
 ### What each click reveals
 
-These are the [three saved pairs](evidence/last-slot.json). Host sequence numbers are local to each wing. The control advances one position per lane until that lane ends. The two clocks are independent. Each tray reads **Pending** until its own log ends. An empty final snapshot means the receiver recorded nothing. A missing record would leave the answer unknown.
+Both wings in the [three saved pairs](evidence/last-slot.json) come from the Phase 21 capacity study. Host sequence numbers are local to each wing. The control advances one position per lane until that lane ends. The two clocks are independent. Each tray reads **Pending** until its own log ends. An empty final snapshot means the receiver recorded nothing. A missing record would leave the answer unknown.
 
-| Middle position | Left · Phase 20, keep reservation | Right · Phase 21, recover slot |
+| Middle position | Left · `atomic`, keep reservation | Right · `capacity-v1`, recover slot |
 |---|---|---|
 | Before review | 1 created, 2 checkpoint, 3 reserved A | 1 created, 2 checkpoint, 3 reserved A |
 | 0 | 4 cancel A, slot A | 4 cancel A, slot A |

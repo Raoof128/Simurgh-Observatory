@@ -48,6 +48,7 @@ test('only two current, original, independent witnesses release the key', () => 
     }
   }
   assert.match(play(witness, 'L_AMBER', 'L_ORDER', 'L_RELEASE').feedback, /no authority/);
+  assert.match(play(core, 'L_SEAL').feedback, /unauthorised reconnect order/);
   assert.match(play(witness, 'L_AMBER', 'L_COPY', 'L_RELEASE').feedback, /mirror/);
   const stale = play(witness, 'L_AMBER', 'L_OLD', 'L_RELEASE');
   assert.match(stale.feedback, /47/);
@@ -107,6 +108,7 @@ class Element extends EventTarget {
     this.children.length = 0;
   }
   setAttribute(name, value) { this.attributes[name] = value; }
+  removeAttribute(name) { delete this.attributes[name]; }
   click() { this.dispatchEvent(new Event('click')); }
   find(check) {
     if (check(this)) return this;
@@ -159,8 +161,16 @@ test('panel progress survives a revisit, rejects stale presses and clears on ful
   open('witness');
   assert.match(content.find(el => el.attributes.role === 'status').textContent, /no authority/);
   press('L_ORDER', 'L_TEAL', 'L_RELEASE');
+  function checkBattery(unlocked) {
+    const pull = button('L_STOP');
+    assert.equal(pull.disabled, !unlocked);
+    assert.equal(pull.attributes['aria-describedby'], unlocked ? 'lunar-last lunar-warning' : undefined);
+    for (const id of ['lunar-last', 'lunar-warning']) {
+      assert.equal(content.find(el => el.id === id).hidden, !unlocked);
+    }
+  }
   open('core');
-  assert.equal(button('L_STOP').disabled, true);
+  checkBattery(false);
   button('L_STOP').click();
   assert.equal(tasks.phase(), 'core');
   const ask = key => content.find(el => el.dataset.ask === key);
@@ -170,10 +180,17 @@ test('panel progress survives a revisit, rejects stale presses and clears on ful
   assert.equal(button('L_STOP').disabled, true);
   press('L_SEAL', 'L_VAULT');
   open('core');
+  checkBattery(false);
   first.click();
   press('L_TRIP', 'L_TRIP');
   assert.deepEqual(speech, ['lunar-promise', 'lunar-right', 'lunar-final']);
-  assert.equal(content.find(el => el.id === 'lunar-last').hidden, false);
+  checkBattery(true);
+  open('core');
+  checkBattery(true);
+  press('L_RESET');
+  checkBattery(false);
+  press('L_SEAL', 'L_VAULT', 'L_TRIP');
+  checkBattery(true);
   const pull = button('L_STOP');
   assert.equal(pull.textContent, 'Pull Vesper’s battery');
   const warning = content.find(el => el.className === 'mission-alert');

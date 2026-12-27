@@ -1,6 +1,6 @@
 {
   "name": "simurgh-observatory",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "private": true,
   "description": "The Last Slot, a first-person investigation aboard an orbital observatory",
   "scripts": {

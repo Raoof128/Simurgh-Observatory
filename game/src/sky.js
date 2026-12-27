@@ -554,7 +554,6 @@ function bake(renderer, extent, steps) {
   // This runs inside another render, possibly a reflection. Leave it no trace.
   const target = renderer.getRenderTarget(), face = renderer.getActiveCubeFace();
   const level = renderer.getActiveMipmapLevel(), shadows = renderer.shadowMap.autoUpdate;
-  renderer.shadowMap.autoUpdate = false;
   const temporary = [quad.geometry];
   const mipped = {
     depthBuffer: false, type: THREE.UnsignedByteType,
@@ -578,34 +577,48 @@ function bake(renderer, extent, steps) {
     return new THREE.WebGLRenderTarget(size * 2, Math.round(size * 1.17), { ...mipped, format });
   }
 
-  const sources = {};
-  for (const [name, image] of pictures) {
-    const map = new THREE.Texture(image.naturalWidth ? image : null);
-    if (name !== 'land') map.format = THREE.RedFormat;
-    map.needsUpdate = Boolean(image.naturalWidth);
-    sources[name] = { value: map };
-    temporary.push(map);
+  let surface, clouds;
+  try {
+    const sources = {};
+    for (const [name, image] of pictures) {
+      const map = new THREE.Texture(image.naturalWidth ? image : null);
+      if (name !== 'land') map.format = THREE.RedFormat;
+      map.needsUpdate = Boolean(image.naturalWidth);
+      sources[name] = { value: map };
+      temporary.push(map);
+    }
+    const wide = { value: extent }, narrow = { value: Math.min(800, extent) };
+    const deck = panorama(extent, THREE.RGFormat);
+    temporary.push(deck);
+    surface = panorama(narrow.value);
+    clouds = panorama(extent);
+    renderer.shadowMap.autoUpdate = false;
+    try {
+      draw(surface, shader(surfaceShader, { land: sources.land, coast: sources.coast, lights: sources.lights, extent: narrow }));
+      draw(deck, shader(deckShader, { cover: sources.cover, extent: wide }));
+      const march = shader(cloudShader, { deck: { value: deck.texture }, extent: wide }, { STEPS: steps });
+      // Strips keep each submission short on slower graphics hardware.
+      const strips = 8, { width, height } = clouds;
+      clouds.scissorTest = true;
+      for (let i = 0; i < strips; i++) {
+        const from = Math.floor(height * i / strips);
+        clouds.scissor.set(0, from, width, Math.floor(height * (i + 1) / strips) - from);
+        draw(clouds, march, i === strips - 1);
+        renderer.getContext().flush();
+      }
+    } finally {
+      renderer.shadowMap.autoUpdate = shadows;
+      renderer.setRenderTarget(target, face, level);
+    }
+    return { clouds, surface, extent, users: 0 };
+  } catch (error) {
+    // Only a completed pair can be owned and released by the orbit cache.
+    clouds?.dispose();
+    surface?.dispose();
+    throw error;
+  } finally {
+    for (const item of temporary) item.dispose();
   }
-  const wide = { value: extent }, narrow = { value: Math.min(800, extent) };
-  const surface = panorama(narrow.value), deck = panorama(extent, THREE.RGFormat), clouds = panorama(extent);
-  temporary.push(deck);
-  draw(surface, shader(surfaceShader, { land: sources.land, coast: sources.coast, lights: sources.lights, extent: narrow }));
-  draw(deck, shader(deckShader, { cover: sources.cover, extent: wide }));
-  const march = shader(cloudShader, { deck: { value: deck.texture }, extent: wide }, { STEPS: steps });
-  // Strips keep each submission short on slower graphics hardware.
-  const strips = 8, { width, height } = clouds;
-  clouds.scissorTest = true;
-  for (let i = 0; i < strips; i++) {
-    const from = Math.floor(height * i / strips);
-    clouds.scissor.set(0, from, width, Math.floor(height * (i + 1) / strips) - from);
-    draw(clouds, march, i === strips - 1);
-    renderer.getContext().flush();
-  }
-
-  renderer.setRenderTarget(target, face, level);
-  renderer.shadowMap.autoUpdate = shadows;
-  for (const item of temporary) item.dispose();
-  return { clouds, surface, extent, users: 0 };
 }
 
 // The station and the flight simulator look out on the same orbit.

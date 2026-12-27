@@ -1081,11 +1081,6 @@ function movers(material) {
     geometry.dispose();
   }
   batch.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 2.2, 0), 2.2);
-  // Scene teardown releases geometry only. Let that free the matrices as well.
-  batch.geometry.addEventListener('dispose', function release() {
-    batch.geometry.removeEventListener('dispose', release);
-    batch.dispose();
-  });
   return { batch, make: name => batch.addInstance(ids[name]) };
 }
 

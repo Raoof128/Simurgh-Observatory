@@ -165,6 +165,9 @@ const shoulders = [
   [.65, 1.05], [.62, .85], [.72, .28], [.46, .83],
   [.7, .06], [.37, .71], [.32, .61],
 ];
+// At a wall even the shallowest forward step may be blocked. Only consider
+// side or rear positions once both forward shoulders have been exhausted.
+const positions = shoulders.concat([[.75, 0], [.65, -.38], [.35, -.68], [0, -.75]]);
 const angleDelta = a => Math.atan2(Math.sin(a), Math.cos(a));
 
 export function createFollower(root) {
@@ -173,7 +176,7 @@ export function createFollower(root) {
   let lastX, lastZ, bearing, side = 1, waypoint, refresh = 0, lastGraph;
   let walking = 0, turnedAway = 0;
 
-  return function update(dt, player, yaw, talking, aspect = 1.78, greeting = 1.12) {
+  return function update(dt, player, yaw, talking, aspect = 1.78, greeting) {
     if (!(dt > 0) || !Number.isFinite(dt) || !Number.isFinite(yaw) ||
         !Number.isFinite(player?.x) || !Number.isFinite(player.z)) return 0;
     dt = Math.min(dt, .1);
@@ -187,7 +190,11 @@ export function createFollower(root) {
     const toVega = Math.atan2(player.x - p.x, player.z - p.z);
     const aim = Math.abs(angleDelta(toVega - yaw));
     const visible = clear(player, p);
-    pilot.looking = visible && separation < 3 && aim < (pilot.looking ? .49 : .30);
+    // In portrait the shoulder is closer to the centre of the view. Keep
+    // walking straight distinct from turning to look directly at Vega.
+    const glance = (pilot.looking ? .49 : .30) * Math.min(1, Math.max(.5, aspect));
+    // The widest idle offset with the portrait lead is 3.05 m away.
+    pilot.looking = visible && separation < (aspect < 1 ? 3.1 : 3) && aim < glance;
 
     // The head can turn independently of the route. Orbiting the camera
     // here would make it impossible to look directly at the companion.
@@ -200,17 +207,21 @@ export function createFollower(root) {
       bearing += angleDelta(yaw - bearing) * (1 - Math.exp(-12 * dt));
     }
     const cos = Math.cos(bearing), sin = Math.sin(bearing);
-    const portrait = aspect < 1;
-    const lead = portrait ? 1.57 : walking ? 1.17 : talking ? Math.max(greeting, 1.35) : greeting;
+    // The station frames idle greetings itself. While walking the closer
+    // lead needs a narrower shoulder to stay inside a portrait view.
+    const portrait = aspect < 1 && (walking || greeting == null);
+    const idle = greeting ?? 1.12;
+    const lead = portrait ? 1.57 : walking ? 1.17 : talking ? Math.max(idle, 1.35) : idle;
     let best = Infinity, chosen = side;
-    for (let rank = 0; rank < shoulders.length; rank++) {
+    for (let rank = 0; rank < positions.length; rank++) {
+      if (rank === shoulders.length && best !== Infinity) break;
       if (rank * .32 >= best) break;
       const span = portrait && !rank ? Math.min(.92, Math.max(.4, aspect * 1.05))
-        : walking && !rank ? .88 : shoulders[rank][0];
+        : walking && !rank ? .88 : positions[rank][0];
       for (let k = 0; k < 2; k++) {
         const sign = k ? -side : side;
         const lateral = sign * span;
-        const forward = shoulders[rank][1] ?? lead;
+        const forward = positions[rank][1] ?? lead;
         candidate.x = player.x + lateral * cos - forward * sin;
         candidate.z = player.z - lateral * sin - forward * cos;
         if (!clear(player, candidate)) continue;

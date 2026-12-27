@@ -2,6 +2,65 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const load = () => import('../game/src/light.js');
 
+async function warmupFixture() {
+  const THREE = await import('three');
+  const { createOptics } = await import('../game/src/optics.js');
+  const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera();
+  const group = new THREE.Group(), mesh = new THREE.Mesh(new THREE.PlaneGeometry());
+  group.visible = mesh.visible = false;
+  scene.add(camera, group);
+  group.add(mesh);
+  const renderer = {
+    extensions: { has: () => true },
+    target: null,
+    viewport: new THREE.Vector4(2, 3, 1024, 640),
+    getDrawingBufferSize(out) { return out.set(1024, 640); },
+    getRenderTarget() { return this.target; },
+    setRenderTarget(target) { this.target = target; },
+    getViewport(out) { return out.copy(this.viewport); },
+    setViewport(x, y, w, h) {
+      if (x.isVector4) this.viewport.copy(x);
+      else this.viewport.set(x, y, w, h);
+    },
+    compile() {},
+    render() { throw new Error('warm-up failed'); },
+  };
+  const optics = createOptics(renderer, scene);
+  return { renderer, camera, group, mesh, optics };
+}
+
+for (const low of [true, false]) {
+  test(`a failed ${low ? 'Low' : 'High'} rehearsal restores the view and hidden meshes`, async t => {
+    const { renderer, camera, group, mesh, optics } = await warmupFixture();
+    t.after(() => optics.dispose());
+    optics.compile(camera, low);
+    let active;
+    renderer.render = () => {
+      active = renderer.target?.viewport ?? renderer.viewport;
+      assert.deepEqual(active.toArray(), [0, 0, 1, 1]);
+      throw new Error('warm-up failed');
+    };
+    assert.throws(() => optics.rehearse(camera, low, [mesh]), /warm-up failed/);
+    assert.deepEqual(active.toArray(), [low ? 2 : 0, low ? 3 : 0, 1024, 640]);
+    assert.equal(renderer.target, null);
+    assert.equal(camera.layers.mask, 1);
+    assert.equal(mesh.layers.mask, 1);
+    assert.equal(mesh.frustumCulled, true);
+    assert.equal(mesh.visible, false);
+    assert.equal(group.visible, false);
+  });
+}
+
+test('a failed High shader compile returns to the prior render target', async t => {
+  const { renderer, camera, optics } = await warmupFixture();
+  t.after(() => optics.dispose());
+  const original = {};
+  renderer.target = original;
+  renderer.compile = () => { throw new Error('compile failed'); };
+  assert.throws(() => optics.compile(camera, false), /compile failed/);
+  assert.equal(renderer.target, original);
+});
+
 test('the approved opening shot keeps its light levels', async () => {
   const { lookFor } = await load();
   const look = lookFor(.5, 0);

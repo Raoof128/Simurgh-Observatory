@@ -6,7 +6,7 @@ Fly to the Observatory, investigate a blocked dispatch with Vega and follow the 
 
 ## Play offline
 
-For the two-flight campaign, choose **Code → Download ZIP** on this branch. You can also [download the stable edition from main](https://github.com/Raoof128/Simurgh-Observatory/archive/refs/heads/main.zip).
+[Download version 1.0.0](https://github.com/Raoof128/Simurgh-Observatory/archive/refs/tags/v1.0.0.zip) for the two-flight campaign. For the latest changes, choose **Code → Download ZIP** on the main branch.
 
 Extract the whole folder and open **index.html** in a current desktop browser with WebGL 2. Choose **Fly to the Observatory**. The optional 110-second arrival film also leads to the cockpit. Use the sound toggle on the title screen for silent play. All music, voices, models and records run locally. No installation, account or API key is needed.
 
@@ -44,7 +44,7 @@ If the browser blocks mouse capture, move the mouse over the view to look around
 
 The strip at the top of the view points to every console and gives the distance to your objective. The counter at the lower right tracks **your last slot** as Held, Frozen or Spent. Report A is always a square, B a circle and C a hatched diamond.
 
-Open **Pause** for the settings. They stay on this computer after a reload.
+Open **Pause** for the settings. They stay on this computer after a reload. If your device requests reduced motion, the game keeps it on and restores your own choice when that request ends.
 
 | Setting | What you can change |
 | --- | --- |
@@ -128,6 +128,7 @@ python3 -m playwright install chromium
 python3 tests/route.py
 python3 tests/route.py --width 390 --height 844
 python3 tests/landing.py
+python3 tests/checkpoint.py
 python3 tests/campaign.py
 python3 tests/campaign.py --voiced
 python3 tests/campaign.py --width 390 --height 844 --reduced

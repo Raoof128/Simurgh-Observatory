@@ -130,6 +130,12 @@ button.empty:hover b,.entry>summary:hover b {color:var(--ice)}
 .set-top {display:flex; align-items:center; justify-content:space-between; gap:1rem; min-height:2.75rem; margin-bottom:.45rem; border-bottom:1px solid var(--rule)}
 .set h4 {font-size:1.36rem; line-height:1.2; font-weight:520; color:var(--paper)}
 .set-top .lever {margin-bottom:.3rem}
+#hud[data-fit~="pad"] ~ #panel [data-setting="keys"] {display:none}
+.system-motion {display:none}
+@media (prefers-reduced-motion:reduce) {
+  [data-motion] .lever {display:none}
+  .system-motion {display:block}
+}
 .opt {display:grid; grid-template-columns:minmax(0,1fr) auto; gap:.1rem .9rem; align-items:center; padding-block:.25rem}
 .opt .note {grid-column:1}
 .opt .lever {grid-area:1/2/span 2}

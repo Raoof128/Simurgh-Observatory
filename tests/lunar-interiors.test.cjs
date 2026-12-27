@@ -2,8 +2,10 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { Box3, Group, Matrix4, Ray, Raycaster, Vector3 } = require('three');
+const { Box3, Group, Matrix4, Ray, Raycaster, Scene, Vector3 } = require('three');
+const { createLunarHabitat } = require('../game/src/lunar-habitat.js');
 const { createLunarInteriors } = require('../game/src/lunar-interiors.js');
+const { releaseScene } = require('../game/src/world.js');
 
 function makeGalleries() {
   const root = new Group();
@@ -84,4 +86,24 @@ test('data lights fade with the battery and reduced motion cannot revive a dead 
   controls.update(1, 'secure', true);
   controls.update(1.01, 'secure', false);
   assert.equal(uniforms.power.value, 0);
+});
+
+test('observation bays start dark on re-entry and fade only on a live shutdown', t => {
+  const scene = new Scene();
+  t.after(() => releaseScene(scene));
+  const habitat = createLunarHabitat(scene);
+  const { power } = scene.getObjectByName('Cold aisle observation glass').material.uniforms;
+  function sample(time, phase) {
+    const emission = habitat.update(time, phase, false);
+    assert.equal(power.value, emission.power);
+    return power.value;
+  }
+
+  assert.equal(sample(2, 'secure'), 0);
+  assert.equal(sample(2.7, 'secure'), 0);
+  assert.equal(sample(3, 'core'), 1);
+  assert.equal(sample(4, 'secure'), 1);
+  const fading = sample(4.7, 'secure');
+  assert.ok(fading > 0 && fading < 1);
+  assert.equal(sample(5.5, 'secure'), 0);
 });

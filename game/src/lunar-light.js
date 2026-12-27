@@ -34,6 +34,11 @@ export function createLunarLight(scene) {
   scene.add(sun, bounce, core, optic, task);
   function quality(low) {
     sun.castShadow = !low;
+    if (low && sun.shadow.map) {
+      // Disabling shadows leaves the target allocated. Three recreates a null map on High.
+      sun.shadow.map.dispose();
+      sun.shadow.map = null;
+    }
     if (!low && !THREE.UniformsLib.LTC_FLOAT_1) RectAreaLightUniformsLib.init();
     task.visible = optic.visible = !low;
     core.visible = low;

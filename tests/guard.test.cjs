@@ -38,23 +38,27 @@ function local(ref) {
 const read = ref => fs.readFileSync(local(ref), 'utf8').replaceAll('\r\n', '\n');
 
 test('offline page loads deferred dependencies in order and restricts network access', () => {
-  const html = read('index.html');
-  const csp = html.match(/http-equiv="Content-Security-Policy"\s+content="([^"]+)"/i)?.[1];
+  const html = read('index.html').replace(/<!--[\s\S]*?-->/g, '');
+  const policies = [...html.matchAll(/<meta\b[^>]*\bhttp-equiv=["']Content-Security-Policy["'][^>]*>/gi)];
+  assert.equal(policies.length, 1, 'Expected one content security policy');
+  const csp = policies[0][0].match(/\bcontent="([^"]+)"/i)?.[1];
   assert.ok(csp, 'Missing content security policy');
   const directives = csp.split(';').map(rule => rule.trim().split(/\s+/)).filter(([name]) => name);
   const rules = new Map(directives.map(([name, ...tokens]) => [name, tokens]));
   assert.equal(rules.size, directives.length);
-  for (const name of ['default-src', 'base-uri', 'form-action']) {
-    assert.deepEqual(rules.get(name), ["'none'"]);
-  }
-  for (const [name, sources] of rules) {
-    const allowed = ["'none'", "'self'", 'file:'];
-    if (name === 'img-src') allowed.push('data:');
-    assert.ok(sources.every(source => allowed.includes(source)), 'Review CSP directive ' + name);
-  }
-  for (const name of ['script-src', 'style-src', 'img-src', 'media-src', 'font-src']) {
-    assert.ok(rules.get(name)?.includes("'self'"), 'Missing local ' + name);
-  }
+  // Extra directives can override a valid fallback, including its script and connection limits.
+  const sources = ["'self'", 'file:'];
+  assert.deepEqual(rules, new Map([
+    ['default-src', ["'none'"]], ['base-uri', ["'none'"]], ['form-action', ["'none'"]],
+    ['script-src', sources], ['style-src', sources], ['img-src', [...sources, 'data:']],
+    ['font-src', sources], ['media-src', sources],
+  ]));
+  const sheets = [...html.matchAll(/<link\b[^>]*\brel=["']stylesheet["'][^>]*>/gi)];
+  assert.deepEqual(sheets.map(([tag]) => tag.match(/\bhref=["']([^"']+)["']/i)?.[1]), [
+    'game/style.css', 'game/title.css', 'game/hud.css', 'game/journal.css', 'game/mixer.css',
+    'game/mission.css', 'game/detent.css', 'game/breach.css', 'game/replay.css',
+    'game/star-brief.css', 'game/lunar.css', 'game/lunar-chart.css', 'game/chart.css',
+  ]);
   const scripts = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)];
   assert.deepEqual(scripts.map(([, attrs, body]) => {
     assert.match(attrs, /\bdefer\b/);
@@ -64,8 +68,9 @@ test('offline page loads deferred dependencies in order and restricts network ac
   }), ['plan/prototype/model.js', 'plan/evidence/record.js', 'plan/prototype/archive.js',
     'plan/prototype/sound.js', bundle]);
   const refs = [...html.matchAll(/\b(?:src|href|poster)=["']([^"']+)["']/gi)].map(m => m[1]);
-  for (const name of ['game/style.css', 'game/mixer.css', 'game/breach.css', 'game/mission.css', 'game/chart.css', 'game/replay.css',
-    'plan/intro/Flight.mp4', 'plan/intro/Title.jpg', 'plan/prototype/index.html']) assert.ok(refs.includes(name), name);
+  for (const name of ['plan/intro/Flight.mp4', 'plan/intro/Title.jpg', 'plan/prototype/index.html']) {
+    assert.ok(refs.includes(name), name);
+  }
   assert.equal(refs.filter(ref => ref === '#rose').length, 2);
   assert.match(html, /<symbol id="rose"/);
   for (const ref of refs) {
@@ -87,6 +92,11 @@ test('the HUD uses the packaged typeface with its distribution license', () => {
   assert.match(read('game/type/OFL.txt'), /SIL OPEN FONT LICENSE/i);
 });
 
+test('the packaged Three.js license matches the installed release', () => {
+  const license = path.resolve(path.dirname(require.resolve('three')), '../LICENSE');
+  assert.equal(read('game/THREE-LICENSE.txt'), fs.readFileSync(license, 'utf8').replaceAll('\r\n', '\n'));
+});
+
 test('shipped game and linked notices match a clean in-memory build with no external imports', () => {
   const build = buildSync({
     absWorkingDir: root, entryPoints: ['game/src/main.js'], bundle: true,
@@ -96,6 +106,14 @@ test('shipped game and linked notices match a clean in-memory build with no exte
   assert.equal(build.metafile.outputs[bundle].entryPoint, 'game/src/main.js');
   assert.deepEqual(build.metafile.outputs[bundle].imports, []);
   assert.ok(build.metafile.inputs['plan/evidence/last-slot.json']);
+  const credits = read('THIRD_PARTY.md');
+  // Include transitive add-ons, such as the texture tables imported by the lunar lighting library.
+  const addons = Object.keys(build.metafile.outputs[bundle].inputs)
+    .filter(input => input.includes('/three/examples/jsm/'));
+  assert.ok(addons.length, 'Expected Three.js add-ons in the bundle');
+  for (const input of addons) {
+    assert.ok(credits.includes(path.posix.basename(input, '.js')), 'Missing add-on credit for ' + input);
+  }
   const files = build.outputFiles.map(file => {
     const ref = path.relative(root, file.path).split(path.sep).join('/');
     // A checkout may use CRLF. Avoid printing a 600 KiB diff on failure.

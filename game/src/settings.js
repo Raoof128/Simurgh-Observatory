@@ -74,9 +74,6 @@ export function createPreferences({
   };
 }
 
-// Key hints never appear on a touch display, so nothing here offers them there.
-const touch = () => matchMedia('(pointer:coarse),(max-width:760px)').matches;
-
 let serial = 0;
 function option(parent, name) {
   const row = part('div', 'opt', '', parent), id = 'opt-' + ++serial;
@@ -128,12 +125,13 @@ function toggle(parent, name, on, flip) {
     state.textContent = on() ? 'On' : 'Off';
   }
   show();
+  return el;
 }
 
 const keys = [
   [['Shift'], 'Hold to run'],
   [['F'], 'Switch between mouse look and a free cursor'],
-  [['E'], 'Use a station, or click while aiming at it'],
+  [['E'], 'Use a station. With mouse capture, you can also click.'],
   [['V'], 'Turn to your objective'],
   [['M'], 'Open or close the map'],
   [['L'], 'Open or close the log'],
@@ -236,11 +234,11 @@ export function renderSettings(content, { prefs, audio, sound, resume, restart, 
       view.sample.room();
     }));
   const move = group(left, 'Motion');
+  // Keep the stored choice intact while the system temporarily overrides it.
+  move.set.dataset.motion = '';
+  part('p', 'system-motion', 'Reduced motion is on in your device settings.', move.set);
   explain(move.set, 'Reduced stops drift, sway and banking.',
-    lever(move.top, 'Motion', true, ['Full', 'Reduced'], () => !motion.reduced(), () => {
-      motion.toggle();
-      prefs.set({ motion: motion.reduced() ? 'reduced' : 'full' });
-    }));
+    lever(move.top, 'Motion', true, ['Full', 'Reduced'], () => !motion.requested(), motion.toggle));
 
   const { set: face } = group(board, 'Interface');
   view.sample = preview(face, room);
@@ -270,14 +268,14 @@ export function renderSettings(content, { prefs, audio, sound, resume, restart, 
   const switches = part('div', 'switches', '', face);
   for (const [key, name] of Object.entries(parts)) {
     // Offer a switch only for a part that this build of the display has.
-    if (key === 'keys' && touch()) continue;
     if (!document.querySelector(`#hud [data-part="${key}"],#hud #${key}`)) continue;
     const shown = () => !prefs.get('hide').includes(key);
-    toggle(switches, name, shown, () => {
+    const control = toggle(switches, name, shown, () => {
       const hide = prefs.get('hide');
       prefs.set({ hide: shown() ? [...hide, key] : hide.filter(other => other !== key) });
       refresh();
     });
+    control.dataset.setting = key;
   }
 
   keyChart(group(board, 'Controls').set);

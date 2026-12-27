@@ -2,7 +2,7 @@
 
 [Watch the flight](Flight.mp4) · [Timed captions](Flight.vtt) · [First-person game](../../index.html) · [Fixed-view player](../prototype/index.html) · [Sound credits](../audio/README.md)
 
-The 110-second arrival plays as a film. To fly the approach yourself, choose **Enter station**, visit the aircraft in the hangar and select **Fly final approach**. The [flight controls](../../README.md) cover steering and braking.
+In the first-person game, choose **Fly to the Observatory** to go straight to the cockpit. **Arrival film** plays the optional 110-second film first. In the cockpit, select **Begin approach** to [fly manually](../../README.md#flying-the-two-approaches) or **Flight assist** to let the ship dock for you. After docking, choose **Enter observatory**, read the star briefing and select **Enter station**.
 
 ## Before takeoff
 
@@ -13,7 +13,7 @@ The 110-second arrival plays as a film. To fly the approach yourself, choose **E
 **[Hear the briefing](Briefing.mp3)**  
 “A courier agent has gone rogue. It took a job we never assigned. Its credential is still valid. Pilot, use Simurgh to contain it. Keep the approved work moving.”
 
-The briefing is optional. **Begin flight** starts 110 seconds on autopilot. **Skip to deck** bypasses the film.
+In the fixed-view player, **Hear briefing** plays the optional radio call. Choose **Begin flight with sound** to watch the film or **Skip to deck** to go straight to the console.
 
 ## 0–53 seconds · The call
 

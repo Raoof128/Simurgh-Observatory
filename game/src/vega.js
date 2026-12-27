@@ -20,7 +20,7 @@ const TILE = .2, BAND = .024;
 
 // One repeating tile carries the glaze cracks and the soft mottling that breaks up
 // a highlight. Mipmaps fade it with distance.
-let relief;
+let relief, reliefUsers = 0;
 function reliefMap() {
   if (relief) return relief;
   const size = 256, cells = 7;
@@ -95,8 +95,12 @@ export const galleryLight = /* glsl */`
 export function createFinish(uniforms) {
   const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 1 });
   uniforms.relief = { value: reliefMap() };
-  // A later world uploads the shared tile again.
-  material.addEventListener('dispose', () => relief.dispose());
+  // The lock and both copies of Vega can share the tile across deck changes.
+  reliefUsers++;
+  material.addEventListener('dispose', function release() {
+    material.removeEventListener('dispose', release);
+    if (--reliefUsers === 0) relief.dispose();
+  });
   material.onBeforeCompile = shader => {
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = shader.vertexShader
@@ -849,7 +853,8 @@ export function createVega(scene) {
 
   const lids = new THREE.Vector4(1, 1, 0, 0), mouth = new THREE.Vector4(1, 1, 1, 1), gaze = new THREE.Vector3(0, 0, 1);
   const visor = new THREE.Mesh(visorGeometry(), visorMaterial({
-    ...shared, lids: { value: lids }, mouth: { value: mouth }, gaze: { value: gaze },
+    limb: shared.limb, house: shared.house, lamp: shared.lamp,
+    lids: { value: lids }, mouth: { value: mouth }, gaze: { value: gaze },
   }));
   visor.name = 'Visor';
   head.add(visor);

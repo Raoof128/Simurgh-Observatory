@@ -219,3 +219,33 @@ dialog[data-view="map"] #content {flex:1 0 auto; display:flex; width:100%; max-w
   [data-shape="short"] .chart-detail h3 {font-size:1.2rem}
   [data-shape="short"] .chart-place .chart-name {font-size:.84rem; padding-inline:.35em}
 }
+
+/* Measure the available width in the pilot's chosen text size. A long
+   central label must leave the Orrery marker free to receive a tap. */
+dialog[data-view="map"] {container:deck-map / inline-size}
+@container deck-map (width < 37rem) {
+  [data-shape="short"] .chart-place {--mark:44px; gap:.15rem}
+  [data-shape="short"] .chart-place .chart-name {
+    width:min-content; white-space:normal; font-size:.82rem; line-height:1.03; padding:.12em .25em
+  }
+  [data-shape="short"] .chart-detail {width:22%; overflow-wrap:anywhere; grid-template-columns:minmax(0,1fr)}
+  [data-shape="short"] .chart-emblem {display:none}
+}
+@container deck-map (width < 16rem) {
+  dialog[data-view] header {gap:0; padding-inline:.25rem}
+  #views button,#close {padding-inline:.25em}
+  #views button {font-size:.95rem}
+  [data-shape="tall"] .chart-detail {position:relative}
+  [data-shape="tall"] .chart-place {--mark:44px}
+  [data-shape="tall"] .chart-place .chart-name {font-size:.8rem; padding-inline:.25em}
+  [data-shape="tall"] .chart-name small {font-size:.75rem}
+}
+@container deck-map (width < 56rem) {
+  .deck-chart [data-jump="main"]:not([data-side="port"]) {
+    flex-direction:column; gap:.1em; text-align:center;
+    transform:translate(-50%,calc(max(var(--mark),44px)/-2))
+  }
+  .deck-chart [data-jump="main"] .chart-name {width:min-content; white-space:nowrap; font-size:.85rem}
+  .deck-chart [data-jump="main"] .chart-name small {position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%)}
+  .deck-chart .chart-place.target {--mark:2.4rem}
+}

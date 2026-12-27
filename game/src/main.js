@@ -383,7 +383,9 @@ function journal() {
     find(id) {
       closePanel();
       map();
-      content.querySelector(`[data-jump="${id}"]`)?.focus();
+      const destination = content.querySelector(`[data-jump="${id}"]`);
+      destination?.focus();
+      if (id === 'rail' && !breach && !found.has(id) && destination && !destination.disabled) say('rail');
     },
   });
   if (complete) showMemory(false, shelf);
@@ -422,7 +424,14 @@ function pause() {
       low: () => qualityLow,
       toggle() { qualityLow = !qualityLow; (lunarWorld || world).resize(qualityLow); },
     },
-    motion: { reduced: () => reduced, toggle() { reduced = !reduced; } },
+    motion: {
+      requested: () => prefs.get('motion') === 'reduced',
+      toggle() {
+        if (motion.matches) return;
+        reduced = !reduced;
+        prefs.set({ motion: reduced ? 'reduced' : 'full' });
+      },
+    },
     room: { canvas, draw: () => draw(0) },
   });
 }
@@ -445,6 +454,7 @@ function confirmReset() {
 
 function resetShift() {
   mode = 'title';
+  canvas.inert = true;
   audio.mode(mode);
   closePanel();
   controls.reset();
@@ -646,6 +656,7 @@ function enterDeck(lunar) {
     $('hud').hidden = false;
     $('keys').hidden = false;
     previous = performance.now();
+    canvas.inert = false;
     canvas.focus({ preventScroll: true });
     controls.resume();
     audio.mode('play');
@@ -690,6 +701,7 @@ function beginFlight(destination) {
       (destination !== 'station' || mode !== 'loading')) return;
   closePanel();
   controls.reset();
+  canvas.inert = true;
   audio.stop();
   try {
     replay = !lunar && approach || createFlight(destination);
@@ -885,15 +897,21 @@ function frame(now) {
 }
 
 function unavailable() {
+  if (mode === 'unavailable') return;
+  mode = 'unavailable';
   visit++;
+  // The renderer can be lost while the optional film covers the title.
+  // Its late ended event must not start a new flight behind the fallback.
+  movie.pause();
+  $('cinema').hidden = true;
   incursion.clear();
   controls.reset();
   if (panel.open) closePanel();
   dismissBrief?.();
+  canvas.inert = true;
   for (const scene of [replay, approach, moonbase, lunarWorld, world]) scene?.dispose();
   replay = approach = dismissBrief = moonbase = lunarWorld = world = moonWindow = opening = undefined;
   audio.stop();
-  mode = 'title';
   $('title').hidden = false;
   $('hud').hidden = true;
   veil();
@@ -902,6 +920,7 @@ function unavailable() {
   $('watch').disabled = true;
   $('status').textContent = '3D is unavailable. Try the fixed-view edition or reload with WebGL 2 enabled.';
   $('status').after($('fixed'));
+  $('fixed').focus({ preventScroll: true });
 }
 // Open the station behind the title, so Enter has little left to wait for. The
 // approach comes first. The rest of the station can finish during the flight.
@@ -910,15 +929,18 @@ let opening, visit = 0;
 const calm = () => mode === 'title' || mode === 'briefing' || (mode === 'replay' && replay?.docked());
 function open() {
   return opening ??= (async () => {
-    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     const mine = ++visit;
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    if (mine !== visit) return;
     const station = await openWorld(canvas, qualityLow, () => mine === visit);
+    if (mine !== visit) return station.dispose();
     // The window may have changed shape on the way.
     station.resize(qualityLow);
     world = station;
     moonWindow = createMoonWindow(world.camera.parent);
     approach = createFlight('station');
     await approach.ready();
+    if (mine !== visit) return;
     // The deck builds whatever is missing, so a failure here can wait for it.
     world.ready(calm).then(unveil).catch(() => {});
   })().catch(error => {
@@ -941,6 +963,7 @@ async function enter() {
   audio.enable(sound);
   try {
     await open();
+    if (mode !== 'loading') return;
     approach ??= createFlight('station');
     await approach.ready();
     if (mode !== 'loading') return;
@@ -1002,7 +1025,12 @@ canvas.addEventListener('webglcontextlost', unavailable);
 // the attack on hold alongside the radio, also when the result panel is open.
 window.addEventListener('blur', () => { focused = false; });
 window.addEventListener('focus', () => { focused = true; previous = performance.now(); });
-window.addEventListener('resize', () => { (lunarWorld || world)?.resize(qualityLow); replay?.resize(); dirty = true; });
+window.addEventListener('resize', () => {
+  // A docked pilot can rotate the screen after the lunar camera is prepared.
+  (lunarWorld || moonbase || world)?.resize(qualityLow);
+  replay?.resize();
+  dirty = true;
+});
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden) return;
   if (mode === 'film') movie.pause();
@@ -1017,4 +1045,6 @@ window.addEventListener('pagehide', event => {
 });
 requestAnimationFrame(frame);
 // Let the title settle first. Enter reports a failure, if there is one.
-setTimeout(() => open().catch(() => {}), 350);
+setTimeout(() => {
+  if (mode !== 'unavailable') open().catch(() => {});
+}, 350);

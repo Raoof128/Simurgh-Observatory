@@ -2,14 +2,104 @@
 
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const { initialFlight, advanceFlight, flightFix } = require('../game/src/replay.js');
+const { initialFlight, advanceFlight, flightFix, createReplay } = require('../game/src/replay.js');
 
 const legs = [
   { destination: 'station', capture: 30, limit: 3.5, radius: 1.2 },
   { destination: 'moon', capture: 34, limit: 3, radius: 1.05 },
 ];
 
+// Run actual replay events and readouts. Only the browser and drawing surfaces are stubbed.
+function flightDisplay(t, destination) {
+  const pen = new Proxy(() => {}, { get: () => pen, apply: () => pen });
+  const nodes = [];
+  class Element extends EventTarget {
+    dataset = {};
+    style = { setProperty() {} };
+    classList = { add() {}, remove() {}, toggle() {} };
+    children = [];
+    append(child) { this.children.push(child); }
+    getContext() { return pen; }
+    replaceChildren() { this.children = []; }
+    focus() {}
+    setAttribute() {}
+  }
+  const root = new Element();
+  global.window = Object.assign(new EventTarget(), { innerWidth: 1280, innerHeight: 720 });
+  global.document = Object.assign(new EventTarget(), {
+    getElementById: () => root,
+    createElement() {
+      const node = new Element();
+      nodes.push(node);
+      return node;
+    },
+  });
+  global.matchMedia = () => ({ matches: false });
+  t.after(() => {
+    delete global.window;
+    delete global.document;
+    delete global.matchMedia;
+  });
+  const draws = [];
+  const renderer = {
+    info: { programs: [] }, compile() {},
+    render(scene, camera) {
+      draws.push({ aspect: camera.aspect, position: camera.position.toArray() });
+    },
+  };
+  const audio = { flight() {}, mode() {}, stop() {}, cue() {} };
+  const replay = createReplay(renderer, null, audio, () => {}, () => false, destination);
+  t.after(() => replay.dispose());
+  replay.start();
+  const click = name => nodes.find(n => n.dataset.flight === name).dispatchEvent(new Event('click'));
+  const speed = nodes.find(n => n.className === 'flight-gauge flight-speed');
+  const call = speed.children.find(n => n.className === 'flight-call');
+  const course = nodes.find(n => n.className === 'flight-course');
+  return { root, draws, replay, click, call, course };
+}
+
 for (const { destination, capture, limit, radius } of legs) {
+  test(destination + ' distinguishes safe speed from docking clearance and redraws a paused resize', t => {
+    const { root, draws, replay, click, call, course } = flightDisplay(t, destination);
+    click('start');
+    window.dispatchEvent(Object.assign(new Event('keydown'), { code: 'Space' }));
+    let safeButOffCourse = false;
+    for (let i = 0; i < 450 && root.dataset.phase === 'flying'; i++) {
+      replay.frame(i / 15, 1 / 15);
+      if (root.dataset.phase !== 'flying' || course.textContent === 'Aligned') continue;
+      assert.notEqual(call.textContent, 'Safe to dock');
+      if (!safeButOffCourse && call.textContent === 'Speed safe') {
+        safeButOffCourse = true;
+        click('pause');
+        const count = draws.length;
+        window.innerWidth = 390;
+        window.innerHeight = 844;
+        replay.resize();
+        replay.frame(i / 15 + .01, .01);
+        replay.frame(i / 15 + .02, .01);
+        assert.equal(root.dataset.phase, 'paused');
+        assert.equal(draws.length, count + 1);
+        assert.equal(draws.at(-1).aspect, 390 / 844);
+        assert.deepEqual(draws.at(-1).position, draws.at(-2).position);
+        click('resume');
+        window.dispatchEvent(Object.assign(new Event('keydown'), { code: 'Space' }));
+      }
+    }
+    assert.ok(safeButOffCourse);
+    assert.equal(root.dataset.phase, 'missed');
+    click('assist');
+    let clearance = false;
+    for (let i = 0; i < 450 && root.dataset.phase === 'flying'; i++) {
+      replay.frame(30 + i / 15, 1 / 15);
+      if (root.dataset.phase === 'flying' && call.textContent === 'Safe to dock') {
+        assert.equal(course.textContent, 'Aligned');
+        clearance = true;
+      }
+    }
+    assert.ok(clearance);
+    assert.equal(root.dataset.phase, 'docked');
+  });
+
   test(destination + ' assist flies the entire approach at different frame rates', () => {
     const times = [];
     for (const hz of [10, 24, 30, 60, 120, 144]) {

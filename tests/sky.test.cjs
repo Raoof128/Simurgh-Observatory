@@ -46,3 +46,56 @@ test('the sky accepts a missing mood and keeps one live Sun for the station', as
   update(NaN, { dawn: NaN });
   assert.ok(sun.distanceTo(sunAt(.5)) < 1e-9);
 });
+
+test('an interrupted sky bake releases its resources, restores the caller and can retry', async () => {
+  const { Scene } = require('three');
+  // This module reads Image at import time. Give only this copy decoded maps.
+  const original = globalThis.Image;
+  let createSky;
+  try {
+    globalThis.Image = class { complete = true; naturalWidth = 1600; };
+    ({ createSky } = await import('../game/src/sky.js?bake'));
+  } finally {
+    if (original === undefined) delete globalThis.Image;
+    else globalThis.Image = original;
+  }
+
+  for (const failAt of [1, 10]) { // First surface draw and last cloud strip.
+    const scene = new Scene(), caller = {}, live = new Set();
+    createSky(scene);
+    const sky = scene.getObjectByName('Orbital sunrise');
+    let draws = 0, binding = [caller, 3, 2];
+    function watch(resource) {
+      if (live.has(resource)) return;
+      live.add(resource);
+      resource.addEventListener('dispose', () => live.delete(resource));
+    }
+    const renderer = {
+      shadowMap: { autoUpdate: true },
+      getDrawingBufferSize: v => v.set(1000, 500),
+      getRenderTarget: () => binding[0],
+      getActiveCubeFace: () => binding[1],
+      getActiveMipmapLevel: () => binding[2],
+      setRenderTarget(...args) { binding = args; },
+      getContext: () => ({ flush() {} }),
+      render({ children: [quad] }) {
+        watch(binding[0]);
+        watch(quad.geometry);
+        watch(quad.material);
+        for (const { value } of Object.values(quad.material.uniforms)) {
+          if (value?.isTexture && !value.isRenderTargetTexture) watch(value);
+        }
+        if (++draws === failAt) throw new Error('interrupted bake');
+      },
+    };
+    assert.throws(() => sky.onBeforeRender(renderer), /interrupted bake/);
+    assert.ok(binding[0] === caller && binding[1] === 3 && binding[2] === 2, 'restore target, face and level');
+    assert.equal(renderer.shadowMap.autoUpdate, true);
+    assert.equal(live.size, 0);
+    sky.onBeforeRender(renderer);
+    assert.equal(draws, failAt + 10);
+    assert.equal(live.size, 2, 'keep the finished surface and clouds');
+    sky.material.dispose();
+    assert.equal(live.size, 0);
+  }
+});

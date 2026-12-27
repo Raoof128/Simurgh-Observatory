@@ -10,7 +10,7 @@ const { lunarStops } = require('../game/src/lunar-motion.js');
 const { slotStatus } = require('../game/src/slot.js');
 const { places } = require('../game/src/glyphs.js');
 const {
-  VIEW, wrap, heading, bearing, offset, slotView, eventView, stepView, steps, layout, createEvents, createScale,
+  VIEW, wrap, heading, bearing, offset, slotView, eventView, stepView, steps, layout, createEvents, createScale, createHud,
 } = require('../game/src/hud.js');
 
 const close = (a, b, message) => assert.ok(Math.abs(a - b) < 1e-6, message ?? `${a} is not ${b}`);
@@ -192,6 +192,78 @@ test('the arrangement follows the window, the pointer and the interface scale al
       assert.equal(names.filter(name => ['desk', 'tall', 'low'].includes(name)).length, 1);
     }
   }
+});
+
+function cockpit(t) {
+  const node = () => Object.assign(new EventTarget(), {
+    dataset: {}, style: { setProperty() {} }, classList: { toggle() {} },
+    firstChild: { data: '' }, children: [], clientWidth: 1280, clientHeight: 720,
+    setAttribute() {}, append(...children) { this.children.push(...children); },
+    replaceChildren(...children) { this.children = children; },
+  });
+  const nodes = new Map();
+  function get(id) {
+    if (!nodes.has(id)) nodes.set(id, node());
+    return nodes.get(id);
+  }
+  get('waypoint').firstElementChild = node();
+  get('waypoint').lastElementChild = node();
+  get('tape').parentElement = node();
+  const primary = Object.assign(new EventTarget(), { matches: false });
+  const doc = Object.assign(new EventTarget(), {
+    getElementById: get, createElement: node, createElementNS: node, createTextNode: data => ({ data }),
+    defaultView: { matchMedia: () => primary },
+  });
+  let resize;
+  const globals = {
+    getComputedStyle: () => ({ fontSize: '16px' }),
+    MutationObserver: class { observe() {} },
+    ResizeObserver: class { constructor(run) { resize = run; } observe() {} },
+  };
+  for (const [name, value] of Object.entries(globals)) {
+    const prior = Object.getOwnPropertyDescriptor(globalThis, name);
+    Object.defineProperty(globalThis, name, { value, configurable: true });
+    t.after(() => prior ? Object.defineProperty(globalThis, name, prior) : delete globalThis[name]);
+  }
+  const hud = createHud({ panel: get('panel'), reduced: () => true }, doc);
+  resize();
+  return { hud, get, resize, primary, doc };
+}
+
+test('the completed lunar objective drops the previous distance even with the direction strip hidden', t => {
+  const { hud, get } = cockpit(t);
+  const { x, z } = lunarStops.core;
+  const distance = () => get('stage').children.find(el => el.className === 'range')?.firstChild.data ?? '';
+  hud.moon('core', '03   /   Vesper core');
+  hud.sight(x, z, 0, 0);
+  assert.equal(distance(), ', 1 m');
+  hud.moon(null, 'Lunar data centre');
+  hud.sight(x, z + 10, 0, 0);
+  assert.equal(distance(), '');
+  hud.moon('core', '03   /   Vesper core');
+  hud.sight(x, z, 0, 0);
+  assert.equal(distance(), ', 1 m');
+});
+
+test('a large hybrid display follows the last pointer while retaining narrow-screen controls', t => {
+  const { get, resize, primary, doc } = cockpit(t);
+  const fit = () => get('hud').dataset.fit;
+  const press = pointerType => doc.dispatchEvent(Object.assign(new Event('pointerdown'), { pointerType }));
+  assert.equal(fit(), 'desk');
+  press('touch');
+  assert.match(fit(), /\bpad\b/);
+  resize();
+  doc.dispatchEvent(new Event('keydown'));
+  assert.match(fit(), /\bpad\b/);
+  press('mouse');
+  assert.equal(fit(), 'desk');
+  primary.matches = true;
+  primary.dispatchEvent(new Event('change'));
+  assert.match(fit(), /\bpad\b/);
+  get('hud').clientWidth = 390;
+  resize();
+  press('mouse');
+  assert.match(fit(), /\btall pad\b/);
 });
 
 function clock() {

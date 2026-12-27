@@ -10,7 +10,7 @@ export function createControls(canvas, { active, look, use, interact, map, guide
   const shortcuts = new Map([
     ['KeyE', use], ['KeyL', journal], ['KeyM', map], ['KeyV', guide], ['Escape', pause], ['KeyF', toggleMouse],
   ]);
-  let drag = null;
+  let drag = null, tap = null;
   let mouseInput = matchMedia('(pointer: fine)').matches;
   let mouseLook = true, captured = false, denied = false;
   let pending = null, lastMouse = null;
@@ -20,9 +20,15 @@ export function createControls(canvas, { active, look, use, interact, map, guide
   const tracking = () => mouseInput && mouseLook && ready();
 
   function unlock() {
+    // Legacy lock events have no request ID. Wait for the cancelled request
+    // to finish so its error cannot be attributed to a newer request.
+    if (pending?.failed) {
+      pending.cancelled = true;
+      pending.retry = false;
+    } else pending = null;
+    lastMouse = null;
     // Forget ownership before exiting. Only a browser-initiated release
     // (typically Escape) should pause the game.
-    pending = lastMouse = null;
     captured = false;
     if (locked()) {
       try { document.exitPointerLock(); } catch { /* The browser can release first. */ }
@@ -32,13 +38,17 @@ export function createControls(canvas, { active, look, use, interact, map, guide
   function reset() {
     keys.clear();
     fingers.clear();
-    drag = null;
+    drag = tap = null;
     unlock();
   }
 
   function resume() {
     lastMouse = null;
-    if (!tracking() || pending || denied || !canvas.requestPointerLock || document.pointerLockElement) return;
+    if (!tracking() || denied || !canvas.requestPointerLock || document.pointerLockElement) return;
+    if (pending) {
+      if (pending.cancelled) pending.retry = true;
+      return;
+    }
     const request = {};
     pending = request;
     // Denial leaves ordinary mouse movement available. Retry only when the
@@ -67,12 +77,19 @@ export function createControls(canvas, { active, look, use, interact, map, guide
     resume();
   }
 
-  document.addEventListener('pointerlockerror', () => pending?.failed?.());
+  document.addEventListener('pointerlockerror', () => {
+    if (!pending?.cancelled) return pending?.failed?.();
+    const retry = pending.retry;
+    pending = null;
+    if (retry) resume();
+  });
   document.addEventListener('pointerlockchange', () => {
     lastMouse = null;
     if (locked()) {
-      if ((!pending && !captured) || !tracking()) return unlock();
-      pending = drag = null;
+      const wanted = captured || (pending && (!pending.cancelled || pending.retry));
+      pending = null;
+      if (!wanted || !tracking()) return unlock();
+      drag = null;
       captured = true;
     } else if (captured) {
       captured = false;
@@ -123,7 +140,9 @@ export function createControls(canvas, { active, look, use, interact, map, guide
         resume();
         return;
       }
-      if (drag || document.pointerLockElement) return;
+      // The window handler already requested release of our mouse lock.
+      // Keep the first contact while pointermove waits for that release.
+      if (drag || (document.pointerLockElement && !locked())) return;
       drag = { id: event.pointerId, x: event.clientX, y: event.clientY };
       canvas.focus({ preventScroll: true });
     } else {
@@ -141,6 +160,11 @@ export function createControls(canvas, { active, look, use, interact, map, guide
   canvas.addEventListener('pointerdown', startPointer);
   for (const button of document.querySelectorAll('#pad [data-walk]')) {
     button.addEventListener('pointerdown', startPointer);
+    button.addEventListener('click', event => {
+      // Keyboard and assistive clicks have no held pointer. Give each a
+      // short step without repeating a touch or mouse press on release.
+      if (event.detail === 0 && ready()) tap = { code: button.dataset.walk, remaining: .1 };
+    });
   }
   for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) {
     window.addEventListener(name, endPointer, true);
@@ -169,10 +193,11 @@ export function createControls(canvas, { active, look, use, interact, map, guide
     if (captured && locked() && tracking()) turnMouse(event.movementX, event.movementY);
   });
 
-  function down(code) {
+  function down(code, step) {
     if (keys.has(code)) return 1;
     for (const key of fingers.values()) if (key === code) return 1;
-    return 0;
+    // A tap can end partway through this frame. Held directions stay full speed.
+    return step && tap?.code === code ? Math.min(1, tap.remaining / step) : 0;
   }
 
   function update(dt, yaw) {
@@ -181,8 +206,12 @@ export function createControls(canvas, { active, look, use, interact, map, guide
     const turn = (down('ArrowLeft') - down('ArrowRight')) * step * 2.1;
     const tilt = (down('ArrowUp') - down('ArrowDown')) * step * 1.5;
     if (turn || tilt) look(turn, tilt);
-    const forward = down('KeyW') - down('KeyS');
-    const right = down('KeyD') - down('KeyA');
+    const forward = down('KeyW', step) - down('KeyS', step);
+    const right = down('KeyD', step) - down('KeyA', step);
+    if (tap) {
+      tap.remaining -= step;
+      if (tap.remaining < 1e-9) tap = null;
+    }
     if (!forward && !right) return { dx: 0, dz: 0 };
     const speed = down('ShiftLeft') || down('ShiftRight') ? 4.6 : 2.8;
     const stride = step * speed / Math.max(1, Math.hypot(forward, right));

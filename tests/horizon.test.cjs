@@ -63,6 +63,27 @@ test('the damage waits for the beam and never heals', async () => {
   assert.equal(last, 1);
 });
 
+test('each fissure continues past its forks without joining a child ribbon', async () => {
+  const { scene } = await stage();
+  const { index, attributes: { strand } } = scene.getObjectByName('Fissures').geometry;
+  const next = new Map();
+  for (let i = 0; i < index.count; i += 6) {
+    const from = index.getX(i), to = index.getX(i + 2);
+    assert.ok(strand.getX(to) > strand.getX(from), `stalled at vertex ${from}`);
+    assert.ok(!next.has(from));
+    next.set(from, to);
+  }
+  // A child starts at its parent's distance and occupies the next vertex pair.
+  let forks = 0;
+  for (let i = 0; i + 2 < strand.count; i += 2) {
+    if (strand.getX(i) !== strand.getX(i + 2)) continue;
+    assert.ok(next.get(i) > i + 2 && next.has(i + 2), `broken fork at vertex ${i}`);
+    forks++;
+  }
+  assert.equal(forks, 3);
+  assert.equal(next.size, 93);
+});
+
 test('a pose means one picture, whatever came before it', async () => {
   const { scene, horizon } = await stage();
   const { idle, poses } = await takeover(false, 1 / 15);

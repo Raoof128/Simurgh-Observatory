@@ -17,7 +17,7 @@ const reply = 'plan/audio/vega/one-door.mp3';
 const directions = 'plan/audio/vega/blocked.mp3';
 const lockdownReplies = Object.freeze(['one-door', 'blocked']);
 
-function harness(t, pending = '') {
+function harness(t, pending = '', clock = {}) {
   const page = new EventTarget();
   const document = Object.assign(new EventTarget(), { hidden: false });
   const movie = {};
@@ -62,7 +62,8 @@ function harness(t, pending = '') {
       }
     }
   });
-  for (const [key, value] of Object.entries({ Audio: Player, window: page, document })) {
+  const globals = { Audio: Player, window: page, document, ...clock };
+  for (const [key, value] of Object.entries(globals)) {
     originals.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
     Object.defineProperty(globalThis, key, { value, configurable: true });
   }
@@ -72,6 +73,51 @@ function harness(t, pending = '') {
   const active = () => [...players.values()].filter(p => !p.paused).map(p => p.src).sort();
   return { audio, page, document, movie, players, plays, captions, active };
 }
+
+test('music and ambience fade under speech and pause cancels their recovery', t => {
+  const frames = new Map();
+  let time = 0, id = 0;
+  const { audio, players, active } = harness(t, '', {
+    performance: { now: () => time },
+    requestAnimationFrame(fn) { frames.set(++id, fn); return id; },
+    cancelAnimationFrame(key) { frames.delete(key); },
+  });
+  function advance(ms) {
+    time += ms;
+    // Both channels share one frame. Newly queued callbacks wait for the next one.
+    assert.equal(frames.size, 1);
+    const [step] = frames.values();
+    frames.clear();
+    step(time);
+  }
+  function checkLevels(score, ambience) {
+    for (const [path, expected] of [[music, score], [room, ambience]]) {
+      const actual = players.get(path).volume;
+      assert.ok(Math.abs(actual - expected) < 1e-6,
+        `${path} at ${time} ms expected ${expected}, got ${actual}`);
+    }
+  }
+  checkLevels(0, 0);
+  advance(205);
+  checkLevels(.385, .41);
+  advance(205);
+  checkLevels(.77, .82);
+  assert.equal(frames.size, 0);
+
+  audio.say('welcome');
+  advance(30);
+  checkLevels(.554, .62);
+  advance(45);
+  checkLevels(.23, .32);
+  assert.equal(frames.size, 0);
+
+  players.get(welcome).emit('ended');
+  advance(205);
+  checkLevels(.5, .57);
+  audio.stop();
+  assert.equal(frames.size, 0);
+  assert.deepEqual(active(), []);
+});
 
 test('independent mix levels preserve preferences and stop both zeroed beds', t => {
   const { audio, active, players } = harness(t);
