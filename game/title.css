@@ -1,0 +1,35 @@
+/* Title screen and arrival film. */
+.kicker,.subtitle {font:550 .83rem/1.45 Outfit,system-ui,sans-serif; text-transform:uppercase; letter-spacing:.12em}
+#title {text-align:center; overflow:auto; background:#040d17}
+.title-art {position:fixed; inset:0; background:linear-gradient(180deg,#020a1400 24%,#020c1899 46%,#030c17fa 74%,#030c17),url('../plan/art/28-perch.png') center top / cover no-repeat}
+.title-body {position:relative; min-height:100%; padding:38svh 1.3rem 3svh; display:flex; flex-direction:column; align-items:center; justify-content:center; text-shadow:0 2px 14px #000}
+.kicker {color:var(--ice)}
+h1 {margin:.07em 0 .07em .17em; font:500 clamp(2.2rem,min(9.3vw,12vh),8rem)/1.1 Georgia,serif; letter-spacing:.17em; color:#fff3d8}
+.subtitle {display:flex; align-items:center; gap:1.2em; font-size:clamp(.84rem,1.6vw,1.2rem); letter-spacing:.32em; color:var(--gold)}
+.subtitle:before,.subtitle:after {content:""; height:1px; width:clamp(1.4rem,8vw,8rem); background:#b88a58}
+#intro {max-width:34em; margin:2.5vh 0 3vh; text-wrap:balance}
+#title .row:not(.meta) button {min-width:13rem}
+.meta {margin-top:1.3vh; gap:1.3rem; color:#bfd3dd; font-size:.85rem}
+.meta button {font-size:inherit; padding:.35rem; border:none; background:transparent; text-decoration:underline; text-underline-offset:4px}
+#status {min-height:1.5em; color:var(--gold); font:500 .88rem/1.5 var(--mono)}
+#cinema {background:black}
+video {width:100%; height:100%; object-fit:contain}
+#cinema .row {position:absolute; width:100%; bottom:max(12px,env(safe-area-inset-bottom))}
+#cc {position:absolute; bottom:21%; left:50%; transform:translateX(-50%); width:max-content; max-width:93%; background:#030910e8; white-space:pre-line; text-align:center; font-size:clamp(16px,2vw,26px); padding:.3em .85em}
+#cc:empty {display:none}
+
+@media(max-width:550px) {
+  .title-body {padding-top:32svh}
+  .title-art {background-size:auto 72vh; background-color:#030c17}
+  .kicker {font-size:.7rem}
+  #intro {margin:1em auto; max-width:25em; font-size:1rem}
+  #title .row:not(.meta) button {min-width:11.8rem}
+  #cinema button {font-size:.82rem; padding:.6em}
+}
+
+@media(max-height:550px) {
+  .title-body {padding:1rem; background:#030d19a8}
+  h1 {font-size:clamp(2rem,12vh,4rem)}
+  #intro {margin:.6em auto; font-size:.93rem}
+  #cc {bottom:24%}
+}
