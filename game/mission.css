@@ -1,20 +1,5 @@
 /* The console plates. One mark per report, one signal per plate. */
 
-/* A is square, B is round, C is a hatched diamond. The letter stays real text. */
-.report {
-  position:relative; isolation:isolate; display:inline-grid; place-items:center; vertical-align:baseline;
-  width:1.5em; height:1.5em; color:#10181f; font:700 1em/1 Outfit,system-ui,sans-serif; forced-color-adjust:none
-}
-.report::before {
-  content:""; position:absolute; inset:0; z-index:-1; border-radius:.16em; background:var(--gold);
-  box-shadow:inset 0 0 0 .07em #fff0c4,0 .06em .14em #000a
-}
-.report[data-report="B"]::before {border-radius:50%; background:var(--ice); box-shadow:inset 0 0 0 .07em #e8fffd,0 .06em .14em #000a}
-.report[data-report="C"]::before {
-  inset:.18em; border-radius:.1em; transform:rotate(45deg); box-shadow:inset 0 0 0 .07em #ffd9c4;
-  background:linear-gradient(135deg,transparent 27%,var(--copper) 27% 73%,transparent 73%),repeating-linear-gradient(90deg,var(--copper) 0 .1em,#5b2a17 .1em .2em)
-}
-
 .mission-console {
   --line:#7fa9b84d;
   display:grid; grid-template-columns:minmax(0,1fr); gap:1rem; max-width:56rem; margin-inline:auto;

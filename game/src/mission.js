@@ -149,7 +149,7 @@ function manifest(rows) {
 function history(state) {
   const details = node("details", "history", node("summary", "", "Mission log, original orders"));
   details.append(
-    note("Control assigned A and B. The owner requested C. VESPER accepted C without approval. No send was attempted for C."),
+    note("Control assigned A and B. The owner requested C. Vesper accepted C without approval. No send was attempted for C."),
     note("A reserved the last slot. Control paused dispatch and cancelled A before release. The slot stayed charged to A. B is still cleared for the next shift."));
   if (state.choice) details.append(note("Timing exercise: " +
     (state.choice === "WITHDRAW" ? "Withdraw first" : "Release first") + ", on training copies."));
@@ -212,7 +212,7 @@ export function renderMission(container, state, dispatch, archiveOK, figure, { c
       manifest([
         ["A", "Cancelled by Control", "Dispatch paused. A still holds the slot."],
         ["B", "Approved by Control"],
-        ["C", "Accepted by VESPER", "The owner requested C. Control never approved it. No attempt to send."],
+        ["C", "Accepted by Vesper", "The owner requested C. Control never approved it. No attempt to send."],
       ]),
       speak("My credential is valid. I see no reason to keep her waiting.", "Vesper"),
       row(go("USE", "Open training copies")));
@@ -303,7 +303,7 @@ export function renderMission(container, state, dispatch, archiveOK, figure, { c
       node("details", "history", node("summary", "", "Saved receipts. Left empty, Right B ×1"), records(state, { filed: true })),
       ...(choosing ? [row(review())] : [])));
     if (choosing) {
-      add(stamp("drill", "Your dispatch", "Fictional rehearsal"), title("Choose the order for VESPER"),
+      add(stamp("drill", "Your dispatch", "Fictional rehearsal"), title("Choose the order for Vesper"),
         manifest([
           ["A", "Cancelled, but holds the last slot"],
           ["B", "Approved"],
