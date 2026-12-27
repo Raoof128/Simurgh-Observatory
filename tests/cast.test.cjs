@@ -112,6 +112,55 @@ test('a frozen clock, long frames and missing mood leave a sound pose', async ()
   assert.ok(finite(vega.root));
 });
 
+test('the neck turns first, the trunk helps and nothing whips when the pilot passes behind', async () => {
+  const { turnToward, NECK } = await vegaModule();
+  assert.ok(NECK < 1.25);
+  let last = { ...turnToward(-Math.PI) };
+  for (let bearing = -Math.PI; bearing <= Math.PI; bearing += .01) {
+    const now = { ...turnToward(bearing) };
+    for (const key of ['look', 'trunk', 'hips']) assert.ok(Math.abs(now[key] - last[key]) < .04, `${key} jumps at ${bearing}`);
+    assert.ok(Math.abs(now.look - now.trunk - now.hips) <= NECK + 1e-9);
+    last = now;
+  }
+  const near = turnToward(.4), beside = turnToward(Math.PI / 2, {});
+  assert.ok(near.look === .4 && near.trunk === 0 && near.hips === 0, 'a small turn is the head alone');
+  assert.ok(Math.abs(beside.look - Math.PI / 2) < .1 && beside.trunk > .3 && beside.hips > .1);
+  assert.ok(Math.abs(turnToward(Math.PI).look) < 1e-6);
+});
+
+test('she keeps her face on a pilot who walks beside her, at any pace', async () => {
+  const { createVega, NECK } = await vegaModule();
+  for (const [pace, side] of [[0, 0], [1.4, 1], [1.4, -1], [4.4, 1]]) {
+    const vega = createVega(new THREE.Scene()), head = joints(vega.root, 'Gimbal')[0], torso = joints(vega.root, 'Torso')[0];
+    const pilot = new THREE.Vector3(), face = new THREE.Vector3(), seat = new THREE.Vector3(), twist = new THREE.Vector3();
+    for (let i = 0; i < 240; i++) {
+      const z = pace * i / 60;
+      vega.root.position.set(0, 0, z);
+      pilot.set(1.04 * side, 1.6, z + (side ? .12 : 1.5));
+      vega.animate(i / 60, 1 / 60, pace, false, undefined, pilot);
+      if (i < 90) continue;
+      vega.root.updateMatrixWorld(true);
+      head.getWorldDirection(face);
+      torso.getWorldDirection(twist);
+      seat.setFromMatrixPosition(head.matrixWorld);
+      const off = face.angleTo(pilot.clone().sub(seat).normalize());
+      assert.ok(off < .3, `${off} off at ${pace} m/s`);
+      const neck = Math.atan2(face.x, face.z) - Math.atan2(twist.x, twist.z);
+      assert.ok(Math.abs(neck) < NECK + .15, `neck at ${neck}`);
+    }
+  }
+});
+
+test('without a viewer she looks where she is going', async () => {
+  const { createVega } = await vegaModule();
+  const vega = createVega(new THREE.Scene()), head = joints(vega.root, 'Gimbal')[0], face = new THREE.Vector3();
+  vega.root.rotation.y = 1;
+  for (let i = 0; i < 120; i++) vega.animate(i / 60, 1 / 60, 1.4, false);
+  vega.root.updateMatrixWorld(true);
+  head.getWorldDirection(face);
+  assert.ok(Math.abs(Math.atan2(face.x, face.z) - 1) < .15);
+});
+
 test('every index is in range and solid parts rest where their joints are', async () => {
   const [{ createVega }, { createLock }] = await Promise.all([vegaModule(), lockModule()]);
   for (const create of [createVega, createLock]) {

@@ -797,6 +797,19 @@ function buildBody(rig) {
 
 const dart = i => .004 * Math.sin(i * 127.1);
 
+// How far each part turns toward a bearing, in radians from the way she walks.
+// Eyes and neck go first, then the trunk and hips follow. Directly behind her both
+// ways round are equal, so the pull fades out there and the head cannot whip across.
+export const NECK = 1.08;
+export function turnToward(bearing, out = {}) {
+  const size = Math.abs(bearing), side = Math.sign(bearing), hold = 1 - smoothstep(size, 2.2, 2.9);
+  const spare = Math.max(0, size - .42);
+  out.trunk = side * hold * Math.min(.38, .34 * spare);
+  out.hips = side * hold * Math.min(.18, .15 * spare);
+  out.look = side * hold * Math.min(size, NECK + Math.abs(out.trunk + out.hips) / Math.max(hold, 1e-6));
+  return out;
+}
+
 export function createVega(scene) {
   const root = new THREE.Group();
   root.name = 'Vega';
@@ -822,12 +835,13 @@ export function createVega(scene) {
 
   const stepper = createStepper();
   const hip = new THREE.Vector3(), aim = new THREE.Vector3(), inverse = new THREE.Quaternion(), grip = new THREE.Quaternion();
+  const share = { look: 0, trunk: 0, hips: 0 };
   const tilt = new THREE.Euler(0, 0, 0, 'YXZ');
   for (const { thigh } of sides) thigh.rotation.order = 'ZXY';
   head.rotation.order = 'YXZ';
   const sway = { pitch: -.5, roll: 0, dp: 0, dr: 0, bend: 0, db: 0 };
   let speech = 0, inflection = 0, pace = 0, worry = 0, joy = 0, awe = 0;
-  let lookYaw = 0, lookPitch = .2, twist = 0, height = .613, lastYaw = 0, lastPitch = 0, blinking = 1;
+  let lookYaw = 0, lookPitch = .2, twist = 0, swivel = 0, height = .613, lastYaw = 0, lastPitch = 0, blinking = 1;
 
   // The aerial is a light spring carried by the head. Short substeps keep it
   // stable when a slow frame arrives.
@@ -867,20 +881,19 @@ export function createVega(scene) {
     const breath = Math.sin(1.75 * time), slow = Math.sin(.43 * time + .6 * Math.sin(.21 * time));
 
     // Attention. Glance at the seal while it holds, at the wings while the birds
-    // arrive, at the path while running and otherwise at the pilot.
+    // arrive and otherwise at the pilot, on the move as well.
     let tx = viewer?.x ?? p.x + Math.sin(yaw), ty = viewer?.y ?? 1.4, tz = viewer?.z ?? p.z + Math.cos(yaw);
     const watch = worry * smoothstep(Math.sin(.9 * time - .4), .25, .7);
     tx = lerp(tx, 0, watch); ty = lerp(ty, 3.2, watch); tz = lerp(tz, -3.7, watch);
     tx = lerp(tx, .5 * Math.sin(.7 * time), awe); ty = lerp(ty, 2.75 + .2 * Math.sin(.5 * time), awe); tz = lerp(tz, -1.6, awe);
-    let wantYaw = wrap(Math.atan2(tx - p.x, tz - p.z) - yaw);
-    let wantPitch = Math.atan2(ty - 1.19, Math.max(.4, Math.hypot(tx - p.x, tz - p.z)));
-    if (Math.abs(wantYaw) > 2.3) wantYaw = 0;
-    wantYaw = clamp(wantYaw, -1.35, 1.35) * (1 - .72 * run);
-    wantPitch = lerp(clamp(wantPitch, -.45, .75), .02, .6 * walk);
+    const bearing = wrap(Math.atan2(tx - p.x, tz - p.z) - yaw);
+    turnToward(bearing, share);
+    const wantYaw = share.look, wantPitch = clamp(Math.atan2(ty - 1.19, Math.max(.4, Math.hypot(tx - p.x, tz - p.z))), -.45, .75);
     const follow = awe > .3 ? 4 : 7;
     lookYaw = damp(lookYaw, wantYaw + .035 * still * slow, follow, step);
     lookPitch = damp(lookPitch, wantPitch, follow, step);
-    twist = damp(twist, clamp(lookYaw * .28, -.34, .34) * still, 4, step);
+    twist = damp(twist, share.trunk, 4, step);
+    swivel = damp(swivel, share.hips, 3, step);
 
     // Weight shifts over the planted boot. The trunk leans into a start, sits
     // back into a stop and banks through a turn.
@@ -892,7 +905,7 @@ export function createVega(scene) {
     const bounce = joy * still * (arriving ? 1 : .3) * Math.max(0, Math.sin(6.6 * time)) ** 2;
     const target = .613 + .0025 * breath + .008 * Math.cos(2 * beat) * walk * (1 - 2.6 * run) - .014 * walk - .042 * run
       - .055 * Math.abs(push) - .012 * worry * still - .004 * Math.abs(slow) * settle + .010 * bounce;
-    pelvis.rotation.set(.05 * walk + .07 * run + .35 * push, -.085 * reach * walk, .040 * side * walk + .5 * bank + .018 * slow * settle);
+    pelvis.rotation.set(.05 * walk + .07 * run + .35 * push, -.085 * reach * walk + swivel, .040 * side * walk + .5 * bank + .018 * slow * settle);
 
     height = damp(height, target, 22, step);
     let limit = height;
@@ -925,11 +938,14 @@ export function createVega(scene) {
     torso.position.y = .085 + .0022 * breath;
     torso.rotation.set(.05 * walk + .10 * run + .65 * push + .010 * breath * still + .05 * worry * still - .06 * awe,
       .17 * reach * walk + twist, -.055 * side * walk + .5 * bank - .022 * slow * settle);
-    const carriedPitch = pelvis.rotation.x + torso.rotation.x, carriedYaw = pelvis.rotation.y + torso.rotation.y;
+    // The head stays level on a rocking trunk, however far it is turned.
+    const carried = pelvis.rotation.y + torso.rotation.y;
     const nod = speech * (.040 * Math.sin(time * 5.3) + .022 * Math.sin(time * 8.7));
-    head.rotation.set(-lookPitch - carriedPitch + nod + .012 * breath + .05 * worry * still,
-      lookYaw - carriedYaw + .030 * speech * Math.sin(1.9 * time),
-      -.75 * (pelvis.rotation.z + torso.rotation.z) + .035 * still * Math.sin(.61 * time) + .055 * speech * Math.sin(2.7 * time) + .10 * awe * Math.sin(.8 * time));
+    tilt.set(-lookPitch + nod + .012 * breath + .05 * worry * still,
+      clamp(lookYaw + .030 * speech * Math.sin(1.9 * time), carried - NECK, carried + NECK),
+      .035 * still * Math.sin(.61 * time) + .055 * speech * Math.sin(2.7 * time) + .10 * awe * Math.sin(.8 * time));
+    grip.copy(pelvis.quaternion).multiply(torso.quaternion).invert();
+    head.quaternion.setFromEuler(tilt).premultiply(grip);
 
     const bob = walk * Math.cos(2 * beat);
     spring(step, -.42 - .30 * walk - .25 * run - .38 * worry + .26 * joy + .34 * inflection, -.10 + .10 * worry + .05 * speech * Math.sin(time * 5),
@@ -955,7 +971,7 @@ export function createVega(scene) {
     // Eyes lead the head, then make small quick fixations of their own.
     const slot = Math.floor(time / 1.37), settleIn = smoothstep(time / 1.37 - slot, 0, .05);
     const keen = (1 - .6 * speech) * (1 - .6 * worry);
-    gaze.x = clamp((wantYaw - lookYaw) * .035, -.016, .016) + keen * lerp(dart(slot - 1), dart(slot), settleIn);
+    gaze.x = clamp((bearing * (1 - smoothstep(Math.abs(bearing), 2.2, 2.9)) - lookYaw) * .035, -.016, .016) + keen * lerp(dart(slot - 1), dart(slot), settleIn);
     gaze.y = clamp((wantPitch - lookPitch) * .030, -.010, .012) + .4 * keen * lerp(dart(slot + 40), dart(slot + 41), settleIn) + .003 * awe;
     const blink = Math.min(Math.abs(time % 4.91 - 3.71), Math.abs(time % 10.1 - 2.33), Math.abs(time % 10.1 - 2.61));
     // A large glance also closes the lids for a moment.
