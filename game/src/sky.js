@@ -264,7 +264,8 @@ const surfaceShader = /* glsl */ `
         d = vec2(dot(d, heading) * squash, d.x * heading.y - d.y * heading.x);
         float radius = max(cell * (.012 + .045 * power), texel * .8);
         float gain = min(1., cell * cell * .003 / (radius * radius));
-        sum += step(fract(r.z * 71.3), people) * (.05 + power) * gain *
+        // Density varies across a town. A hard threshold would slice it in half.
+        sum += smoothstep(-.12, .22, people - fract(r.z * 71.3)) * (.05 + power) * gain *
           (exp(-dot(d, d) / (radius * radius)) + .1 * power * exp(-dot(d, d) / (radius * radius * 14.)));
       }
       cell *= .46;
@@ -281,11 +282,13 @@ const surfaceShader = /* glsl */ `
     float texel = ground / flatness * .0011;
     float squash = clamp(along - flatness * ground / RADIUS, .06, 1.);
     float shore = coast(g);
-    float land = smoothstep(.05, -.05, shore);
+    // The coast must ramp over a whole texel or it crawls as Earth turns.
+    float edge = max(.05, fwidth(shore));
+    float land = smoothstep(edge, -edge, shore);
     float swell = .5 + .5 * soft(g / vec2(13., 6.), .19) + .4 * soft(g / vec2(1.9, 1.2), .71) + .45 * soft(g / vec2(.62, .4), .27) * exp(-texel * 9.);
     float relief = .5 + .5 * soft(g / 5., .29) + .3 * soft(g / 1.3, .53);
     float shelf = exp(-max(shore, 0.) * 1.3) * smoothstep(-.3, .3, soft(g / 9., .47));
-    float r = mix(clamp(swell, 0., 1.) * .35 + .25 * shelf, .72 + .28 * clamp(relief, 0., 1.), land);
+    float r = mix(clamp(swell, 0., 1.) * .3 + .15 * shelf, .8 + .2 * clamp(relief, 0., 1.), land);
     // Settlements thin out inland and crowd the water's edge.
     float people = clamp(.75 * exp(shore * 1.1) + 1.1 * soft(g / 6., .83) + .7 * soft(g / 2.1, .33), .015, .95);
     float road = 1. - smoothstep(0., .03 + texel * .22, abs(soft(g / 7., .91)));
@@ -403,7 +406,7 @@ const fragmentShader = /* glsl */ `
     if (depth < aa) {
       color += stars(d, pixel) * smoothstep(.0, .035, -depth) * (1. - .75 * exp(-r * 4.) * day);
       color = crescent(color, d, pixel);
-      if (night > .001) color += night * aurora(dir, -depth);
+      if (night > .001 && depth > -.4) color += night * aurora(dir, -depth);
       if (r < .34) {
         vec2 v = d.xy - sun.xy;
         float a = atan(v.y, v.x + .000001);
@@ -423,7 +426,7 @@ const fragmentShader = /* glsl */ `
       vec2 uv = vec2(.5 + .5 * east.x * ring, (east.y * ring + BACK) / (1. + BACK));
       vec4 cloud = texture2D(clouds, uv, -.6);
       vec2 land = texture2D(surface, uv, -.6).rg;
-      float isLand = smoothstep(.62, .7, land.r);
+      float isLand = smoothstep(.45, .8, land.r);
       float away = length(g - noon * 174.) / 174.;
       float warm = exp(-away * away * mix(2.6, 1.1, gold));
       float lit = mix(cloud.g, cloud.b, smoothstep(.0, .13, height) * .4);
@@ -433,10 +436,10 @@ const fragmentShader = /* glsl */ `
       beam *= day * mix(1., 1.35, gold);
       vec3 skylight = mix(vec3(.007, .012, .029), vec3(.030, .060, .145), day);
 
-      float ripple = clamp(land.r / .35, 0., 1.);
+      float ripple = clamp(land.r / .3, 0., 1.);
       vec3 water = mix(vec3(.0012, .0035, .010), vec3(.002, .014, .050), day) * (.6 + .75 * ripple);
-      water += day * vec3(.0, .045, .06) * smoothstep(.36, .6, land.r) * (1. - isLand);
-      vec3 soil = mix(vec3(.0016, .003, .006), vec3(.0045, .0085, .014), day) * (2.4 * land.r - 1.1);
+      water += day * vec3(.0, .045, .06) * smoothstep(.31, .45, land.r) * (1. - isLand);
+      vec3 soil = mix(vec3(.0016, .003, .006), vec3(.0045, .0085, .014), day) * (.63 + 3.35 * max(land.r - .8, 0.));
       vec3 base = mix(water, soil, isLand);
       base += beam * lit * .005;
 
@@ -446,7 +449,7 @@ const fragmentShader = /* glsl */ `
       float glint = path * exp(-max(depth, 0.) * mix(3.6, 1.6, gold)) * day;
       float spark = glint * lit * lit * (1. - isLand) * (.01 + 1.7 * ripple * ripple * ripple * ripple);
       base += vec3(6.2, 1.9, .12) * spark * smoothstep(.0, .22, spark);
-      base += vec3(3.6, 1.12, .12) * land.g * isLand * mix(1.5, .5, day);
+      base += vec3(3.6, 1.12, .12) * land.g * mix(1.5, .5, day);
 
       vec3 earth = base * (1. - cloud.r) + cloud.r * beam * lit + skylight * cloud.a;
       // Thin edges beside the Sun carry its light forward.
@@ -454,8 +457,8 @@ const fragmentShader = /* glsl */ `
       if (night > .001) {
         // Cities warm the underside of the deck and lightning swells inside it.
         earth += night * vec3(.62, .2, .035) * texture2D(surface, uv, 3.5).g * cloud.r;
-        vec2 near = (east * ground - strike.xy) / vec2(4.2, 3.6);
-        earth += night * strike.z * vec3(.34, .46, 1.) * exp(-dot(near, near)) * cloud.a * (.25 + cloud.a);
+        vec2 near = (east * ground - strike.xy) / vec2(3.4, 2.9);
+        earth += night * strike.z * vec3(.10, .145, .34) * exp(-dot(near, near)) * cloud.a * (.25 + cloud.a);
       }
 
       float haze = exp(-depth * mix(26., 13., warm));
