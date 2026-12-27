@@ -36,7 +36,7 @@ const cutaway = createCutaway();
 // Phones in either orientation read the trace from the compact pair of gates.
 const small = matchMedia('(max-width: 760px), (max-height: 540px)');
 small.addEventListener('change', () => {
-  if (panel.open && state.scene === 'trace' && content.querySelector('.mission-console')) displayMission();
+  if (panel.open && state.scene === 'trace' && content.querySelector('.mission-console[data-scene="trace"]')) displayMission();
 });
 let focused = true;
 let time = 0, previous = 0, dirty = false, animating = false, locationCue = '', gestureUntil = 0;

@@ -599,7 +599,10 @@ export function createSky(scene) {
     renderer.getDrawingBufferSize(buffer);
     const extent = buffer.x * buffer.y > 700000 ? 1120 : 704;
     let orbit = orbits.get(renderer);
-    if (owner && orbit?.extent >= extent) return;
+    // The other camera may have replaced both targets on a larger viewport.
+    if (owner === renderer && orbit?.extent >= extent &&
+        uniforms.clouds.value === orbit.clouds.texture &&
+        uniforms.surface.value === orbit.surface.texture) return;
     if (!orbit || orbit.extent < extent) {
       const finer = bake(renderer, extent, extent > 704 ? 96 : 64);
       if (orbit) {
