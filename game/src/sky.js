@@ -95,28 +95,33 @@ const weatherShader = /* glsl */ `
     vec2 g = gl_FragCoord.xy / size * REACH + CORNER;
     vec2 wander = vec2(soft(g / 33., .13), soft(g / 33., .57));
     vec2 p = g + 9. * wander;
-    // Wind a cyclone into the deck on the right.
-    vec2 eye = vec2(20., 61.);
-    vec2 storm = g - eye;
-    float reach = length(storm);
-    float spin = 5.4 * exp(-reach / 12.);
-    vec2 q = mat2(cos(spin), sin(spin), -sin(spin), cos(spin)) * storm;
-    float hold = exp(-pow(reach / 24., 4.));
-    float arms = .5 + .5 * sin(2. * atan(q.y, q.x) + reach * .1 + 1.4 * soft(q / 13., .31));
-    vec2 swept = mix(p, eye + q, hold);
+    // A cyclone turns on the right. Its cloud follows logarithmic spirals.
+    vec2 storm = g - vec2(19., 60.) + 3.4 * vec2(soft(g / 15., .21), soft(g / 15., .69));
+    float reach = length(storm) + .001;
+    float wind = atan(storm.y, storm.x) + 2.1 * log(reach);
+    vec2 thread = vec2(cos(wind), sin(wind));
+    float hold = exp(-pow(reach / 23., 6.));
+    float strands = .5 * textureLod(noise, vec3(thread * .19, reach / 80.), 0.).a
+      + .3 * textureLod(noise, vec3(thread * .6, .4 + reach / 30.), 0.).a
+      + .2 * textureLod(noise, vec3(thread * 1.5, .7 + reach / 16.), 0.).a;
+    float arms = .5 + .5 * cos(2. * wind + 2.4);
+    float wound = hold * smoothstep(1., 3.5, reach) * (1. - .018 * reach) *
+      smoothstep(.5, 1.12, .36 * arms + .5 + 2.1 * (strands - .5) + .25 * exp(-reach / 6.));
 
-    float systems = soft(swept / vec2(52., 36.), .77);
-    float clusters = soft(swept / vec2(17., 12.), .23);
-    float hero = max(bank(p, vec2(-12., 15.), vec2(4., 29.), 4.6), .85 * bank(p, vec2(4., 29.), vec2(17., 35.), 3.2));
-    float ridge = bank(p, vec2(-58., 74.), vec2(-6., 58.), 6.) + bank(p, vec2(4., 84.), vec2(52., 104.), 7.) + bank(p, vec2(-34., 34.), vec2(-20., 47.), 4.);
-    float cover = .54 + .62 * systems + .42 * clusters + .32 * hero + .22 * ridge;
-    cover = mix(cover, .3 + .5 * arms * smoothstep(1., 4., reach) + .3 * clusters, hold * .8);
-    // Clear air lies over the lit coast and in lanes along the glitter path.
+    float systems = soft(p / vec2(52., 36.), .77);
+    float clusters = soft(p / vec2(17., 12.), .23);
+    float hero = max(bank(p, vec2(-4.5, 13.5), vec2(5., 25.), 5.4), .85 * bank(p, vec2(5., 25.), vec2(20., 35.), 3.6));
+    float ridge = bank(p, vec2(-58., 74.), vec2(-6., 58.), 6.) + bank(p, vec2(4., 92.), vec2(52., 108.), 6.) + bank(p, vec2(-38., 34.), vec2(-26., 47.), 4.);
+    float cover = .54 + .62 * systems + .42 * clusters + .6 * hero + .22 * ridge;
+    // Open water breaks the deck below the Sun, clear air lies over the coast.
+    float across = dot(g, vec2(.870, .492)) / (3.6 + .075 * length(g));
+    cover -= .3 * exp(-across * across) * clamp(.75 + 1.3 * soft(g / 21., .91), 0., 1.);
     vec2 inland = (g - vec2(41., 42.)) / vec2(22., 22.);
     cover -= .42 * exp(-dot(inland, inland));
-    float tall = clamp(.1 + 1.1 * (cover - .42) + .3 * hero + .5 * clusters, 0., 1.);
-    float veil = smoothstep(.0, .5, soft(swept / vec2(60., 11.), .41));
-    gl_FragColor = vec4(clamp(cover, 0., 1.), tall, veil, 1.);
+    cover = mix(cover, .34 + .46 * wound + .4 * clusters, hold);
+    float tall = clamp(.1 + 1.1 * (cover - .42) + .3 * hero + .5 * clusters, 0., 1.) * (1. - .5 * hold);
+    float veil = smoothstep(.0, .5, soft(p / vec2(60., 11.), .41)) * (1. - hold);
+    gl_FragColor = vec4(clamp(cover, 0., 1.), tall, veil, wound);
   }
 `;
 
@@ -152,18 +157,21 @@ const cloudShader = /* glsl */ `
     float roof = settle(p.xy);
     float z = p.z / roof;
     float h = z / (.5 + 2.1 * w.g);
-    if (w.r < .2 || h >= 1. || h <= 0.) return 0.;
+    if (h <= 0. || (h >= 1. && z > .8)) return 0.;
+    h = min(h, 1.);
     vec4 n = textureLod(noise, vec3(p.xy, z * 1.1) / 9.3, max(0., lod));
     float body = w.r * smoothstep(0., .09, h) * (1. - h * h * .8);
     float d = remap(n.r + body * .74, .93, 1.2);
     // A thin broken sheet drifts between the towers.
     float sheet = w.b * smoothstep(.05, .16, z) * smoothstep(.42, .2, z);
-    if (d <= 0. && sheet < .05) return 0.;
-    if (!fine) return max(d, .1 * sheet);
+    float storm = w.a * smoothstep(.02, .14, z) * smoothstep(.75, .3, z);
+    if (d <= 0. && sheet < .05 && storm < .03) return 0.;
+    if (!fine) return max(d, max(.1 * sheet, .3 * storm));
     vec4 e = textureLod(noise, vec3(p.yx * vec2(1., -1.) + 3.7, z * 1.1) / 2.9, max(0., lod + 1.7));
     vec4 f = textureLod(noise, vec3(p.xy * vec2(-1., 1.) + 1.3, z * 1.2) / .97, max(0., lod + 3.3));
     float edge = (1. - e.g) * .5 + (1. - e.b) * .3 + (1. - f.g) * .42 - .12;
     d = remap(d, edge, 1.15);
+    d = max(d, .5 * storm * remap(.62 * storm + .72 * e.g + .3 * f.g, .56, 1.15));
     if (sheet < .05) return d;
     float strand = .52 * textureLod(noise, vec3(p.xy / vec2(29., 9.), .37), max(0., lod - 1.)).a
       + .3 * textureLod(noise, vec3(p.xy / vec2(9.4, 3.3), .71), max(0., lod + .8)).a + .1 * e.a + .08 * f.a;
@@ -208,8 +216,8 @@ const cloudShader = /* glsl */ `
       float lod = log2(t * .0011 * SIZE / 9.3);
       float d = sea ? 0. : density(p, lod, true);
       if (!sea && d < .004) continue;
-      vec3 deep = shade(p, lod);
-      vec3 reached = max(exp(-deep * 10.), .22 * exp(-deep * 1.9));
+      vec3 deep = shade(p, sea ? 1.6 : lod);
+      vec3 reached = max(exp(-deep * 10.), .13 * exp(-deep * 1.7));
       if (sea) {
         light.xy += clear * exp(-deep.xy * 5.);
       } else {
@@ -332,7 +340,7 @@ const fragmentShader = /* glsl */ `
     float size = scale * max(pixel, .0008) * (.43 + .18 * power);
     float radius = dot(off,off) / (size * size);
     vec3 tint = mix(vec3(.55,.78,1.),vec3(1.,.89,.74),r.y);
-    return tint * (.019 * smoothstep(least, least + .02, r.z) + 1.38 * power) *
+    return tint * (.019 * (1. + 1.4 * night) * smoothstep(least, least + .02, r.z) + 1.38 * power) *
            (exp(-radius) + .009 * power * exp(-.19 * radius));
   }
 
@@ -366,7 +374,7 @@ const fragmentShader = /* glsl */ `
       float tall = .010 + .040 * rays * drift;
       float y = lift - base;
       float body = y < 0. ? exp(y * 420.) : .55 * exp(-y / tall) + .45 * exp(-y / (tall * .3));
-      float fade = smoothstep(-.42, -.02, x) * smoothstep(1.35, .8, x) * smoothstep(.12, .8, drift);
+      float fade = smoothstep(-.42, -.02, x) * smoothstep(1.35, .8, x) * (.12 + .88 * smoothstep(.05, .75, drift));
       vec3 hue = mix(vec3(.03, .42, .19), vec3(.03, .07, .17), smoothstep(.0, .07, y));
       sum += hue * body * (.35 + .9 * rays * rays) * fade * (1. - .55 * n);
     }
@@ -393,7 +401,7 @@ const fragmentShader = /* glsl */ `
     vec3 color = vec3(.0014, .0026, .0046);
 
     if (depth < aa) {
-      color += stars(d, pixel) * (1. - .75 * exp(-r * 4.) * day);
+      color += stars(d, pixel) * smoothstep(.0, .035, -depth) * (1. - .75 * exp(-r * 4.) * day);
       color = crescent(color, d, pixel);
       if (night > .001) color += night * aurora(dir, -depth);
       if (r < .34) {
@@ -418,36 +426,39 @@ const fragmentShader = /* glsl */ `
       float isLand = smoothstep(.62, .7, land.r);
       float away = length(g - noon * 174.) / 174.;
       float warm = exp(-away * away * mix(2.6, 1.1, gold));
-      float lit = mix(cloud.g, cloud.b, smoothstep(.0, .13, height) * .5);
+      float lit = mix(cloud.g, cloud.b, smoothstep(.0, .13, height) * .4);
 
-      vec3 beam = mix(vec3(.5, .37, .35), vec3(1.9, .88, .36), smoothstep(.04, .5, warm));
-      beam = mix(beam, vec3(4.4, 1.3, .16), smoothstep(.4, .95, warm));
+      vec3 beam = mix(vec3(.62, .45, .40), vec3(2.3, .96, .34), smoothstep(.04, .5, warm));
+      beam = mix(beam, vec3(5., 1.5, .16), smoothstep(.4, .95, warm));
       beam *= day * mix(1., 1.35, gold);
-      vec3 skylight = mix(vec3(.007, .012, .029), vec3(.024, .047, .115), day);
+      vec3 skylight = mix(vec3(.007, .012, .029), vec3(.030, .060, .145), day);
 
       float ripple = clamp(land.r / .35, 0., 1.);
       vec3 water = mix(vec3(.0012, .0035, .010), vec3(.002, .014, .050), day) * (.6 + .75 * ripple);
       water += day * vec3(.0, .045, .06) * smoothstep(.36, .6, land.r) * (1. - isLand);
       vec3 soil = mix(vec3(.0016, .003, .006), vec3(.0045, .0085, .014), day) * (2.4 * land.r - 1.1);
       vec3 base = mix(water, soil, isLand);
-      base += beam * lit * .008;
+      base += beam * lit * .005;
 
       float across = dir.x * noon.y - dir.y * noon.x;
       float width = mix(.16, .06, clamp(ground / 174., 0., 1.)) * (1. + .25 * gold);
       float path = exp(-across * across / (width * width)) * step(0., dot(dir, noon));
       float glint = path * exp(-max(depth, 0.) * mix(3.6, 1.6, gold)) * day;
-      base += vec3(5.4, 1.6, .1) * glint * lit * lit * (1. - isLand) * (.01 + 1.7 * ripple * ripple * ripple * ripple);
+      float spark = glint * lit * lit * (1. - isLand) * (.01 + 1.7 * ripple * ripple * ripple * ripple);
+      base += vec3(6.2, 1.9, .12) * spark * smoothstep(.0, .22, spark);
       base += vec3(3.6, 1.12, .12) * land.g * isLand * mix(1.5, .5, day);
 
       vec3 earth = base * (1. - cloud.r) + cloud.r * beam * lit + skylight * cloud.a;
+      // Thin edges beside the Sun carry its light forward.
+      earth += beam * cloud.r * (1. - cloud.r) * 1.6 * warm * warm;
       if (night > .001) {
         // Cities warm the underside of the deck and lightning swells inside it.
         earth += night * vec3(.62, .2, .035) * texture2D(surface, uv, 3.5).g * cloud.r;
-        vec2 near = (east * ground - strike.xy) / vec2(6.5, 5.);
-        earth += night * strike.z * vec3(.30, .36, .62) * exp(-dot(near, near)) * (.3 * cloud.r + cloud.a);
+        vec2 near = (east * ground - strike.xy) / vec2(4.2, 3.6);
+        earth += night * strike.z * vec3(.34, .46, 1.) * exp(-dot(near, near)) * cloud.a * (.25 + cloud.a);
       }
 
-      float haze = exp(-depth * 26.);
+      float haze = exp(-depth * mix(26., 13., warm));
       vec3 air = mix(vec3(.006, .05, .19), vec3(1.5, .42, .07), smoothstep(.55, 1., warm)) * day;
       earth = mix(earth, air, .62 * haze * mix(.3, 1., day));
       color = mix(color, earth, smoothstep(-aa, aa, depth));
@@ -468,7 +479,7 @@ const fragmentShader = /* glsl */ `
 
     // Airglow: a faint shell near 95 km seen edge-on.
     float skin = -depth - .027;
-    color += night * vec3(.062, .074, .016) * (exp(-skin * skin * 90000.) + .32 * exp(-abs(skin) * 60.) * step(skin, 0.) + .16 * exp(-abs(skin) * 90.));
+    color += night * vec3(.044, .055, .012) * (exp(-skin * skin * 90000.) + .32 * exp(-abs(skin) * 60.) * step(skin, 0.) + .16 * exp(-abs(skin) * 90.));
 
     float dither = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))) - .5;
     color = max(vec3(0.), color + dither * (color * .018 + .00012));
@@ -559,7 +570,7 @@ export function sunAt(dawn, target = new THREE.Vector3()) {
 
 // Distant lightning, one slow swell at a time. It takes about a second to
 // brighten and longer to fade, so it can never read as a flash.
-const cells = [[-3, 25], [-33, 58], [27, 93], [-22, 40], [8, 86]];
+const cells = [[9, 28], [-18, 82], [-28, 32], [24, 47], [-25, 60]];
 export function lightning(time, target = new THREE.Vector3()) {
   const beat = 9.5, turn = Math.floor(time / beat), t = time - turn * beat;
   const swell = THREE.MathUtils.smoothstep(t, 2, 3.3) * (1 - THREE.MathUtils.smoothstep(t, 3.3, 6.6));
