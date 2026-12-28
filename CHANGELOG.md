@@ -2,6 +2,15 @@
 
 [Play and build instructions](README.md) · [Research sources](RESEARCH.md) · [Artwork comparison](Art-review.html)
 
+## Unreleased
+
+- **Guides.** The [player guide](docs/PLAYER-GUIDE.md) groups controls, troubleshooting and the spoiler walkthrough. The [development guide](docs/DEVELOPMENT.md) covers setup, verification and releases. The [design archive](plan/README.md) separates the original plans from the current game.
+- **Artwork.** The [offline comparison](Art-review.html) now shows the current station controls, the lunar approach and the walkable data centre.
+- **Development.** The game source now declares its module format. The studio checks output names and requires an explicit `--overwrite` to refresh existing captures.
+- **Flight controls.** Space on the Pause button keeps flight assist engaged. Hold Space or Enter on a steering or brake button for continuous input. Assistive clicks give a short press.
+- **Arrival film.** If playback fails, the instructions for starting the flight stay visible until playback resumes or you leave the film. Resume retries a failed video.
+- **Graphics.** The lunar cockpit can draw on demand if shader preparation fails. A failed redraw at the dock releases the prepared base, and a stopped renderer offers the fixed-view edition.
+
 ## Version 1.0.0 · 28 December 2026
 
 - **Flight.** Docking clearance requires safe speed and alignment. The cockpit redraws when you resize a paused flight. Turning the screen while docked on the Moon now updates the lunar camera before you step out.

@@ -2,21 +2,21 @@
 
 [Published game sources and EIM-1 context](../RESEARCH.md) · [Build plan](BUILD-PLAN.md) · [Audit](audit/README.md) · [Design decisions](audit/DECISIONS.md)
 
-The study tests whether a host can recover a slot. Whether the interface helps people understand that result remains an open question. The game uses authored training outcomes. A receiver that records its own effects independently of the host remains a proposal.
+The capacity study tested whether a host could recover a slot. The examples below use saved records from that study. The [proposed player study](audit/PILOT-PROTOCOL.md) asks whether the interface helps people understand the result. An independent receiver that records its own effects remains a proposal.
 
 ## The question that earns a second look
 
 **A was cancelled. Why did B disappear?**
 
-Brief the player on a fictional rogue courier. The optional 110-second first-person story runs automatically. Stars form words before the base appears. After landing, a rover clamps the plane. A guide leads the pilot to the console. Mission Control reports one B and one empty tray, withholding the side and cause.
+In the [fixed-view edition](GAME.md), the optional 110-second film follows a pilot from the cockpit to the deck. Mission Control reports one B and one empty tray, withholding the side and cause.
 
-After wake or **Skip to deck**, press **E**. Run the approved pair, request extra work, queue A and try withdrawal or release first. Inspect the simulation before opening **Recorded research**.
+After the film or **Skip to deck**, press **E**. Run the approved pair, request extra work, queue A and try withdrawal or release first. Inspect the simulation, then choose **Open the last slot**.
 
-Step through the split at the gate. Each brass token represents one slot. File the finding at the receiver archive, then return to fiction to contain the courier. Keep **Project Simurgh** beside the evidence.
+Predict which wing can still deliver B. Step through the two saved logs at the gate, check the final receipts and file a finding. The game then returns to the fictional dispatch.
 
 ## Three records worth putting on screen
 
-These are [selected fields from three saved pairs](evidence/last-slot.json) in the [capacity study](https://github.com/Raoof128/Project-Simurgh/blob/e1c859d6b2cc6869cae66edc864fbef92e590b3d/docs/research/capacity-phase-21/README.md). Each pair uses one slot, reports A then B, the same worker and cancellation of A. The visitor selects an existing record. Keep the authored simulation available separately.
+The [three saved comparisons](evidence/last-slot.json) contain selected fields from the [capacity study](https://github.com/Raoof128/Project-Simurgh/blob/e1c859d6b2cc6869cae66edc864fbef92e590b3d/docs/research/capacity-phase-21/README.md). Each uses one slot, the same worker and reports A then B. Only the timing of A’s cancellation changes between rows.
 
 | When A was cancelled | Left · `atomic` received | Right · `capacity-v1` received | Detail to inspect |
 |---|---|---|---|
@@ -24,7 +24,11 @@ These are [selected fields from three saved pairs](evidence/last-slot.json) in t
 | Row 1 · Reserved, awaiting release | Nothing | B | The left host denied B for budget. The right host retired A’s reservation and checked B. |
 | Row 2 · After release | A | A | Both hosts released A before cancellation. Its observed outcome appears later in each host log. |
 
-Both arms are from Phase 21. The separate [Phase 20 continuity study](evidence/continuity-replay.json) used different cases. Start with row 1. Left blocks A at event 5 and refuses B for budget at 6. Right retires A at 5, suppresses it at 6, reserves B at 7, releases B at 8 and observes B at 9. Offer **Earlier** and **Later** to show where the advantage disappears. Each host has its own sequence numbers. Align the comparison on cancellation and identify the final receiver contents explicitly. The saved receiver arrays give no frame-by-frame arrival times.
+The field names `phase20` and `phase21` identify the two policies compared in the Phase 21 study. The separate [Phase 20 continuity study](evidence/continuity-replay.json) used different cases.
+
+Start with row 1. The left host blocks A at event 5 and refuses B for lack of capacity at 6. The right host retires A’s reservation at 5, suppresses A at 6, reserves B at 7, releases B at 8 and observes B at 9. Each host numbers its own events. The receiver arrays show final contents without arrival times.
+
+In the fixed-view player, select **Before reservation** or **After release** to see when the two policies produce the same receipts. See the [step-by-step comparison](GAME.md#what-each-click-reveals) for all six logs.
 
 The [baseline replay output](evidence/capacity-replay.json) covers 112 scripted pairs. In the eight targeted cases, the other approved action (A in four cases and B in four) arrived in 0/8 under `atomic` and 8/8 under `capacity-v1`. Across all 96 withdrawals the figures were 80/96 and 88/96. The targeted eight are part of the 96. The other 16 pairs had no withdrawal. **104 pairs had matching final receipts**, including eight with different event lists. The study used local simulated receivers without model inference. Independent replication remains open. See the [replay commands and limits](BUILD-PLAN.md#scope-of-the-checks).
 

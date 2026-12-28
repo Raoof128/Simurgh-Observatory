@@ -39,7 +39,7 @@ The game generates the surfaces locally. One height field drives the deck’s se
 
 High uses a half-float scene target and two buffers at one quarter of each screen dimension for the glow. The main target uses multisampling when the device advertises a compatible sample count. Low switches to a point light and releases the extra buffers. A device without floating-point colour targets draws directly at either setting.
 
-Run `npm test` from the repository root. For the [browser setup](../../README.md#build-and-test), run `python3 tests/lunar-light.py` and repeat with `--fallback` to force the direct path. Both runs project the same patch of the iris and a separate metal plate before and after battery removal. The check reads pixel values in memory. It saves no images or recordings.
+Run `npm test` from the repository root. For the [browser setup](../../docs/DEVELOPMENT.md#browser-tests), run `python3 tests/lunar-light.py` and repeat with `--fallback` to force the direct path. Both runs project the same patch of the iris and a separate metal plate before and after battery removal. The check reads pixel values in memory. It saves no images or recordings.
 
 ## Sources
 

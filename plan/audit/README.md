@@ -2,7 +2,7 @@
 
 **27 December 2026 · Historical review of the fixed-view storyboard**
 
-For the first-person game, see the [play and test guide](../../README.md) and [release history](../../CHANGELOG.md). The [art review](../../Art-review.html) added in `76e178c` compares eight desktop views with the original artwork.
+For the first-person game, see the [game overview](../../README.md) and [release history](../../CHANGELOG.md). The [art review](../../Art-review.html) compares views from the walkable station and cockpit with the original artwork.
 
 [Updated fixed-view player](../prototype/index.html) · [Illustrated audit](../output/pdf/Observatory-Audit.pdf) · [Original plan](../output/pdf/Observatory.pdf) · [Edition decisions](DECISIONS.md)
 

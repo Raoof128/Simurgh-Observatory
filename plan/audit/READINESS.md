@@ -2,7 +2,7 @@
 
 > **Historical baseline.** Line numbers, tests and file sizes refer to the earlier player and original film soundtrack, before the Sound edition. Links open the public files. See [audit updates](./README.md).
 
-**27 December 2026 · Local design audit · P0 remains open.** A reviewer can play the [fixed-view storyboard](../prototype/index.html), compare saved decisions and retry a fictional intervention. The player can also file a finding and win without the evidence folder. Fix that failure and prove the receiver logic before presenting the game as a working experiment.
+**27 December 2026 · Original finding.** The storyboard let players file a finding and win without the evidence folder. The updated [fixed-view player](../prototype/index.html) blocks filing when verification fails. See the [follow-up results](README.md#what-changed-in-the-updated-storyboard). The priorities below describe the original review. An independent receiver experiment remains open.
 
 This review inspected local source, files and prior results. Browser runs and study replays below come from [Engineering](ENGINEERING.md). No fresh user trial, hardware profile or public check was performed. **Demonstrated** applies only to the named observation. **Failed** means a recorded counterexample. **Proposed** means a design exists. **Missing** means the required proof is absent here. **Deferred** marks a scope choice.
 

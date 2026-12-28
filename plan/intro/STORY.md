@@ -2,7 +2,7 @@
 
 [Watch the flight](Flight.mp4) · [Timed captions](Flight.vtt) · [First-person game](../../index.html) · [Fixed-view player](../prototype/index.html) · [Sound credits](../audio/README.md)
 
-In the first-person game, choose **Fly to the Observatory** to go straight to the cockpit. **Arrival film** plays the optional 110-second film first. In the cockpit, select **Begin approach** to [fly manually](../../README.md#flying-the-two-approaches) or **Flight assist** to let the ship dock for you. After docking, choose **Enter observatory**, read the star briefing and select **Enter station**.
+In the first-person game, choose **Fly to the Observatory** to go straight to the cockpit. **Arrival film** plays the optional 110-second film first. In the cockpit, select **Begin approach** to [fly manually](../../docs/PLAYER-GUIDE.md#flying-the-two-approaches) or **Flight assist** to let the ship dock for you. After docking, choose **Enter observatory**, read the star briefing and select **Enter station**.
 
 ## Before takeoff
 

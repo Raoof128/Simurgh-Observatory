@@ -2,11 +2,22 @@
   "name": "simurgh-observatory",
   "version": "1.0.0",
   "private": true,
-  "description": "The Last Slot, a first-person investigation aboard an orbital observatory",
+  "description": "The Last Slot, an offline first-person mystery aboard an orbital observatory and a lunar data centre",
   "scripts": {
     "build": "esbuild game/src/main.js --bundle --format=iife --target=es2020 --minify --legal-comments=linked --outfile=game/dist/game.js",
     "test": "node --test plan/prototype/model.test.cjs tests/*.test.cjs"
   },
-  "dependencies": {"three":"0.180.0"},
-  "devDependencies": {"esbuild":"0.25.12"}
+  "dependencies": {
+    "three": "0.180.0"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.12"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Raoof128/Simurgh-Observatory.git"
+  },
+  "engines": {
+    "node": ">=24"
+  }
 }

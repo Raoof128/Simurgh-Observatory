@@ -4,7 +4,7 @@
 [Story and dialogue](intro/STORY.md) · [Arrival film](intro/Flight.mp4) · [Captions](intro/Flight.vtt) · [Illustrated plan](output/pdf/Observatory.pdf) · [Illustrated audit](output/pdf/Observatory-Audit.pdf)  
 [Pilot animation](PILOT.md) · [The window](SKY.md) · [Deck design](PLAY-DESIGN.md) · [HUD and wayfinding](HUD-REFERENCES.md) · [Research](RESEARCH.md) · [Art and influences](art/REFERENCES.md) · [Three saved cases](evidence/last-slot.json)
 
-**Release update · 27 December 2026.** The [first-person game](../index.html) now has a walkable hub, Vega, two lockdowns and a separate landing simulator. The [fixed-view edition](prototype/index.html) keeps the original picture and narration, adds a score and brings room tone and effects to the deck. Both use saved records. The continuous rigged arrival and independent receiver described below remain proposals. See the [release history and checks](../CHANGELOG.md) for implemented features.
+**How the release differs from this proposal.** The [first-person game](../index.html) includes two playable approaches, a walkable station, Vega, two lockdowns and the lunar data centre. The [fixed-view edition](prototype/index.html) keeps the original picture and narration, adds a score and brings room tone and effects to the deck. Both use saved records. The continuous rigged arrival and independent receiver described below remain proposals. See the [release history and checks](../CHANGELOG.md) for implemented features.
 
 **Fictional mission briefing.** Show this on a plain screen before the optional story.
 
@@ -133,7 +133,7 @@ The rogue courier, training comparisons and final containment choices are author
 
 The baseline review checked the continuity, capacity and queue file digests against the pinned project roots. The capacity and continuity replays reported `verified=true`, `replayed=true` and `model_inference=false` using Python 3.12.2. These were local repeats using the project’s own code and references. Independent replication remains open. Queue, scope and Phase 19j results were inspected without rerunning those experiments.
 
-To reproduce, run these from a clean checkout of the pinned revision with Python 3.12. The programs create temporary synthetic databases. An external reviewer should obtain the expected roots through a trusted separate channel.
+To reproduce the research runs, use Python 3.12 in a clean checkout of [Project Simurgh at the study revision](https://github.com/Raoof128/Project-Simurgh/tree/e1c859d6b2cc6869cae66edc864fbef92e590b3d). The commands below start at the root of that separate repository and create temporary synthetic databases. An external reviewer should obtain the expected roots through a trusted separate channel. To check only the records packaged with this game, follow the [local archive checks](audit/README.md#how-the-archive-check-works).
 
 ```sh
 python3.12 -B tools/assurance-capacity/replay.py verify \

@@ -10,7 +10,7 @@ const legs = [
 ];
 
 // Run actual replay events and readouts. Only the browser and drawing surfaces are stubbed.
-function flightDisplay(t, destination) {
+function flightDisplay(t, destination, compile = () => {}) {
   const pen = new Proxy(() => {}, { get: () => pen, apply: () => pen });
   const nodes = [];
   class Element extends EventTarget {
@@ -42,7 +42,7 @@ function flightDisplay(t, destination) {
   });
   const draws = [];
   const renderer = {
-    info: { programs: [] }, compile() {},
+    info: { programs: [] }, compile,
     render(scene, camera) {
       draws.push({ aspect: camera.aspect, position: camera.position.toArray() });
     },
@@ -55,10 +55,57 @@ function flightDisplay(t, destination) {
   const speed = nodes.find(n => n.className === 'flight-gauge flight-speed');
   const call = speed.children.find(n => n.className === 'flight-call');
   const course = nodes.find(n => n.className === 'flight-course');
-  return { root, draws, replay, click, call, course };
+  const pad = name => nodes.find(n => n.dataset.fly === name);
+  return { root, draws, replay, click, call, course, pad };
 }
 
+test('lunar approach can still draw if shader preparation fails', async t => {
+  const { replay, draws, root } = flightDisplay(t, 'moon', () => { throw new Error('compile failed'); });
+  await new Promise(resolve => setImmediate(resolve));
+  replay.frame(0, 0);
+  assert.equal(root.dataset.phase, 'ready');
+  assert.equal(draws.length, 1);
+});
+
+test('non-pointer steering gives a short input without repeating a physical press', t => {
+  const { replay, draws, click, pad } = flightDisplay(t, 'moon');
+  click('start');
+  const press = detail => pad('right').dispatchEvent(Object.assign(new Event('click'), { detail }));
+  press(1);
+  replay.frame(.1, .1);
+  const first = draws.at(-1).position[0];
+  assert.ok(first < 2.1, 'pointer release must not trigger a second steer');
+  press(0);
+  replay.frame(.2, .1);
+  assert.ok(draws.at(-1).position[0] > first);
+  for (let i = 3; i <= 14; i++) replay.frame(i / 10, .1);
+  assert.ok(draws.at(-1).position[0] < first, 'steering must release');
+});
+
 for (const { destination, capture, limit, radius } of legs) {
+  test(destination + ' holds a focused brake until keyup and releases it on pause', t => {
+    const { root, click, pad, replay, call } = flightDisplay(t, destination);
+    const brake = pad('brake');
+    function hold(code) {
+      const event = Object.assign(new Event('keydown', { cancelable: true }), { code });
+      brake.dispatchEvent(event);
+      assert.ok(event.defaultPrevented);
+    }
+    click('start');
+    hold('Enter');
+    click('pause');
+    click('resume');
+    hold('Space');
+    window.dispatchEvent(Object.assign(new Event('keyup'), { code: 'Space' }));
+    for (let i = 0; i < 400 && root.dataset.phase === 'flying'; i++) replay.frame(i / 15, 1 / 15);
+    assert.equal(root.dataset.phase, 'missed');
+    assert.notEqual(call.textContent, 'Speed safe');
+    click('start');
+    hold('Space');
+    for (let i = 0; i < 400 && root.dataset.phase === 'flying'; i++) replay.frame(i / 15, 1 / 15);
+    assert.equal(call.textContent, 'Speed safe');
+  });
+
   test(destination + ' distinguishes safe speed from docking clearance and redraws a paused resize', t => {
     const { root, draws, replay, click, call, course } = flightDisplay(t, destination);
     click('start');

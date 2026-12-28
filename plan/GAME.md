@@ -14,13 +14,13 @@ The courier is fictional. **Gone rogue** means it accepted work outside its assi
 
 The [local prototype](prototype/index.html) combines a skippable film, fixed first-person station views and a playable investigation. Click, tap or use the keyboard. No pointer capture, account, live model or external delivery. The 110-second arrival is optional. There is no countdown.
 
-This command sheet covers the stills, text, buttons and optional sound in the fixed-view player. To walk the station with Vega, open the [3D game](../index.html) and choose **Enter station**.
+This command sheet covers the stills, text, buttons and optional sound in the fixed-view player. For the walkable campaign with Vega, open the [3D game](../index.html) and choose **Fly to the Observatory**. After docking, choose **Enter observatory**, read the briefing and select **Enter station**.
 
 ## From the cockpit to the console
 
 The optional film stays at eye level. While the plane moves, stars assemble seven lines. The last question clears at 53 seconds. Only then does the mother base appear. The pilot brakes with the left hand, the rover locks the plane at 76.109 seconds, and the door opens after pressure equalizes. A floating guide leads the pilot to the dais. As the shield retracts, Earth fills the glass.
 
-Control reports that one tray was empty. Keep the identity of the wing and the reason hidden. The guide folds its fins. At 105–110 seconds the right glove presses the brass wake key. Both paths clear and the hands lower. The deck opens on **Inspect the two reports**. See the [pilot choreography](PILOT.md) and [timed captions](intro/Flight.vtt).
+Control reports that one tray was empty. You need to find out which wing it belonged to and why the report went missing. The deck opens on **Inspect the two reports**. See the [timed captions](intro/Flight.vtt) for the film and the [proposed pilot choreography](PILOT.md) for the original animation targets.
 
 ## Command sheet
 
@@ -132,9 +132,9 @@ This ending is an authored consequence. The study measures cancellation timing u
 
 Scene changes focus the new objective. Panels focus their heading. Within a scene the player tries to keep focus on the action you just used, then falls back to the primary button. Timing, receipt and reason buttons expose their selected state. A status region reports the row, both event numbers, decisions, slot owners and receiver states during trace review. It also reports filing hints.
 
-## Planned 3D controls
+## First-person controls
 
-The [walkable design](PLAY-DESIGN.md) proposes WASD, mouse drag or arrows, touch movement and instant station travel. The console would stand ahead, the iris overlook left and the receiver archive right. The [HUD study](HUD-REFERENCES.md) covers captions, contrast and target sizes.
+In the [first-person campaign](../README.md), walk with WASD, look with the mouse or arrow keys, press **F** to free the cursor and use **M** to travel to accessible stations. On a touchscreen, hold a direction and swipe to look around. The [original deck proposal](PLAY-DESIGN.md) and [HUD study](HUD-REFERENCES.md) explain the design.
 
 ## Acceptance
 

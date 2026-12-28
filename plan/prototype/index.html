@@ -4,7 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' file:; script-src 'self' file:; style-src 'self' file:; media-src 'self' file:; object-src 'none'; base-uri 'none'; form-action 'none'">
-<title>Simurgh · The Last Slot</title>
+<meta name="description" content="Investigate the last dispatch slot in the fixed-view edition of Simurgh. This version runs without WebGL.">
+<title>Simurgh · The Last Slot · Fixed-view edition</title>
 <link rel="stylesheet" href="deck.css">
 <script src="model.js" defer></script>
 <script src="../evidence/record.js" defer></script>
@@ -24,8 +25,12 @@
  <div id="trays"></div>
 </div>
 <section id="hud" aria-labelledby="goal">
- <div id="intro"><p id="source">THE OBSERVATORY</p><h1 id="goal" tabindex="-1">A courier has gone rogue.</h1>
- <p id="copy">Open this storyboard in a browser with JavaScript enabled to investigate the courier.</p><p id="soundHint"></p></div>
+ <div id="intro">
+  <h1 id="goal" tabindex="-1" aria-describedby="source">A courier has gone rogue.</h1>
+  <p id="copy">Open this storyboard in a browser with JavaScript enabled to investigate the courier.</p>
+  <p id="source"></p>
+  <p id="soundHint"></p>
+ </div>
  <div id="data"></div><div id="actions"></div>
 </section>
 </main>

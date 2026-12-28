@@ -690,7 +690,12 @@ function prepareMoon() {
     moonbase.ready().catch(() => {});
     // Sizing the canvas cleared it. Put the docked view back before it shows.
     replay.frame(time, 0);
-  } catch { moonbase = undefined; }
+  } catch {
+    // A failed dock redraw can leave an allocated base owning the shared
+    // renderer's shadow settings. Release it before retrying on entry.
+    moonbase?.dispose();
+    moonbase = undefined;
+  }
 }
 function beginFlight(destination) {
   // Validate progression here too. A stale click from an old aircraft
@@ -872,7 +877,7 @@ function veil() {
   scenery = false;
   $('title').classList.remove('live');
 }
-function frame(now) {
+function updateFrame(now) {
   const dt = Math.max(0, Math.min(.08, (now - previous) / 1000));
   previous = now;
   if (!lunarWorld && mode === 'play' && focused && !document.hidden) incursion.advance(dt, reduced);
@@ -893,7 +898,18 @@ function frame(now) {
       endLunar();
     }
   }
-  requestAnimationFrame(frame);
+}
+function frame(now) {
+  if (mode === 'unavailable') return;
+  try {
+    updateFrame(now);
+    requestAnimationFrame(frame);
+  } catch (error) {
+    // A render failure between scenes must not strand the player in a
+    // frozen cockpit with the fallback link still behind it.
+    console.error('Game display stopped', error);
+    unavailable();
+  }
 }
 
 function unavailable() {
@@ -977,15 +993,21 @@ async function enter() {
     unavailable();
   }
 }
+// The decoder can deliver a final timeupdate after failing. Keep the way
+// into the cockpit visible until a retry actually starts playing.
+let filmFailed = false;
 function filmFailure() {
   if (mode !== 'film') return;
+  filmFailed = true;
+  movie.pause();
+  $('hold').textContent = 'Resume';
   $('cc').textContent = 'Playback unavailable. Choose Begin approach to fly to the station.';
 }
 function playMovie() {
   try {
+    if (movie.error) movie.load();
     movie.play()?.catch(error => {
       if (error.name === 'AbortError' && movie.paused) return;
-      $('hold').textContent = 'Resume';
       filmFailure();
     });
   }
@@ -994,6 +1016,7 @@ function playMovie() {
 $('watch').onclick = () => {
   if (mode !== 'title') return;
   mode = 'film';
+  filmFailed = false;
   $('title').hidden = true;
   $('cinema').hidden = false;
   $('cc').textContent = '';
@@ -1003,14 +1026,20 @@ $('watch').onclick = () => {
   try { movie.currentTime = 0; } catch { /* Playback can begin before seeking is available. */ }
   playMovie();
 };
-$('hold').onclick = () => movie.paused ? playMovie() : movie.pause();
+$('hold').onclick = () => filmFailed || movie.paused ? playMovie() : movie.pause();
 movie.onplay = () => { $('hold').textContent = 'Pause'; };
 movie.onpause = () => { $('hold').textContent = 'Resume'; };
-movie.ontimeupdate = () => {
-  if (mode !== 'film') return;
+function updateCaptions() {
+  if (mode !== 'film' || filmFailed) return;
   const t = movie.currentTime;
   $('cinema').style.setProperty('--played', t / (movie.duration || 110));
   $('cc').textContent = captions.find(([start, end]) => t >= start && t < end)?.[2] ?? '';
+}
+movie.ontimeupdate = updateCaptions;
+movie.onplaying = () => {
+  if (mode !== 'film' || movie.paused || movie.error) return;
+  filmFailed = false;
+  updateCaptions();
 };
 movie.onerror = filmFailure;
 movie.onended = enter;

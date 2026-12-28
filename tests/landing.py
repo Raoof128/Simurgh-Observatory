@@ -54,10 +54,19 @@ def flight(page: Page, screens: Path | None) -> None:
     deadline = time.monotonic() + DOCK_TIMEOUT_MS / 1000
     try:
         while time.monotonic() < deadline:
-            if title.is_visible():
+            # Docking hides both gauges. Sample the phase and the visible
+            # readings together so the last frame cannot split the check.
+            readings = flight_ui.evaluate("""flight => {
+                if (flight.dataset.phase !== 'flying') return null;
+                return [
+                    flight.querySelector('.flight-course').innerText,
+                    flight.querySelector('.flight-range strong b').innerText
+                ];
+            }""")
+            if readings is None:
                 break
-            course = flight_ui.locator(".flight-course").inner_text()
-            meters = int(flight_ui.locator(".flight-data strong").first.inner_text().split()[0])
+            course, distance = readings
+            meters = int(distance)
             inputs = set()
             if meters <= 30:
                 inputs.add("Space")

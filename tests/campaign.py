@@ -101,6 +101,12 @@ def exercise(page: Page, touch: bool, voiced: bool) -> None:
         # Keep the normal flight simulation active. No private game hooks,
         # forced landings, clock changes or shortcuts to the next chapter.
         expect(distance).not_to_have_text("139 m")
+        # Space belongs to the focused button, even with the brake shortcut.
+        pause = flight.locator('[data-flight="pause"]')
+        pause.press("Space")
+        cockpit_only("paused")
+        activate(flight.locator('[data-flight="resume"]'))
+        expect(flight.locator('[data-flight="manual"]')).to_be_visible()
         page.keyboard.press("Escape")
         cockpit_only("paused")
         paused_at = distance.inner_text()

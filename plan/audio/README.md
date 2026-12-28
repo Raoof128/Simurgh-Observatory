@@ -21,4 +21,4 @@ You can play muted. The [flight captions](../intro/Flight.vtt), speaker labels a
 
 Run `node --test tests/mixer.test.cjs tests/lunar-audio.test.cjs` from the repository root to check speaker timing, early arrival, muted captions and battery cutoff.
 
-For the [browser check](../../tests/audio.py), run `python3 tests/audio.py` from the repository root after the [Playwright setup](../../README.md#build-and-test). The test observes local media playback, checks independent settings, compares muted captions with the journal and confirms that a restart clears prior messages. The [2026 references](../../RESEARCH.md#sound-and-dialogue--2026-references) explain the listening and timing checks.
+For the [browser check](../../tests/audio.py), run `python3 tests/audio.py` from the repository root after the [Playwright setup](../../docs/DEVELOPMENT.md#browser-tests). The test observes local media playback, checks independent settings, compares muted captions with the journal and confirms that a restart clears prior messages. The [2026 references](../../RESEARCH.md#sound-and-dialogue--2026-references) explain the listening and timing checks.

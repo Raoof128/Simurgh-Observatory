@@ -1,6 +1,6 @@
 # The Last Slot · Design decisions
 
-**Edition comparison · spoilers.** See the [play guide](../../README.md) for controls and the [release history](../../CHANGELOG.md) for changes through `76e178c`. The table distinguishes the two playable editions from the original storyboard and the proposed study.
+**Edition comparison · spoilers.** The table distinguishes the two playable editions from the original storyboard and the proposed study. See the [game overview](../../README.md) and [release history](../../CHANGELOG.md) for the current campaign.
 
 | Edition | What a player can verify |
 |---|---|

@@ -201,7 +201,8 @@ export function createReplay(renderer, environment, audio, onDock, still, destin
     throw error;
   }
 
-  const keys = new Set(), fingers = new Map();
+  const keys = new Map(), fingers = new Map();
+  let tap;
   let session, phase = 'off', delivered = false, drawable = false;
   let resizePending = false;
   let enginePower = null, brakeHeard = false;
@@ -218,11 +219,13 @@ export function createReplay(renderer, environment, audio, onDock, still, destin
     audio.flight(power);
   }
   function held(name) {
-    for (const code of keys) if (bindings.get(code) === name) return true;
+    if (tap?.name === name) return true;
+    for (const id of keys.values()) if (id === name) return true;
     for (const id of fingers.values()) if (id === name) return true;
     return false;
   }
   function clearInputs() {
+    tap = null;
     keys.clear();
     fingers.clear();
     for (const button of ui.buttons) button.classList.remove('held');
@@ -345,10 +348,13 @@ export function createReplay(renderer, environment, audio, onDock, still, destin
       // A held brake must never activate the disembark or retry button.
       event.preventDefault();
     } else if (phase === 'flying' && bindings.has(event.code)) {
+      // Space activates the focused control. Only the flight surface uses
+      // it as a brake, otherwise pausing can silently disable assist.
+      if (event.code === 'Space' && event.target?.closest?.('button')) return;
       event.preventDefault();
       if (!event.repeat) {
         takeControl();
-        keys.add(event.code);
+        keys.set(event.code, bindings.get(event.code));
       }
     }
   }
@@ -367,7 +373,24 @@ export function createReplay(renderer, environment, audio, onDock, still, destin
     window.addEventListener('keyup', event => keys.delete(event.code), options);
     window.addEventListener('blur', pause, options);
     document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); }, options);
-    for (const button of ui.buttons) button.addEventListener('pointerdown', press, options);
+    for (const button of ui.buttons) {
+      button.addEventListener('pointerdown', press, options);
+      button.addEventListener('keydown', event => {
+        if (phase !== 'flying' || flight.assisted || event.defaultPrevented ||
+            event.ctrlKey || event.metaKey || event.altKey || event.isComposing ||
+            !['Space', 'Enter', 'NumpadEnter'].includes(event.code)) return;
+        // A focused brake needs continuous pressure through touchdown.
+        // Consume native activation so keyup does not send another click.
+        event.preventDefault();
+        if (!event.repeat) keys.set(event.code, button.dataset.fly);
+      }, options);
+      button.addEventListener('click', event => {
+        // Assistive clicks have no pointer or key to hold.
+        if (event.detail === 0 && phase === 'flying' && !flight.assisted) {
+          tap = { name: button.dataset.fly, remaining: .1 };
+        }
+      }, options);
+    }
     for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) {
       window.addEventListener(name, event => fingers.delete(event.pointerId), { ...options, capture: true });
     }
@@ -381,7 +404,9 @@ export function createReplay(renderer, environment, audio, onDock, still, destin
     flight = initialFlight(destination);
     resize();
     readout();
-    ready();
+    // The lunar cockpit warms up during launch. If precompilation fails,
+    // let the renderer build on demand instead of hiding the ready view.
+    ready().catch(() => { if (session) drawable = true; });
     panel('ready', lunar ? 'Vesper lunar base' : 'Observatory approach', instructions());
   }
   function resize() {
@@ -421,6 +446,7 @@ export function createReplay(renderer, environment, audio, onDock, still, destin
       }
       if (f.range > 0) updateEngine();
       for (const button of ui.buttons) button.classList.toggle('held', held(button.dataset.fly));
+      if (tap && (tap.remaining -= step) <= 0) tap = null;
       readout();
     }
     const reduced = reducedMotion();
