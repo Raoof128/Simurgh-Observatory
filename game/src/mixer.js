@@ -28,8 +28,10 @@ export function createMixer(parent, audio, changed) {
     const reading = document.createElement('span');
     reading.setAttribute('aria-hidden', 'true');
 
+    let displayed, pending = false;
     function display() {
-      const percent = slider.value + '%';
+      displayed = slider.value;
+      const percent = displayed + '%';
       slider.setAttribute('aria-valuetext', percent);
       slider.style.setProperty('--level', percent);
       reading.textContent = percent;
@@ -37,14 +39,23 @@ export function createMixer(parent, audio, changed) {
     function apply() {
       audio.setLevel(key, slider.valueAsNumber / 100);
       display();
+      pending = true;
+    }
+    // A scroll or focus change can interrupt a drag before its change event.
+    // Commit the visible value once, even if change arrives on its own or late.
+    function finish() {
+      if (slider.value !== displayed) apply();
+      if (!pending) return;
+      pending = false;
+      changed?.(audio.levels());
     }
     display();
     slider.addEventListener('input', apply);
-    // A drag ends in one change event, so storage is written once per move.
-    slider.addEventListener('change', () => changed?.(audio.levels()));
+    for (const event of ['change', 'pointercancel', 'blur']) slider.addEventListener(event, finish);
     reset.addEventListener('click', () => {
       slider.value = slider.max;
       apply();
+      pending = false;
     });
     label.append(name, slider, reading);
     mixer.append(label);

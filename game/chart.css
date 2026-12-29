@@ -1,5 +1,8 @@
 /* The map fills the whole face of the instrument, whatever the radio line takes. */
 dialog[data-view="map"][open] {display:flex; flex-direction:column; background:var(--night)}
+/* A large-caption map can scroll under the fixed navigation. Keep the
+   text and the objective marker from showing through the tab labels. */
+dialog[data-view="map"] header {background-color:#040f19}
 dialog[data-view="map"] #content {flex:1 0 auto; display:flex; width:100%; max-width:none; margin:0; padding:0}
 .chart {
   position:relative; flex:1; min-width:0; min-height:17rem; overflow:clip;
@@ -64,25 +67,29 @@ dialog[data-view="map"] #content {flex:1 0 auto; display:flex; width:100%; max-w
 .plan .spine {fill:#15364c; stroke:#ffce7c; stroke-width:1.5}
 .plan .keel {stroke:#ffdf9f; stroke-opacity:.8}
 .plan .craft-shade {fill:#01060b; fill-opacity:.42}
-.plan .blade {fill:#0a2133; stroke:#d9ab6d; stroke-width:1.4}
+.plan .blade {stroke:#d9ab6d; stroke-width:1.4}
 .plan .rib {stroke:#8fc4d6; stroke-opacity:.36}
 .plan .blade.low {fill:#061825; stroke:#b98546; stroke-opacity:.8}
-.plan .skin {fill:#113248; stroke:#e0b06f; stroke-width:1.4}
+.plan .skin {stroke:#e0b06f; stroke-width:1.4}
 .plan .canopy {fill:#061522; stroke:#8fd8e6; stroke-opacity:.8}
 .plan .gilt {stroke:#e0b06f; stroke-width:1.6}
 .plan .gilt.thin {stroke-width:1; stroke-opacity:.8}
 .plan .shut {opacity:.3}
 .plan .bar {opacity:.95; stroke:var(--copper); stroke-width:1.5}
 
-.chart-pin .stem {stroke:#cfe6ec; stroke-opacity:.75}
-.chart-pin .base {fill:#cfe6ec}
-.chart-pin.target .stem {stroke:var(--gold); stroke-opacity:1; stroke-width:2}
-.chart-pin.sealed .stem {stroke:var(--copper)}
+.chart-pin {color:#cfe6ec}
+.chart-pin.target {color:var(--gold)}
+.chart-pin.sealed {color:var(--copper)}
+.chart-pin .stem {stroke:currentColor; stroke-opacity:.75}
+.chart-pin .base {fill:currentColor; stroke:var(--night); stroke-width:1}
+.chart-pin.target .stem {stroke-opacity:1; stroke-width:2}
 .chart-over {position:absolute; inset:0; z-index:3; pointer-events:none}
 .chart-over svg {fill:none; stroke-linejoin:round}
-.chart-position .ring {stroke:var(--ice); stroke-width:1.5}
-.chart-position .arrow {fill:var(--ice); stroke:#02121b; stroke-width:2}
-.chart-course {stroke:var(--ice); stroke-width:2; stroke-dasharray:.1 6; stroke-linecap:round}
+.chart-footing {stroke:var(--ice); stroke-width:1.5; stroke-opacity:.85}
+.chart-position .arrow {fill:var(--ice); stroke:#02121b; stroke-width:2.5}
+/* A travel preview is dashed so it stays distinct from dotted pending legs. */
+.chart-course {stroke:var(--ice); stroke-width:2.5; stroke-dasharray:4 6; stroke-linecap:round}
+.chart .sight {opacity:.72}
 
 /* One button for each place. Its mark sits on the point, its name beside it. */
 .chart-places {position:absolute; inset:0; pointer-events:none}
@@ -137,14 +144,24 @@ dialog[data-view="map"] #content {flex:1 0 auto; display:flex; width:100%; max-w
 .chart-place.target .chart-name {font-size:clamp(1.3rem,3vh,1.65rem); color:var(--paper)}
 .chart-place .chart-mark {transition:transform .11s ease-out}
 .chart-place.lit {z-index:2}
-.chart-place.lit .chart-mark {transform:scale(1.3)}
-.chart-place.target.lit .chart-mark {transform:scale(1.14)}
+.chart[data-shape="wide"]:not(.still) .chart-place.lit .chart-mark {transform:scale(1.1)}
 .chart-place.lit:enabled:not(.target) .metal {fill:#114a58; stroke:var(--ice); stroke-width:2.2}
 .chart-place.done.lit .glyph {color:var(--paper)}
-.chart-place.lit .chart-name {background:#0b3140; color:#fff}
+.chart-place.lit .chart-name {background:#0b3140; color:#fff; box-shadow:inset 0 0 0 1px var(--ice)}
+.chart-place.target.lit .chart-name {background:#302514; box-shadow:inset 0 0 0 1px var(--gold)}
+.chart-place.sealed.lit .chart-name {background:#341f1b; box-shadow:inset 0 0 0 1px var(--copper)}
 .chart-place:focus-visible {outline:none}
 .chart-place:focus-visible .chart-mark {outline:3px solid var(--ice); outline-offset:4px; border-radius:.7rem; corner-shape:bevel}
-.still *,.still .chart-mark {transition:none!important}
+.chart.still * {transition:none!important}
+@media (prefers-reduced-motion:reduce) {
+  .chart .chart-layer,.chart .chart-mark {transition:none!important; transform:none!important}
+}
+@media (forced-colors:active) {
+  /* Keep the plan and glyphs intact, with system colours for the words. */
+  .chart svg {forced-color-adjust:none}
+  .chart :is(.chart-name,.chart-detail,.chart-key,.chart-order) {background:Canvas; color:CanvasText}
+  .chart-place.lit .chart-name {outline:2px solid Highlight}
+}
 
 /* The one detail area. It speaks for whatever is pointed at or focused. */
 .chart-detail {
@@ -232,20 +249,16 @@ dialog[data-view="map"] {container:deck-map / inline-size}
   [data-shape="short"] .chart-emblem {display:none}
 }
 @container deck-map (width < 16rem) {
-  dialog[data-view] header {gap:0; padding-inline:.25rem}
-  #views button,#close {padding-inline:.25em}
-  #views button {font-size:.95rem}
   [data-shape="tall"] .chart-detail {position:relative}
   [data-shape="tall"] .chart-place {--mark:44px}
   [data-shape="tall"] .chart-place .chart-name {font-size:.8rem; padding-inline:.25em}
   [data-shape="tall"] .chart-name small {font-size:.75rem}
 }
 @container deck-map (width < 56rem) {
-  .deck-chart [data-jump="main"]:not([data-side="port"]) {
-    flex-direction:column; gap:.1em; text-align:center;
-    transform:translate(-50%,calc(max(var(--mark),44px)/-2))
-  }
-  .deck-chart [data-jump="main"] .chart-name {width:min-content; white-space:nowrap; font-size:.85rem}
+  .deck-chart .chart-place[data-jump="main"] .chart-name {width:min-content; white-space:normal; font-size:.85rem}
   .deck-chart [data-jump="main"] .chart-name small {position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%)}
   .deck-chart .chart-place.target {--mark:2.4rem}
+  .deck-chart[data-shape="short"] .chart-place {--mark:44px}
+  .deck-chart [data-jump="main"][data-side="above"] {--mark:44px; gap:.1em}
+  .deck-chart [data-jump="main"][data-side="above"] .chart-name {white-space:nowrap; line-height:1.05; padding-block:.1em}
 }

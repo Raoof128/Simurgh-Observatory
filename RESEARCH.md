@@ -20,6 +20,14 @@ These are scripted examples with no model inference. The player’s decision cha
 - Katie Salen Tekinbaş and Eric Zimmerman’s [*Rules of Play*](https://mitpress.mit.edu/9780262240451/rules-of-play/) examines games as information systems and storytelling media. At the [Gate and Archive](game/src/mission.js), players make a prediction, inspect the evidence and explain a delivery. A wrong prediction still lets them investigate.
 - The OpenAI Cookbook’s [guide to regression tests](https://developers.openai.com/cookbook/examples/agents_sdk/agent_improvement_loop) turns a correction into a repeatable case with fixed evidence. Run `npm test` to check the [recorded events](tests/records.test.cjs), verify that [missing or altered data disables proof](tests/archive.test.cjs) and catch [receipt sounds playing too early](tests/sound.test.cjs). These checks run locally without model calls.
 
+## Building the lunar crossing with AI · December 2026
+
+**Make the light explain the structure.** The [Afterlight browser game breakdown](https://developers.openai.com/blog/building-afterlight-with-astra) of 13 December separates lighting that stays fixed from lighting that has to react. Here a low Sun casts the antenna and the pressure drums across the dust. The [lighting tool](tools/atelier/occlusion.mjs) also samples how much light reaches each corner of a fitting. Live lamps can still illuminate sheltered surfaces. The last red reflection disappears when the battery leaves its socket.
+
+**Check a model from the places people stand.** OpenAI’s [21 December production examples](https://openai.com/index/next-generation-game-development/) show why artists inspect a playable scene from several angles. The view at the landing rose looked clear. At the Witness recorders a peak cut across the Earth. The [terrain tests](tests/lunar-bake.test.cjs) now check sightlines from every stop. They also compare the [chart](game/src/lunar-chart.js) with the 3D skyline.
+
+**Keep a repeatable example of each mistake.** The [24 December OpenAI Cookbook](https://developers.openai.com/cookbook/examples/agents_sdk/agent_prompt_comparison) compares two attempts at the same task and checks what got worse along with what improved. We applied that method to [the campaign](tests/campaign.py). At the final interlock, holding Enter should reveal the choice and leave Vesper alive. The same check runs after rebuilding the offline game.
+
 ## Sound and dialogue · 2026 references
 
 The game uses [OpenAI Sound](https://help.openai.com/en/articles/20001764-generating-sound-in-chatgpt-and-codex) for prerecorded assets. The [sound credits](plan/audio/README.md) identify the layers. The radio follows a script and makes no live calls.

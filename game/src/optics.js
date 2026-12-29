@@ -9,22 +9,48 @@ function deckReflection(scene) {
     textureWidth: 1, textureHeight: 1, multisample: 0, clipBias: .0025,
     shader: {
       ...Reflector.ReflectorShader,
+      vertexShader: /* glsl */`
+        uniform mat4 textureMatrix;
+        varying vec4 vUv;
+        varying vec2 deck;
+        void main() {
+          vec4 point = vec4(position, 1.);
+          deck = (modelMatrix * point).xz;
+          vUv = textureMatrix * point;
+          gl_Position = projectionMatrix * modelViewMatrix * point;
+        }`,
       fragmentShader: /* glsl */`
         uniform sampler2D tDiffuse;
+        uniform mat4 textureMatrix;
         varying vec4 vUv;
+        varying vec2 deck;
         void main() {
           vec2 uv = vUv.xy / vUv.w;
-          float far = smoothstep(0., 9., vUv.w);
-          float reach = mix(.021, .034, far);
-          vec3 color = textureLod(tDiffuse, uv, 1.6).rgb * .2;
+          // The same stagger and roughness lot as deckFinish in floor.js.
+          // Each reflection crosses a physical joint when the eye moves.
+          float column = floor((deck.x + 1.) * .5);
+          float row = floor(deck.y * .5 + .5 * mod(column, 2.));
+          float rough = fract(.5698403 * column + .3247180 * row + .5);
+          vec2 run = deck - cameraPosition.xz;
+          float grazing = dot(run, run) / max(.001, dot(run, run) + 6. * cameraPosition.y * cameraPosition.y);
+          // Local +Z points up. Differentiate its projective UV so streaks
+          // follow vertical lamps as the camera tilts, even at the corners.
+          vec2 rise = textureMatrix[2].xy - uv * textureMatrix[2].w;
+          vec2 reach = rise * mix(.019, .036, grazing) * (.84 + .32 * rough);
+          float core = 1.32 + .56 * rough;
+          vec3 color = textureLod(tDiffuse, uv, core).rgb * .256;
           for (int i = 1; i <= 4; i++) {
             float k = float(i);
-            vec2 shift = vec2(.0016, reach) * k;
-            float weight = .164 - .026 * k;
-            float level = 1.6 + .42 * k;
+            vec2 shift = reach * k;
+            float weight = .188 - .038 * k;
+            float level = core + .5 * k;
             color += weight * (textureLod(tDiffuse, uv + shift, level).rgb + textureLod(tDiffuse, uv - shift, level).rgb);
           }
-          gl_FragColor = vec4(min(color, vec3(3.2)), .115 + .17 * far);
+          // A shared shoulder keeps bright amber and blue reflections in
+          // their own hue. Dim details under the plinth stay linear.
+          float peak = max(max(color.r, color.g), color.b);
+          color *= 3.2 / (3.2 + max(0., peak - 1.));
+          gl_FragColor = vec4(color, .115 + .17 * grazing);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
         }`,
@@ -61,6 +87,21 @@ const pass = (uniforms, fragmentShader) => new THREE.ShaderMaterial({
   vertexShader, fragmentShader, uniforms, depthTest: false, depthWrite: false, blending: THREE.NoBlending,
 });
 
+function sampleCount(renderer) {
+  // Float colour can support fewer samples than the default framebuffer.
+  // Both attachments must advertise the same count or the frame is lost.
+  try {
+    const gl = renderer.getContext?.();
+    if (!gl?.getInternalformatParameter) return 0;
+    const levels = format => gl.getInternalformatParameter(gl.RENDERBUFFER, format, gl.SAMPLES);
+    const color = levels(gl.RGBA16F), depth = levels(gl.DEPTH_COMPONENT24);
+    return [4, 2].find(n => color?.includes(n) && depth?.includes(n)) ?? 0;
+  } catch {
+    // A blocked format query can still leave single-sample HDR available.
+    return 0;
+  }
+}
+
 export function createOptics(renderer, scene) {
   if (!renderer.extensions.has('EXT_color_buffer_float')) return null;
   const { mesh: mirror, reflect } = deckReflection(scene);
@@ -87,7 +128,10 @@ export function createOptics(renderer, scene) {
       uvec3 bits = floatBitsToUint(c.rgb) & 0x7f800000u;
       if (max(max(bits.r, bits.g), bits.b) == 0x7f800000u) return vec4(0.);
       float peak = max(max(c.r, c.g), c.b);
-      return vec4(c.rgb * smoothstep(.62, 1.7, peak) / (1. + .52 * peak), 1. - min(c.a, 1.));
+      // Let the thin wing edges and the limb scatter before opaque surfaces.
+      // The console lettering peaks at .68 in linear light.
+      float solid = min(c.a, 1.);
+      return vec4(c.rgb * smoothstep(.62 + .16 * solid, 1.7, peak) / (1. + .52 * peak), 1. - solid);
     }
     void main() {
       gl_FragColor = .5 * light(vec2(0.)) + .125 * (light(vec2(1.4)) + light(vec2(-1.4))
@@ -141,9 +185,14 @@ export function createOptics(renderer, scene) {
       vec2 d = st - .5;
       float aperture = 1. - .56 * dot(d, d);
       vec4 scene = texture2D(source, st);
-      vec3 lit = scene.rgb + .42 * texture2D(haze, st).rgb;
-      // Air scatters inside the room. Keep the sky behind it nearly clean.
-      lit += beam * texture2D(rays, st).r * mix(.06, 1., min(scene.a, 1.));
+      // Keep the shafts in the room but limit their veil on dark, solid
+      // details such as the instrument stops and the glass behind the text.
+      float solid = min(scene.a, 1.);
+      float peak = max(max(scene.r, scene.g), scene.b);
+      float veil = 1. - .54 * solid * clamp(1. - 5. * peak, 0., 1.);
+      vec3 scatter = .42 * texture2D(haze, st).rgb;
+      scatter += beam * texture2D(rays, st).r * mix(.06, 1., solid);
+      vec3 lit = scene.rgb + veil * scatter;
       gl_FragColor = vec4(lit * aperture, 1.);
       #include <tonemapping_fragment>
       // A gentle contrast and chroma lift that leaves black and white in place.
@@ -162,7 +211,8 @@ export function createOptics(renderer, scene) {
   let targets = null;
   function allocate() {
     const target = (depthBuffer = false) => new THREE.WebGLRenderTarget(1, 1, {
-      type: THREE.HalfFloatType, depthBuffer, samples: depthBuffer ? 4 : 0,
+      // All post-processing reads colour and coverage, never scene depth.
+      type: THREE.HalfFloatType, depthBuffer, resolveDepthBuffer: false, samples: depthBuffer ? sampleCount(renderer) : 0,
     });
     targets = { hdr: target(true), a: target(), b: target(), c: target() };
     finish.uniforms.source.value = targets.hdr.texture;
@@ -171,13 +221,20 @@ export function createOptics(renderer, scene) {
     resize();
   }
   function release() {
-    if (targets) for (const target of Object.values(targets)) target.dispose();
+    if (!targets) return;
+    for (const target of Object.values(targets)) target.dispose();
     targets = null;
+    // The station stays alive during the lunar crossing. Detach the old
+    // textures from its passes until the next visit allocates them again.
+    for (const material of [extract, blur, shafts]) material.uniforms.src.value = null;
+    for (const key of ['source', 'haze', 'rays']) finish.uniforms[key].value = null;
     mirror.getRenderTarget().dispose();
   }
   function resize() {
     if (!targets) return;
     renderer.getDrawingBufferSize(size);
+    // A canvas can briefly collapse during a change of orientation.
+    size.clampScalar(1, Infinity);
     targets.hdr.setSize(size.x, size.y);
     const w = Math.max(1, Math.ceil(size.x / 4)), h = Math.max(1, Math.ceil(size.y / 4));
     for (const name of ['a', 'b', 'c']) targets[name].setSize(w, h);
@@ -213,6 +270,22 @@ export function createOptics(renderer, scene) {
     mirror.visible = !low;
     if (low) return renderer.render(scene, camera);
     if (!targets) allocate();
+    const previous = renderer.getRenderTarget();
+    const xr = renderer.xr.enabled, shadows = renderer.shadowMap.autoUpdate;
+    try {
+      drawHigh(camera, look, sun, previous);
+    } catch (error) {
+      // Reflector changes all three before drawing the virtual camera. An
+      // interrupted pass must not leave the shared renderer in mirror mode.
+      mirror.visible = true;
+      renderer.xr.enabled = xr;
+      renderer.shadowMap.autoUpdate = shadows;
+      pierce(false);
+      renderer.setRenderTarget(previous);
+      throw error;
+    }
+  }
+  function drawHigh(camera, look, sun, previous) {
     const { hdr, a, b, c } = targets;
     reflect(renderer, camera);
     pierce(true);
@@ -222,21 +295,24 @@ export function createOptics(renderer, scene) {
     extract.uniforms.texel.value.set(1 / size.x, 1 / size.y);
     run(extract, hdr, a);
     const strength = aim(camera, sun, look.shafts);
-    finish.uniforms.beam.value.setRGB(1, .5, .16).multiplyScalar(strength * .17);
+    // Use the same dawn colour as the metal catches. When the Sun slips
+    // out of frame, never tint this view with the previous frame's shafts.
+    const beam = finish.uniforms.beam.value;
     if (strength > .002) {
+      beam.fromArray(look.sun).multiplyScalar(strength * .17);
       const { elements } = camera.projectionMatrix;
       shafts.uniforms.lens.value.set(2 / elements[0], 2 / elements[5]);
       shafts.uniforms.refine.value = false;
       run(shafts, a, b);
       shafts.uniforms.refine.value = true;
       run(shafts, b, c);
-    }
+    } else beam.setScalar(0);
     blur.uniforms.texel.value.set(1.15 / a.width, 0);
     run(blur, a, b);
     blur.uniforms.texel.value.set(0, 1.15 / a.height);
     run(blur, b, a);
     quad.material = finish;
-    renderer.setRenderTarget(null);
+    renderer.setRenderTarget(previous);
     renderer.render(quad, view);
   }
   // Start every shader of a frame at once. The browser builds them together.
@@ -260,11 +336,18 @@ export function createOptics(renderer, scene) {
   }
   // Draw a few meshes into one pixel, whether or not they are in view. Their
   // geometry, textures and pipeline are then ready before anyone looks there.
+  const corner = new THREE.Vector4(), clip = new THREE.Vector4();
   function rehearse(camera, low, meshes) {
     const target = low ? null : targets.hdr;
-    const previous = renderer.getRenderTarget(), corner = new THREE.Vector4();
-    if (target) corner.copy(target.viewport);
-    else renderer.getViewport(corner);
+    const previous = renderer.getRenderTarget();
+    const clipped = target ? target.scissorTest : renderer.getScissorTest?.();
+    if (target) {
+      corner.copy(target.viewport);
+      clip.copy(target.scissor);
+    } else {
+      renderer.getViewport(corner);
+      renderer.getScissor?.(clip);
+    }
     const { mask } = camera.layers, hidden = [];
     const saved = meshes.map(mesh => ({ mesh, mask: mesh.layers.mask, culled: mesh.frustumCulled }));
     try {
@@ -277,8 +360,18 @@ export function createOptics(renderer, scene) {
         mesh.frustumCulled = false;
       }
       camera.layers.set(WARM);
-      if (target) target.viewport.set(0, 0, 1, 1);
-      else renderer.setViewport(0, 0, 1, 1);
+      // A viewport alone still clears and resolves the whole framebuffer.
+      if (target) {
+        target.viewport.set(0, 0, 1, 1);
+        target.scissor.copy(target.viewport);
+        target.scissorTest = true;
+      } else {
+        // Low may render below one device pixel per CSS pixel.
+        const pixel = Math.ceil(1 / (renderer.getPixelRatio?.() || 1));
+        renderer.setViewport(0, 0, pixel, pixel);
+        renderer.setScissor?.(0, 0, pixel, pixel);
+        renderer.setScissorTest?.(true);
+      }
       renderer.setRenderTarget(target);
       renderer.render(scene, camera);
     } finally {
@@ -289,16 +382,23 @@ export function createOptics(renderer, scene) {
         mesh.frustumCulled = culled;
       }
       for (const object of hidden) object.visible = false;
-      if (target) target.viewport.copy(corner);
-      else renderer.setViewport(corner);
+      if (target) {
+        target.viewport.copy(corner);
+        target.scissor.copy(clip);
+        target.scissorTest = clipped;
+      } else {
+        renderer.setViewport(corner);
+        renderer.setScissor?.(clip);
+        renderer.setScissorTest?.(clipped);
+      }
       renderer.setRenderTarget(previous);
     }
   }
   function dispose() {
     release();
     mirror.removeFromParent();
-    mirror.dispose();
-    for (const item of [mirror.geometry, quad.geometry, extract, blur, shafts, finish]) item.dispose();
+    // release() already owns the reflector's render target.
+    for (const item of [mirror.material, mirror.geometry, quad.geometry, extract, blur, shafts, finish]) item.dispose();
   }
   return { draw, compile, rehearse, resize, release, dispose };
 }

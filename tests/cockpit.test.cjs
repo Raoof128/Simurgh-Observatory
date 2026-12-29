@@ -22,6 +22,20 @@ async function cockpit() {
 }
 const built = cockpit();
 
+test('the static cabin cut stays outside the flight lens through rotation and resize', async () => {
+  const { flightFov } = await import('../game/src/cockpit.js');
+  // At wide ratios the vertical edge bounds the view. On narrower screens
+  // the horizontal limit falls even as we open the vertical field of view.
+  for (let i = 1; i <= 8192; i++) {
+    const aspect = i / 1024;
+    const top = Math.tan(flightFov(aspect) * Math.PI / 360);
+    assert.ok(top < 1.10);
+    assert.ok(top < .63 || aspect * top < .76);
+  }
+  const { body } = await built;
+  assert.ok(body.geometry.index.count / 3 < 60000);
+});
+
 // Where each drawn corner falls on the 941-high plate, with the wheel turned.
 const EYE = 753, GLOVE = 5;
 function* corners({ geometry }, turn) {

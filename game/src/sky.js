@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import * as maps from './earth.js';
+import { moonBeacon, moonDirection, moonRadius, moonRelief, moonSurface } from './moon-window.js';
 
 // The orbit is fixed, so the sky depends on direction alone. Land, water, city
 // lights and cloud amount come from NASA maps, already drawn in the panorama's
@@ -96,7 +97,7 @@ const deckShader = /* glsl */ `
     float detail = 0., size = .30, gain = .46;
     for (int i = 0; i < 5; i++) {
       float fine = smoothNoise(p / size + 13.) * 1.5 + (cells(p / size) - .52) * .12;
-      detail += gain * fine * smoothstep(1., .35, footprint / size);
+      detail += gain * fine * (1. - smoothstep(.35, 1., footprint / size));
       size *= .52;
       gain *= .74;
     }
@@ -124,7 +125,7 @@ const cloudShader = /* glsl */ `
     float arc = length(g);
     vec2 v = textureLod(deck, locate(g / max(arc, .0001), arc), lod).rg;
     float top = v.g * .4 + .004;
-    return -log(1. - .97 * v.r) * 1.25 / top * smoothstep(top, top * .62, z);
+    return -log(1. - .97 * v.r) * 1.25 / top * (1. - smoothstep(top * .62, top, z));
   }
   float toward(vec2 g, float z, float slope) {
     float depth = 0., s = .02, stride = .03;
@@ -190,8 +191,8 @@ const surfaceShader = /* glsl */ `
     // Wind roughens the sea in long streaks between calmer slicks.
     vec2 w = mat2(.86, .51, -.51, .86) * g + .5 * vec2(smoothNoise(g * .5), smoothNoise(g * .5 + 31.));
     float wind = .5 + .75 * smoothNoise(w * vec2(.22, .5)) + .5 * smoothNoise(w * vec2(.7, 1.9) + 7.);
-    wind += .42 * smoothNoise(w * vec2(2.2, 5.6) + 19.) * smoothstep(.5, .1, footprint);
-    wind += .4 * smoothNoise(w * vec2(7., 15.) + 3.) * smoothstep(.12, .03, footprint);
+    wind += .42 * smoothNoise(w * vec2(2.2, 5.6) + 19.) * (1. - smoothstep(.1, .5, footprint));
+    wind += .4 * smoothNoise(w * vec2(7., 15.) + 3.) * (1. - smoothstep(.03, .12, footprint));
     float dry = smoothstep(.02, .98, texture2D(coast, uv).r);
     float lamp = texture2D(lights, uv).r;
     gl_FragColor = vec4(texture2D(land, uv).rgb, mix(clamp(wind, 0., 1.) * .2, .6 + .4 * lamp, dry));
@@ -228,16 +229,16 @@ export const second = /* glsl */ `
     vec2 r = fract(sin(vec2(i, i + 1.) * 12.9898 + 4.1) * 43758.5453);
     return mix(r.x, r.y, smoothstep(.34, .66, x - i));
   }
-  float parted(float x, float seed) { return smoothstep(.53, .43, abs(x + .07 * (shelf(x * 9. + seed) - .5))); }
+  float parted(float x, float seed) { return 1. - smoothstep(.43, .53, abs(x + .07 * (shelf(x * 9. + seed) - .5))); }
   float torn(float x, float seed) {
     return parted(x, seed) * (.040 + .070 * shelf(x * 6.3 + seed) + .018 * shelf(x * 23. + seed));
   }
 `;
 
 const fragmentShader = /* glsl */ `
-  uniform sampler2D clouds, surface;
-  uniform float seconds, night, turn;
-  uniform vec3 sun;
+  uniform sampler2D clouds, surface, relief;
+  uniform float seconds, night, turn, angularSize, beacon;
+  uniform vec3 sun, direction;
   uniform vec3 strike;
   varying vec3 ray;
   ${geometry}
@@ -278,20 +279,21 @@ const fragmentShader = /* glsl */ `
            (exp(-radius) + .009 * power * exp(-.19 * radius));
   }
 
+  ${moonSurface}
   vec3 crescent(vec3 sky, vec3 d, float pixel) {
-    vec3 moon = normalize(vec3(.49,.295,-1.));
-    vec3 delta = (d - moon) / .012;
-    float radius = length(delta);
-    float aa = pixel * 48.;
+    float axis = dot(d, direction);
+    if (axis < .995) return sky;
+    // Invert the tangent-plane projection for the same Moon in flight,
+    // through the station glass and in reflections.
+    vec3 east = normalize(cross(direction, vec3(0., 1., 0.)));
+    vec3 north = cross(east, direction);
+    vec2 disc = vec2(dot(d, east), dot(d, north)) / (axis * angularSize);
+    float radius = length(disc), aa = max(.001, pixel / (axis * angularSize));
     if (radius >= 1. + aa) return sky;
-    // The elliptic terminator turns with the Sun in the Moon's tangent plane.
-    vec3 toward = normalize(sun - moon * dot(moon, sun));
-    float x = dot(delta, toward);
-    float y = dot(delta, cross(moon, toward));
-    float limb = 1. - smoothstep(1. - aa, 1. + aa, radius);
-    float phase = .76 * sqrt(max(0., 1. - y * y));
-    float lit = smoothstep(phase - aa, phase + aa, x);
-    return mix(sky, vec3(.003,.004,.006) + vec3(.74,.56,.40) * lit * max(x,0.), limb);
+    // Carry the ray footprint across the branch. At the limb there
+    // may be too few neighbouring pixels for implicit derivatives.
+    vec4 rock = textureGrad(relief, disc * .5 + .5, vec2(.5 * aa, 0.), vec2(0., .5 * aa));
+    return mix(sky, moonSurface(disc, aa, rock, beacon), 1. - smoothstep(1. - aa, 1. + aa, radius));
   }
 
   vec3 aurora(vec2 dir, float lift) {
@@ -308,7 +310,7 @@ const fragmentShader = /* glsl */ `
       float tall = .010 + .040 * rays * drift;
       float y = lift - base;
       float body = y < 0. ? exp(y * 420.) : .55 * exp(-y / tall) + .45 * exp(-y / (tall * .3));
-      float fade = smoothstep(-.42, -.02, x) * smoothstep(1.35, .8, x) * (.12 + .88 * smoothstep(.05, .75, drift));
+      float fade = smoothstep(-.42, -.02, x) * (1. - smoothstep(.8, 1.35, x)) * (.12 + .88 * smoothstep(.05, .75, drift));
       vec3 hue = mix(vec3(.03, .42, .19), vec3(.03, .07, .17), smoothstep(.0, .07, y));
       sum += hue * body * (.35 + .9 * rays * rays) * fade * (1. - .55 * n);
     }
@@ -329,9 +331,8 @@ const fragmentShader = /* glsl */ `
     float day = smoothstep(-.07, .015, height);
     float gold = smoothstep(.0, .13, height);
     float r = length(d - sun);
-    float beside = 1. - dot(dir, noon);
+    float beside = max(0., 1. - dot(dir, noon));
     float aa = max(.0004, .62 * pixel);
-    float seen = smoothstep(-.011, .011, height);
     #ifdef STRAINED
       float bearing = atan(dir.x, dir.y);
       float bite = rift * torn(bearing, 3.), sunk = depth;
@@ -344,17 +345,23 @@ const fragmentShader = /* glsl */ `
 
     if (depth < aa) {
       color += stars(d, pixel) * smoothstep(.0, .03, -depth) * (1. - .75 * exp(-r * 4.) * day);
-      #ifndef STRAINED
-        color = crescent(color, d, pixel);
-      #endif
+      color = crescent(color, d, pixel);
       if (night > .001 && depth > -.4) color += night * aurora(dir, -depth);
-      if (r < .34) {
-        vec2 v = d.xy - sun.xy;
-        float a = atan(v.y, v.x + .000001);
-        float rays = .5 + .3 * cos(21. * a) + .2 * cos(37. * a);
-        color += seen * vec3(1., .208, .016) * (2.8 + 5.3 * rays * rays) * exp(-r * 48.);
+      if (r < .23) {
+        // Measure distance to the four axes of the aperture in the Sun's
+        // tangent plane. The finest rays stay at least one sample wide.
+        vec2 v = abs(vec2(level.x * noon.y - level.y * noon.x, (along - TANGENT + height) * 1.06));
+        float spoke = min(min(v.x, v.y), .7071 * abs(v.x - v.y)) / (.001 + aa + .034 * r);
+        float rays = 1. / (1. + spoke * spoke);
+        float seen = smoothstep(-.011, .011, height);
+        float scatter = exp(-r * 45.);
+        vec3 tint = mix(vec3(1., .27, .036), vec3(1., .48, .16), gold);
+        color += seen * scatter * (tint * (3.3 + 6.4 * rays) + vec3(2.9, 1.55, .60) * scatter);
+        // The exposed arc grows out of the limb. Keep its dimmer edge
+        // distinct from its centre, even before the optics pass.
+        float disc = 1. - smoothstep(.011 - aa, .011 + aa, r);
+        color += vec3(8., 6.7, 4.4) * disc * (1. - .40 * smoothstep(.003, .011, r));
       }
-      color += vec3(13., 10., 6.) * (1. - smoothstep(.011 - aa, .011 + aa, r));
     }
 
     if (depth > -aa) {
@@ -371,35 +378,45 @@ const fragmentShader = /* glsl */ `
       // Local upright, and how high the Sun stands there. The true angles are
       // twilight for most of the view, so a raised Sun lights the picture.
       vec3 up = sin(bend) * vec3(dir.x, AHEAD.yz * dir.y) - cos(bend) * DOWN;
-      float facing = max(-dot(d, up), .015);
+      float facing = max(-dot(d, up), 0.);
       float stand = dot(sun, up);
-      float bright = day * mix(.13, 1., smoothstep(-.36, .03, stand)) * mix(.80, 1.10, gold);
+      float sunlit = smoothstep(-.32, -.025, stand);
+      float bright = day * mix(.095, 1., sunlit) * mix(.86, 1.10, gold);
       #ifdef STRAINED
         // The other world takes the daylight away, and the towns come on.
         bright *= mix(1., .11, approach);
       #endif
       // Only the ground close to the Sun's bearing sees it through deep air.
-      float warm = exp(-r * r * mix(6.8, 2.7, gold));
-      vec3 beam = mix(vec3(.84, .84, .82), vec3(2.35, 1.42, .68), smoothstep(.04, .6, warm));
-      beam = mix(beam, vec3(4.6, 2.05, .56), smoothstep(.55, 1., warm)) * bright;
-      vec3 skylight = mix(vec3(.0035, .0060, .0125), vec3(.040, .062, .098), day * (.22 + .78 * bright));
-      float lit = mix(cloud.g, cloud.b, gold * .38);
+      float warm = exp(-r * r * mix(7.2, 4.1, gold));
+      vec3 beam = mix(vec3(.81, .89, .99), vec3(2.35, 1.42, .68), smoothstep(.10, .6, warm));
+      vec3 dawn = mix(vec3(5.1, 1.90, .43), vec3(4.5, 2.43, .92), gold);
+      beam = mix(beam, dawn, smoothstep(.55, 1., warm)) * bright;
+      vec3 skylight = mix(vec3(.0035, .0060, .0125), vec3(.034, .066, .124), day * (.22 + .78 * bright));
+      // Keep long shadows near the terminator even as the Sun clears the far limb.
+      // The ground loses direct light before the tops of the clouds do.
+      float lit = mix(cloud.g, cloud.b, gold * .42 * sunlit);
+      float direct = mix(.70, 1., sunlit);
+      vec3 surfaceBeam = beam * (direct * lit);
 
       vec3 paint = pow(ground.rgb, vec3(1.8));
       float ripple = clamp(ground.a / .2, 0., 1.);
       vec3 water = (mix(paint, vec3(dot(paint, vec3(.3, .5, .2))), .35) * .34 + vec3(.002, .005, .008)) * (.8 + .4 * ripple);
-      vec3 base = mix(water * (skylight * 7. + beam * .30), paint * (vec3(dot(skylight, vec3(.33))) * .9 + beam * .46 * lit), dry);
+      vec3 base = mix(water * (skylight * 7. + surfaceBeam * .30),
+                      paint * (vec3(dot(skylight, vec3(.33))) * .9 + surfaceBeam * .46), dry);
 
-      // The glitter path is the Sun mirrored in wind-tilted facets.
-      vec3 raised = normalize(sun + up * mix(.16, .10, gold));
-      vec3 facet = normalize(raised - d);
-      float tilt = max(dot(facet, up), .05);
-      float slope = 1. / (tilt * tilt) - 1.;
-      float rough = mix(.032, .060, ripple);
-      float glint = exp(-slope / rough) / rough;
-      float fresnel = .02 + .98 * pow(1. - max(dot(-d, facet), 0.), 5.);
-      float mirror = glint * fresnel * .24;
-      base += (1. - dry) * day * mix(vec3(1.5, 1.16, .80), vec3(3.4, 1.80, .70), smoothstep(.1, .9, warm)) * mirror / (1. + 1.3 * mirror) * lit * lit * (.7 + .6 * ripple);
+      // Wind stretches the reflection into broken slicks. Let the cloud
+      // tops catch first light before it reaches the water below.
+      if (dry < 1. && day > 0. && cloud.r < 1.) {
+        vec3 halfRay = normalize(sun + up * mix(.16, .10, gold)) - d;
+        vec3 facet = halfRay * inversesqrt(max(dot(halfRay, halfRay), 1e-10));
+        float tilt = clamp(dot(facet, up), .05, 1.);
+        float slope = 1. / (tilt * tilt) - 1.;
+        float rough = mix(.017, .049, ripple);
+        float fresnel = .02 + .98 * pow(clamp(1. + dot(d, facet), 0., 1.), 5.);
+        float mirror = exp(-slope / rough) * fresnel * .12 * direct;
+        float glint = mirror / (rough + .55 * mirror) * (.16 + 1.28 * ripple);
+        base += (1. - dry) * day * day * lit * lit * glint * mix(vec3(1.5, 1.16, .80), dawn, warm);
+      }
 
       float lamps = max(0., ground.a * 2.5 - 1.5);
       #ifdef STRAINED
@@ -409,7 +426,7 @@ const fragmentShader = /* glsl */ `
       #endif
       base += vec3(2.1, 1.32, .64) * lamps * lamps * mix(.85, .0, smoothstep(.02, .38, bright));
 
-      vec3 earth = base * (1. - cloud.r) + cloud.r * beam * lit * .92 + skylight * cloud.a * 1.5;
+      vec3 earth = base * (1. - cloud.r) + cloud.r * beam * lit * (.70 + .42 * lit) + skylight * cloud.a * 1.5;
       // Thin edges in front of the Sun carry its light forward.
       earth += beam * cloud.r * (1. - cloud.r) * warm * warm;
       if (night > .001) {
@@ -423,7 +440,7 @@ const fragmentShader = /* glsl */ `
       #ifdef STRAINED
         earth *= mix(1., .55, approach);
         float ring = (away - front) / (.55 + .035 * front);
-        float passed = smoothstep(front + .5, front - 6., away) * step(.0001, crack);
+        float passed = (1. - smoothstep(front - 6., front + .5, away)) * step(.0001, crack);
         earth *= 1. - .45 * passed;
         earth += vec3(1.9, .72, .20) * exp(-ring * ring) * (.10 + cloud.r * cloud.b)
           * smoothstep(0., .06, crack) * (1. - smoothstep(.45, .95, crack));
@@ -431,39 +448,42 @@ const fragmentShader = /* glsl */ `
         earth += ember * vec3(2.4, .95, .26) * exp(-away * away * .5) * smoothstep(.02, .2, crack);
         // The break shows the crust in section, with heat low in the wall.
         float deep = (.006 + .030 * shelf(bearing * 13.) * shelf(bearing * 41.)) * smoothstep(.004, .03, bite);
-        float cut = smoothstep(deep, deep * .8 - .0004, depth);
+        float cut = 1. - smoothstep(deep * .8 - .0004, deep, depth);
         float bed = shelf(bearing * 130. + shelf(depth * 420.) * 3.), hot = smoothstep(.45, .95, shelf(bearing * 17. + 5.));
         vec3 wall = mix(vec3(.005, .004, .004), vec3(.022, .016, .012), bed) * (.5 + 2. * warm);
         wall += vec3(.95, .25, .038) * pow(clamp(depth / max(deep, .0001), 0., 1.), 3.) * hot * (.4 + .6 * bed) * .5 * ember;
         earth = mix(earth, wall, cut);
       #endif
 
-      // Air between the station and the ground scatters blue in and takes it out of the beam.
-      vec3 thin = exp(-vec3(.062, .098, .170) * mix(.8, 1.1, day) / facing);
-      vec3 air = mix(vec3(.32, .45, .63), vec3(1.5, .90, .46), smoothstep(.25, .95, warm)) * (.05 + .55 * bright) * day;
+      // Curvature caps the path through an exponential atmosphere at the horizon.
+      // 2H/(pi R) for an 8.5 km scale height keeps the grazing transition smooth.
+      float column = inversesqrt(facing * facing + .00085);
+      vec3 thin = exp(-vec3(.062, .098, .170) * mix(.8, 1.1, day) * column);
+      float forward = smoothstep(.25, .95, warm) * direct;
+      vec3 air = mix(vec3(.20, .43, .77), vec3(1.42, .79, .39), forward) * (.045 + .47 * bright) * day;
       earth = earth * thin + air * (1. - thin) + night * vec3(.0006, .0016, .0034);
       color = mix(color, earth, smoothstep(-aa, aa, depth));
     }
 
-    // Air seen edge-on. Density falls with height, so low air saturates to white
-    // while only the blue survives higher up, and all of it fades into black.
+    // Two scale heights from one exponential. Blue molecular scatter
+    // outlasts the low, warm aerosol layer as the limb falls into shadow.
     float lift = (ORBIT * min(flatness, 1.) - RADIUS) * 26.;
-    if (along < TANGENT + .02 && along > -.2) {
-      float high = max(depth > 0. ? 0. : lift, 0.);
+    if (depth < .025 && along > .285) {
+      float high = max(depth * 2640., max(lift, 0.));
       #ifdef STRAINED
         high *= mix(1., 2.6, approach);
       #endif
-      vec3 column = vec3(.55, 1.35, 3.3) * exp(-high / 8.5);
-      vec3 path = 1. - exp(-column);
-      float reach = smoothstep(-.17, .02, height - .12 * beside);
-      float blaze = exp(-beside * mix(17., 11., gold));
-      vec3 through = mix(vec3(1.), vec3(1., .42, .10), blaze * exp(-high / 7.) * mix(1., .6, gold));
-      float power = reach * mix(.06, 1., exp(-beside * mix(5., 3., gold))) * mix(1., .30, night);
-      float edge = depth > 0. ? exp(-depth * 260.) : 1.;
+      float density = exp(-high / 8.5);
+      float reach = smoothstep(-.17, .02, height - .08 * beside);
+      float spread = exp(-beside * mix(3.9, 2.4, gold));
+      float blaze = spread * spread * spread;
+      float power = reach * mix(.10, 1., spread) * mix(1., .20, night);
       #ifdef STRAINED
         power *= whole * mix(1., .34, approach);
       #endif
-      color += power * (.55 + 2.1 * blaze) * path * through * edge * vec3(.80, .94, 1.12);
+      vec3 emberLine = mix(vec3(4.3, .75, .12), vec3(3.5, 1.93, .57), day);
+      vec3 lower = mix(vec3(.34, .81, 1.50), emberLine, blaze);
+      color += power * density * mix(vec3(.068, .73, 3.11), lower, density * density);
     }
     #ifdef STRAINED
       float edge = edgeOf(approach), far = RADIUS / sqrt(1. - edge * edge);
@@ -501,7 +521,7 @@ const fragmentShader = /* glsl */ `
         vec3 twin = paint * (vec3(.085, .060, .040) * dawnside + vec3(.0040, .0056, .0084));
         twin += vec3(1.7, 1.02, .48) * lamps * lamps * .34 * (1. - cloud.r) * (1. - rift);
         float deep = (.005 + .028 * shelf(reach * 11.) * shelf(reach * 37.)) * smoothstep(.004, .03, gash);
-        float cut = smoothstep(deep, deep * .8 - .0004, under), bed = shelf(reach * 120. + shelf(under * 420.) * 3.);
+        float cut = 1. - smoothstep(deep * .8 - .0004, deep, under), bed = shelf(reach * 120. + shelf(under * 420.) * 3.);
         float hot = smoothstep(.5, .95, shelf(reach * 15. + 2.)) * pow(clamp(under / max(deep, .0001), 0., 1.), 3.);
         twin = mix(twin, mix(vec3(.004), vec3(.014, .011, .010), bed) + vec3(.34, .09, .014) * hot * .5 * ember, cut);
         color = mix(color, twin, smoothstep(-aa, aa, under));
@@ -513,12 +533,12 @@ const fragmentShader = /* glsl */ `
         color += approach * rim * (1. - raw.y) * path * (under > 0. ? exp(-under * 520.) : 1.) * vec3(.98, .94, .90);
       }
     #endif
-    float glow = smoothstep(-.09, .0, height);
-    color += seen * vec3(3.8, 1.72, .32) * exp(-r * 76.) + glow * vec3(.15, .055, .018) * exp(-r * 13.);
-
     // Airglow: a faint shell near 95 km seen edge-on.
-    float skin = (lift - 95.) / 7.;
-    if (depth < 0. && along > 0.) color += night * vec3(.0095, .0125, .0048) * (exp(-skin * skin) + .30 * exp(min(skin, 0.) * .20) * smoothstep(.6, -.6, skin));
+    if (night > 0. && depth < 0. && along > 0.) {
+      float skin = (lift - 95.) / 7.;
+      float tail = .30 * exp(min(skin, 0.) * .20) * (1. - smoothstep(-.6, .6, skin));
+      color += night * vec3(.0095, .0125, .0048) * (exp(-skin * skin) + tail);
+    }
 
     #ifdef STRAINED
       // Two tones are left. Dark things turn to steel and only light keeps gold.
@@ -652,6 +672,8 @@ export function createSky(scene) {
   const uniforms = {
     clouds: { value: null }, surface: { value: null }, seconds: { value: 0 },
     night: { value: 0 }, turn: { value: 0 }, sun: { value: sun }, strike: { value: new THREE.Vector3() },
+    direction: { value: moonDirection }, angularSize: { value: moonRadius },
+    relief: { value: moonRelief() }, beacon: { value: 1 },
   };
   const material = new THREE.ShaderMaterial({ uniforms, vertexShader, fragmentShader, depthWrite: false });
   const sky = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), material);
@@ -719,6 +741,8 @@ export function createSky(scene) {
 
   function update(time, mood) {
     const dawn = Number.isFinite(mood?.dawn) ? THREE.MathUtils.clamp(mood.dawn, 0, 1) : .5;
+    // The approach runs on its own clock. The station has a window controller.
+    if (!mood) uniforms.beacon.value = moonBeacon(time);
     if (Number.isFinite(time)) {
       uniforms.seconds.value = time;
       // Earth turns under the station without changing any line of sight, so

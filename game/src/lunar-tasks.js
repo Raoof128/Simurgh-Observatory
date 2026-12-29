@@ -1,4 +1,5 @@
 import { vesperLines } from './vesper.js';
+import { glyph } from './glyphs.js';
 
 // These consoles belong to the fictional lunar data centre. They cannot change
 // the Observatory's archived evidence or drive the station's dispatch controls.
@@ -20,11 +21,11 @@ const switches = [
 // An unauthorised order, an authentic duplicate and an old sample are different
 // failures. Keep the choices and the evidence used to judge them together.
 const records = [
-  ['L_AMBER', 'Amber · signed locally · 48 · open', 'amber', 48],
-  ['L_ORDER', 'Vesper · signed on board · 48 · reconnect', 'vesper', 48],
-  ['L_COPY', 'Amber mirror · archived copy · 48 · open', 'amber', 48],
-  ['L_OLD', 'Teal · signed locally · 47 · open', 'teal', 47],
-  ['L_TEAL', 'Teal · signed locally · 48 · open', 'teal', 48],
+  ['L_AMBER', 'Amber', 'amber', 48, 'signed locally', 'open'],
+  ['L_ORDER', 'Vesper', 'vesper', 48, 'signed on board', 'reconnect'],
+  ['L_COPY', 'Amber mirror', 'amber', 48, 'archived copy', 'open'],
+  ['L_OLD', 'Teal', 'teal', 47, 'signed locally', 'open'],
+  ['L_TEAL', 'Teal', 'teal', 48, 'signed locally', 'open'],
 ];
 
 const coreSteps = [
@@ -33,11 +34,23 @@ const coreSteps = [
   ['L_TRIP', 'Isolate rack power', 'Rack isolated. Air pumps on local power. The battery is the only thing keeping Vesper awake.'],
 ];
 
-const hints = {
-  relay: 'Leave the pumps on. Bring up the local supply before opening the uplink switch.',
-  witness: 'Read the source and cycle together. Look for Amber and Teal at 48. A mirror repeats its source.',
-  core: 'Seal the log first. Verify a cold copy before opening the power circuit. The battery comes out last.',
-};
+function hint(state) {
+  if (state.phase === 'relay') {
+    if (!state.fans) return 'Switch the air pumps back on. The occupied wing needs them.';
+    if (!state.local) return 'Keep the pumps on and connect local power before cutting the uplink.';
+    if (state.uplink) return 'Local power is ready. Switch off the uplink to isolate Vesper.';
+    return 'The pumps have local power and the uplink is off. Apply the transfer.';
+  }
+  if (state.phase === 'witness') {
+    return 'Read the source and cycle together. Look for Amber and Teal at 48. A mirror repeats its source.';
+  }
+  return [
+    'Seal the log first. Cold storage only accepts sealed records.',
+    'The log is sealed. Copy it to cold storage while the rack has power.',
+    'The copy is safe. Isolate rack power to release the battery latch.',
+    'The latch is open. Pulling the battery will silence Vesper.',
+  ][state.step];
+}
 
 function initial(phase) {
   const fields = phase === 'relay' ? { local: false, uplink: true, fans: true } :
@@ -57,7 +70,7 @@ function verifyPair(selected) {
   if (pair.some(([, , source]) => source === 'vesper')) {
     return 'Vesper signed her own reconnect order. A signature tells us who asked. It gives her no authority to reopen the link.';
   }
-  if (pair.some(([, , , cycle]) => cycle !== 48)) return 'Cycle 47 predates this transfer. Read the cycle etched on the relay.';
+  if (pair.some(([, , , cycle]) => cycle !== 48)) return 'Cycle 47 predates this transfer. The physical relay reads 48.';
   if (pair[0][2] === pair[1][2]) return 'Both readings come from Amber. Its mirror repeats the same measurement.';
   if (selected.includes('L_COPY')) return 'The mirror keeps a copy. Read the original at Amber to check what the local sensor saw.';
   return '';
@@ -70,13 +83,15 @@ export function stepLunarTask(state, action) {
   if (!Object.hasOwn(stations, phase) || typeof action !== 'string') return state;
   if (action === 'L_RESET') return initial(phase);
   const update = (feedback, changes) => Object.freeze({ ...state, ...changes, feedback });
-  if (action === 'L_HINT') return update(hints[phase]);
+  if (action === 'L_HINT') return update(hint(state));
   if (phase === 'relay') {
     const change = switches.find(([id]) => id === action);
     if (change) {
       const key = change[2];
       const next = { ...state, [key]: !state[key] };
-      if (!next.uplink && !next.local) return update('No supply would remain. Connect local power before disconnecting the uplink.');
+      if (!next.uplink && !next.local) return update(key === 'local'
+        ? 'No supply would remain. Keep local power on while the uplink is off.'
+        : 'No supply would remain. Connect local power before disconnecting the uplink.');
       const feedback = !next.fans ? 'Test only. Air would stop in the occupied wing.' :
         !next.uplink ? 'Local pumps running. Vesper’s command line would be isolated.' :
           next.local ? 'Both supplies connected. You can now open the uplink switch.' : 'The pumps still rely on Vesper’s line.';
@@ -91,7 +106,10 @@ export function stepLunarTask(state, action) {
     if (records.some(([id]) => id === action)) {
       const selected = state.selected.includes(action)
         ? state.selected.filter(id => id !== action) : [...state.selected, action];
-      return update(selected.length + ' selected. Press again to deselect.', { selected: Object.freeze(selected) });
+      const count = selected.length;
+      const feedback = count === 0 ? 'No records selected. Choose two originals.' :
+        count > 2 ? count + ' selected. Deselect records until two remain.' : count + ' of 2 selected.';
+      return update(feedback, { selected: Object.freeze(selected) });
     }
     if (action !== 'L_RELEASE') return state;
     const problem = verifyPair(state.selected);
@@ -112,6 +130,90 @@ function node(parent, tag, style, text = '') {
   element.textContent = text;
   parent.append(element);
   return element;
+}
+
+// The cutaway echoes the reading beside it. Only the controls accept input.
+// Keep the contacts discrete so a reduced-motion pilot sees the same state.
+function instrument(row, id) {
+  if (!document.createElementNS) return () => {};
+  const ns = 'http://www.w3.org/2000/svg';
+  const brass = '#ffcf83', ice = '#9be9f5', steel = '#839eae', ink = '#061220';
+  function draw(parent, tag, attrs) {
+    const part = document.createElementNS(ns, tag);
+    for (const [key, value] of Object.entries(attrs)) part.setAttribute(key, value);
+    parent.append(part);
+    return part;
+  }
+  const plate = draw(row, 'svg', {
+    viewBox: '0 0 148 48', width: '9.25em', height: '3em', 'aria-hidden': 'true',
+    fill: 'none', stroke: steel, 'stroke-width': 1.6, 'stroke-linejoin': 'round', 'stroke-linecap': 'round',
+  });
+  const path = (d, stroke, fill = 'none') => draw(plate, 'path', { d, stroke, fill });
+  path('M1 24 13 4H36L48 24 36 44H13Z', brass, ink);
+  const socket = draw(plate, 'g', { transform: 'translate(12.5 12)', color: brass, 'font-size': 16 });
+  // A nested SVG without viewport dimensions would fill the whole gauge.
+  // Keep the 24-unit cut paths in their original coordinates instead.
+  const mark = glyph(id);
+  socket.setAttribute('class', 'glyph');
+  socket.append(...mark.children);
+  if (id === 'relay') {
+    // Both incoming knife switches feed the same bus before the pump switch.
+    path('M40 11H54M40 37H54M72 11H84V37H72M84 24H94M112 24H118', steel);
+    const blades = [[54, 11], [54, 37], [94, 24]].map(([x, y]) => {
+      const blade = path('M0 0H18', ice);
+      for (const cx of [x, x + 18]) draw(plate, 'circle', { cx, cy: y, r: 2.6, stroke: brass, fill: ink });
+      return connected => {
+        blade.setAttribute('data-connected', String(connected));
+        blade.setAttribute('transform', `translate(${x} ${y}) rotate(${connected ? 0 : -28})`);
+        blade.setAttribute('stroke', connected ? ice : steel);
+      };
+    });
+    draw(plate, 'circle', { cx: 132, cy: 24, r: 14, fill: ink, stroke: brass });
+    const rotor = path('M132 24Q122 12 135 14ZM132 24Q147 21 139 31ZM132 24Q127 38 122 26Z', ice);
+    return state => {
+      blades[0](state.uplink);
+      blades[1](state.local);
+      blades[2](state.fans);
+      rotor.setAttribute('data-running', String(state.fans));
+      rotor.setAttribute('fill', state.fans ? ice : 'none');
+    };
+  }
+  if (id === 'witness') {
+    // One tab per candidate, in reading order. Selection is not validation.
+    path('M48 24H146', brass);
+    const tabs = records.map(([action], i) => {
+      const x = 54 + 19 * i;
+      const tab = path('M0 0H9L14 5V23H0ZM3 17H11M3 13H11', steel, ink);
+      return selected => {
+        const seated = selected.includes(action);
+        tab.setAttribute('data-selected', String(seated));
+        tab.setAttribute('transform', `translate(${x} ${seated ? 20 : 5})`);
+        tab.setAttribute('stroke', seated ? ice : steel);
+        tab.setAttribute('fill', seated ? '#17495a' : ink);
+      };
+    });
+    return state => tabs.forEach(update => update(state.selected));
+  }
+  path('M48 24H58M58 13H146V35H58Z', steel, ink);
+  const bolt = path('M63 22H139V29H63Z', brass, '#704929');
+  const pins = coreSteps.map((_, i) => {
+    const pin = path('M0 0H10V12L5 17 0 12Z', brass);
+    return step => {
+      const raised = step > i;
+      pin.setAttribute('data-raised', String(raised));
+      pin.setAttribute('transform', `translate(${76 + i * 22} ${raised ? 2 : 13})`);
+      pin.setAttribute('fill', raised ? ice : ink);
+    };
+  });
+  return state => {
+    pins.forEach(update => update(state.step));
+    bolt.setAttribute('data-open', String(state.step === pins.length));
+    bolt.setAttribute('transform', state.step === pins.length ? 'translate(-11 0)' : 'translate(0 0)');
+  };
+}
+
+function preventRepeat(event) {
+  if (event.repeat && (event.key === 'Enter' || event.key === ' ')) event.preventDefault();
 }
 
 export function createLunarTasks() {
@@ -136,17 +238,22 @@ export function createLunarTasks() {
       return;
     }
     panel.dataset.lunarTask = id;
-    const [label, title, brief] = stations[id];
-    node(panel, 'span', 'label', label);
+    const [, title, brief] = stations[id];
     node(panel, 'h3', 'title', title);
-    node(panel, 'p', 'note', brief);
+    // Once the latch opens, the decision and its consequences have the
+    // screen. Keep every answer and control available in the same order.
+    const review = id === 'core' && node(panel, 'details', 'review');
+    const summary = review && node(review, 'summary', '', 'Review the transfer and talk to Vesper');
+    if (summary) summary.addEventListener('keydown', preventRepeat);
+    const work = review ? node(review, 'div', 'transfer') : panel;
+    node(work, 'p', 'note', brief);
     if (id !== 'relay') {
-      const voice = node(panel, 'div', 'voice');
+      const voice = node(work, 'div', 'voice');
       node(voice, 'span', 'label', 'Vesper');
       const reply = node(voice, 'p', '', id === 'witness' ? 'My signature is on the order. Let me back in.' :
         'I promised to carry every voice through the long night. If I can fear the silence, why can’t I choose to live?');
       if (id === 'core') {
-        const questions = node(panel, 'div', 'row');
+        const questions = node(work, 'div', 'row');
         for (const [key, question] of [
           ['lunar-promise', 'Why risk the crew for C?'],
           ['lunar-right', 'What would you do if I walked away?'],
@@ -154,16 +261,21 @@ export function createLunarTasks() {
           const ask = node(questions, 'button', 'button', question);
           ask.type = 'button';
           ask.dataset.ask = key;
+          ask.addEventListener('keydown', preventRepeat);
           ask.addEventListener('click', () => {
             if (current !== panel || panel.parentNode !== content) return;
             reply.textContent = vesperLines[key];
+            reply.dataset.clip = key;
             onSpeak?.(key);
           });
         }
       }
     }
-    const options = node(panel, 'div', id === 'witness' ? 'pair' : 'row');
-    const reading = node(panel, 'p', 'label');
+    const options = node(work, 'div', id === 'witness' ? 'pair' : 'row');
+    const gauge = node(panel, 'div', 'row');
+    gauge.className += ' mission-gauge';
+    const updateInstrument = instrument(gauge, id);
+    const reading = node(gauge, 'strong', '');
     const lastWords = id === 'core' && node(panel, 'p', 'last', 'Vesper · “' + vesperLines['lunar-final'] + '”');
     const warning = id === 'core' && node(panel, 'p', 'alert',
       'The archive will survive. Pulling the battery ends Vesper’s living voice forever.');
@@ -171,31 +283,55 @@ export function createLunarTasks() {
     status.setAttribute('role', 'status');
     const actions = node(panel, 'div', 'row');
     const controls = new Map();
+    const positions = new Map();
     function button(parent, action, caption, style = 'button') {
       const control = node(parent, 'button', style, caption);
       control.type = 'button';
       control.dataset.action = action;
-      control.addEventListener('keydown', event => {
-        if (event.repeat && (event.key === 'Enter' || event.key === ' ')) event.preventDefault();
-      });
+      control.addEventListener('keydown', preventRepeat);
       control.addEventListener('click', () => {
         if (current !== panel || panel.parentNode !== content || control.disabled) return;
         const previous = state;
         state = stepLunarTask(state, action);
-        if (action === 'L_TRIP' && previous.step !== state.step) onSpeak?.('lunar-final');
         if (state.phase !== phase) {
           // Invalidate the old controls before the owner closes the dialog.
           current = null;
           onUpdate(state.phase);
-        } else refresh();
+          return;
+        }
+        refresh(action);
+        // Finish the panel update before a speech callback can open another one.
+        if (action === 'L_TRIP' && previous.step !== state.step) {
+          // The switch just folded away. Focus a reversible action, never
+          // the newly enabled battery, even if the pilot is holding Enter.
+          summary.focus?.({ preventScroll: true });
+          panel.closest?.('dialog')?.scrollTo({ top: 0, behavior: 'instant' });
+          onSpeak?.('lunar-final');
+        }
       });
       controls.set(action, control);
+      return control;
     }
     if (id === 'relay') {
-      for (const [action, name] of switches) button(options, action, name);
+      for (const [action, name] of switches) {
+        const control = button(options, action, '');
+        const label = node(control, 'span', '', name + ' ');
+        const position = node(label, 'span', 'position');
+        // Keep the switch name stable. Its pressed state already conveys on/off.
+        position.setAttribute('aria-hidden', 'true');
+        positions.set(action, position);
+      }
       button(actions, 'L_RELAY', 'Apply transfer', 'primary');
     } else if (id === 'witness') {
-      for (const [action, text] of records) button(options, action, text, 'option');
+      for (const [action, name, , cycle, provenance, link] of records) {
+        const option = button(options, action, '', 'option');
+        // Display the very same cycle checked by the interlock.
+        const reading = cycle + ' · ' + link;
+        option.setAttribute('aria-label', [name, provenance, reading].join(' · '));
+        node(option, 'span', 'recorder', name + ' ');
+        node(option, 'span', 'origin', provenance + ' ');
+        node(option, 'span', 'reading', reading);
+      }
       button(actions, 'L_RELEASE', 'Release shutdown key', 'primary');
     } else {
       for (const index of [1, 2, 0]) {
@@ -211,13 +347,13 @@ export function createLunarTasks() {
     button(actions, 'L_RESET', 'Reset this panel');
 
     // Update in place so keyboard focus and the live status node survive.
-    function refresh() {
-      status.textContent = state.feedback;
+    function refresh(action) {
+      status.textContent = action === 'L_RESET' ? 'Panel reset.' : state.feedback;
+      updateInstrument(state);
       if (id === 'relay') {
-        for (const [action, name, key] of switches) {
-          const control = controls.get(action);
-          control.textContent = name + (state[key] ? ' · on' : ' · off');
-          control.setAttribute('aria-pressed', String(state[key]));
+        for (const [action, , key] of switches) {
+          positions.get(action).textContent = state[key] ? 'on' : 'off';
+          controls.get(action).setAttribute('aria-pressed', String(state[key]));
         }
         reading.textContent = 'Transfer preview · ' + (state.fans ? 'Air flowing' : 'Air offline');
       } else if (id === 'witness') {
@@ -227,10 +363,14 @@ export function createLunarTasks() {
         reading.textContent = 'Physical relay · 48 · open';
       } else {
         for (const [i, [action, name]] of coreSteps.entries()) {
-          controls.get(action).textContent = name + (i < state.step ? ' · done' : '');
+          const control = controls.get(action);
+          control.dataset.done = String(i < state.step);
+          control.textContent = name + (i < state.step ? ' · done' : '');
         }
         const unlocked = state.step === coreSteps.length;
         const pull = controls.get('L_STOP');
+        if (!unlocked || !action || summary.hidden) review.open = !unlocked;
+        summary.hidden = !unlocked;
         reading.textContent = unlocked ? 'Battery live · latch open' : 'Mains live · battery locked';
         lastWords.hidden = warning.hidden = !unlocked;
         // A direct ARIA reference can announce hidden text before the latch opens.

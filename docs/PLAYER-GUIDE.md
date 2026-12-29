@@ -27,6 +27,7 @@ Move the mouse to look around as soon as you enter either base. Press **F** to f
 | E · Left click with mouse capture | Inspect a nearby object or operate a station |
 | V | Turn toward the objective and hear guidance when available |
 | M | Open the map and travel to accessible locations |
+| P | Open or close the survey lens |
 | L | Open the log to see your flight recordings and decisions, replay a radio line or practise a dispatch |
 | Esc | Pause or close a panel |
 | Tab · Enter | Select and activate console controls |
@@ -35,6 +36,12 @@ Move the mouse to look around as soon as you enter either base. Press **F** to f
 If the browser blocks mouse capture, move the mouse over the view to look around within the window. Click the view to retry capture. On touchscreens, hold a direction and swipe the view. Tap a station name when it appears.
 
 The strip at the top of the view points to every console and gives the distance to your objective. The counter at the lower right tracks **your last slot** as Held, Frozen or Spent. Report A is always a square, B a circle and C a hatched diamond.
+
+### Survey lens
+
+Stop anywhere on foot and press **P**, or choose **Pause → Survey lens**. Drag the view or use the arrows to look around. The wheel and the **−** and **+** buttons change the magnification from 1× to 4×. Select the magnification or press **Home** to return to the original view. Choose **Vega** to include her in the frame.
+
+Tap the view or press **H** to hide or restore the controls. **Save PNG** downloads a still of the scene without the interface. **P**, **Esc** or **Close** returns you to the same spot and direction. The lens stays on the pilot’s side of every door.
 
 ## Settings and accessibility
 
@@ -50,6 +57,10 @@ Open **Pause** to change the settings. Your browser remembers them when local st
 The arrival film has a single mixed track controlled by the main sound toggle. For a missed clue, use **L → Radio history → Replay**. The log keeps up to 40 recent transmissions for the current shift, including lines shown on mute.
 
 ![The station map with your position, your heading and the next objective](../game/views/chart.jpg)
+
+On the Moon, the numbered pins lead from the relay to the recorders and then the core. Follow the gold arrows to the next task. A solid line shows a completed leg, and dots show what comes later.
+
+![The lunar chart at the Witness recorders. Gold arrows turn left and then north towards Vesper.](../game/views/lunar-chart.jpg)
 
 ## Receiver drills and rover hints
 
@@ -85,7 +96,7 @@ At the rover, **Hint** reads your current wiring and suggests one turn. **Undo**
 8. At the aircraft, choose **Fly to the Moon**. Dock, then select **Enter lunar base**. Use M to locate the three consoles.
 9. At the **Uplink relay**, leave the air pumps on. Switch local power on and the uplink off, then choose **Apply transfer**.
 10. At the **Witness recorders**, select Amber and Teal’s local originals for cycle 48, both marked open. Choose **Release shutdown key**. The Amber mirror repeats a single reading.
-11. At the **Vesper core**, ask Vesper why she risked the crew and what she would do if you walked away. These questions are optional. To shut down the rack, choose **Seal the log → Copy to cold storage → Isolate rack power**. Listen to Vesper’s last message. **Pull Vesper’s battery** shuts her down. The copy preserves the crew’s voices, but it cannot answer you.
+11. At the **Vesper core**, ask Vesper why she risked the crew and what she would do if you walked away. These questions are optional. Choose **Seal the log → Copy to cold storage → Isolate rack power** and listen to Vesper’s last message. Select **Review the transfer and talk to Vesper** to return to the questions. **Pull Vesper’s battery** shuts her down. The copy preserves the crew’s voices, but it cannot answer you.
 12. To revisit the ending, press L and choose **Read the last message**. **Start another shift** returns to the title screen and clears this run.
 
 </details>

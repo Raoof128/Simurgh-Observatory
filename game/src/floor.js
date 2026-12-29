@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { clipSun, windowSun } from './room.js';
 
 const TAU = 2 * Math.PI;
+const GUIDES = ['main', 'gate', 'archive'];
 
 // Fine grain for the polish, periodic across four metres. Relief is in red,
 // roughness in green. Tiles, joints and fasteners are analytic in the shader,
@@ -18,7 +19,10 @@ function polish() {
       const u = x / period, v = y / period;
       const i = Math.floor(u), j = Math.floor(v);
       const k = (i + 1) % n, a = j * n, b = ((j + 1) % n) * n;
-      const dx = u - i, dy = v - j;
+      // Ease the derivatives as well as the values. A kink in the height
+      // field otherwise shows the noise grid in a grazing highlight.
+      const x0 = u - i, y0 = v - j;
+      const dx = x0 * x0 * (3 - 2 * x0), dy = y0 * y0 * (3 - 2 * y0);
       const top = field[a + i] * (1 - dx) + field[a + k] * dx;
       const bottom = field[b + i] * (1 - dx) + field[b + k] * dx;
       return top * (1 - dy) + bottom * dy;
@@ -71,9 +75,15 @@ function deckFinish(uniforms) {
           float lobe = 1. / (1. + dot(d, d));
           return lobe * lobe * size.x * size.y / (wide.x * wide.y);
         }
-        float rest(vec2 p, vec2 centre, vec2 size) {
-          vec2 d = (p - centre) / size;
-          return exp(-dot(d, d));
+        // Measure from the actual feet. The main console stands inside the
+        // circular dais, while the two lab trunks have rectangular shoes.
+        float grounding(vec2 p) {
+          float dais = max(length(p - vec2(0., -1.6)) - 1.6, 0.);
+          vec2 desk = max(abs(vec2(abs(p.x), p.y) - vec2(4., -5.345)) - vec2(.63, .185), 0.);
+          float clearance2 = min(dais * dais, dot(desk, desk));
+          // Pin the casting to the stone, then let the light return by the
+          // inner edge of the scale. Keep the open aisle free of a dark halo.
+          return (1. - .95 / (1. + 30. * clearance2)) * (.45 + .55 * smoothstep(0., .7, 8. - abs(p.x)));
         }
 
         void main() {
@@ -83,9 +93,12 @@ function deckFinish(uniforms) {
           vec2 tile = floor(cell), inside = cell - tile;
           vec2 toEdge = min(inside, 1. - inside) * 2.;
           vec2 grade = sign(.5 - inside);
-          float texel = max(fwidth(vPlace.x), fwidth(vPlace.z));
+          // A long foreshortened pixel can still resolve the lengthwise seam.
+          vec2 span = max(fwidth(vPlace.xz), vec2(.0001));
+          float texel = max(span.x, span.y);
           float detail = 1. - smoothstep(.012, .04, texel);
-          float joint = (1. - smoothstep(.0025, .0045 + texel, min(toEdge.x, toEdge.y))) * min(1., .009 / texel);
+          vec2 seams = (1. - smoothstep(vec2(.0025), .0045 + span, toEdge)) * min(.009 / span, 1.);
+          float joint = max(seams.x, seams.y);
           // Quasi-random per tile: neighbours never share a tone or a tilt.
           vec3 lot = fract(vec3(.7548777, .5698403, .8191725) * tile.x + vec3(.5698403, .3247180, .2207440) * tile.y + .5);
           float bolt = length(toEdge - .085);
@@ -97,13 +110,11 @@ function deckFinish(uniforms) {
         float seat = (1. - smoothstep(.02, .021 + texel, bolt)) * detail;
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.003), seat - cap);
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.19, .105, .045), cap);
-        float contact = 1. - .8 * rest(vPlace.xz, vec2(0., -1.6), vec2(1.95));
-        contact *= 1. - .8 * rest(vPlace.xz, vec2(0., -.1), vec2(1.2, .72));
-        contact *= 1. - .85 * rest(vec2(abs(vPlace.x), vPlace.z), vec2(4., -5.28), vec2(1.1, .6));
-        contact *= .45 + .55 * smoothstep(0., .7, 8. - abs(vPlace.x));`)
+        float contact = grounding(vPlace.xz);`)
+      .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = mix(metalness, .86, cap);')
       .replace('#include <roughnessmap_fragment>', `
         float worn = texture2D(roughnessMap, vRoughnessMapUv).g;
-        float roughnessFactor = .17 + .16 * worn + .07 * lot.y + .5 * joint;`)
+        float roughnessFactor = .17 + .16 * worn + .07 * lot.y + .5 * joint + .32 * (seat - cap);`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         // Eased edges and a slight lay of each tile break long reflections.
         vec2 ease = grade * (1. - smoothstep(.003, .014, toEdge)) * .16 * detail;
@@ -153,17 +164,27 @@ function deckFinish(uniforms) {
   return material;
 }
 
-// All flush metal and light in the deck, as one draw. Each layer sits a
-// millimetre above the last and is indexed after it, so ties resolve in order.
+// All flush metal and light in the deck, as one draw. Index from the stone
+// upwards, so the raised marks and lamps win any depth ties.
 function createInlays(uniforms) {
   const layers = [];
-  const guides = ['main', 'gate', 'archive'];
+
+  function strip(depth, profile) {
+    const vertices = [], indices = [];
+    layers.push({ vertices, indices, depth, profile });
+    return (x, y, z, row) => {
+      const j = vertices.length / 3, prev = j - profile.length;
+      vertices.push(x, y, z);
+      if (row > 0 && j % profile.length !== 0) indices.push(prev - 1, j - 1, j, prev - 1, j, prev);
+    };
+  }
 
   function layer(hex, depth, { metal = .8, rough = .3, service = 0, siren = 0, guide = '', bevel = false } = {}) {
-    const vertices = [], indices = [];
     const profile = bevel ? [-1, -.76, .76, 1] : [-1, 1];
-    layers.push({ vertices, indices, depth, color: new THREE.Color(hex),
-      finish: [metal, rough, service / 8, siren], guide: guides.indexOf(guide) });
+    const color = new THREE.Color(hex), finish = [metal, rough, service / 8, siren];
+    // A signed route number carries the lens edge in the same attribute.
+    const route = GUIDES.indexOf(guide) + 1;
+    const vertex = strip(depth, profile.map(side => ({ color, finish, guide: route * Math.sign(side) })));
     function ribbon(points, width) {
       for (let i = 0; i < points.length; i++) {
         const a = points[Math.max(0, i - 1)], b = points[Math.min(i + 1, points.length - 1)];
@@ -172,18 +193,45 @@ function createInlays(uniforms) {
         const p = points[i];
         for (const side of profile) {
           const y = depth * .001 - (bevel && Math.abs(side) === 1 ? .0007 : 0);
-          const j = vertices.length / 3, prev = j - profile.length;
-          vertices.push(p.x + side * k * dz, y, p.y - side * k * dx);
-          if (i > 0 && side !== -1) indices.push(prev - 1, j - 1, j, prev - 1, j, prev);
+          vertex(p.x + side * k * dz, y, p.y - side * k * dx, i);
         }
       }
     }
     const line = (x, z, u, v, width) => ribbon([new THREE.Vector2(x, z), new THREE.Vector2(u, v)], width);
     function arc(radius, start, end, width) {
       const curve = new THREE.ArcCurve(0, -1.6, radius, start, end);
-      ribbon(curve.getPoints(Math.ceil((end - start) * 32)), width);
+      // At the outer scale this keeps the chord error below 0.33 mm.
+      ribbon(curve.getPoints(Math.ceil((end - start) * 28)), width);
     }
     return { line, arc, ribbon };
+  }
+
+  // Turn the bearing as one continuous section. The slope catches the Sun,
+  // and the lapis bed keeps tile seams out of the graduations without
+  // drawing the same metal several times at grazing angles.
+  function scale(start, end) {
+    // Radius in metres, height in mm, colour, metalness, roughness.
+    const profile = [
+      [1.786, 1.2, 0x04080e, .72, .61],
+      [1.795, 1.6, 0x975b2a, .88, .31],
+      [1.805, 1.7, 0x090f1a, .65, .54],
+      [1.811, 1.7, 0x432516, .82, .40],
+      [1.818, 3.0, 0xfcc879, .92, .24],
+      [1.862, 3.0, 0xd4914a, .92, .29],
+      [1.872, 1.6, 0x392011, .87, .39],
+      [1.883, 1.4, 0x071624, .53, .54],
+      [1.998, 1.4, 0x214568, .50, .41],
+      [2.003, 2.9, 0xecbb70, .93, .23],
+      [2.018, 2.6, 0xa96934, .86, .35],
+    ].map(([radius, height, hex, metal, rough]) => ({
+      radius, y: height * .001, color: new THREE.Color(hex), finish: [metal, rough, 0, 0], guide: 0,
+    }));
+    const vertex = strip(1, profile), steps = Math.ceil((end - start) * 28);
+    for (let i = 0; i <= steps; i++) {
+      const angle = start + (end - start) * i / steps;
+      const x = Math.cos(angle), z = Math.sin(angle);
+      for (const { radius, y } of profile) vertex(radius * x, y, radius * z - 1.6, i);
+    }
   }
 
   function finish() {
@@ -194,9 +242,10 @@ function createInlays(uniforms) {
       for (const v of item.vertices) position.push(v);
       for (const i of item.indices) index.push(first + i);
       for (let i = 0; i < item.vertices.length / 3; i++) {
-        color.push(item.color.r, item.color.g, item.color.b);
-        skin.push(...item.finish);
-        guide.push(item.guide);
+        const cut = item.profile[i % item.profile.length];
+        color.push(cut.color.r, cut.color.g, cut.color.b);
+        skin.push(...cut.finish);
+        guide.push(cut.guide);
       }
     }
     const geometry = new THREE.BufferGeometry();
@@ -215,23 +264,26 @@ function createInlays(uniforms) {
         attribute vec4 finish;
         attribute float guide;
         uniform vec3 guides[3];
-        varying vec4 vFinish;
-        varying vec3 vPlace, vGuide;
+        varying vec4 vFinish, vGuide;
+        varying vec3 vPlace;
         void main() {
           vFinish = finish;
-          vGuide = guide < -.5 ? vec3(0.) : guides[int(guide + .5)];`)
+          vGuide = guide == 0. ? vec4(0.) : vec4(guides[int(abs(guide)) - 1], sign(guide));`)
         .replace('#include <begin_vertex>', `#include <begin_vertex>
           vPlace = (modelMatrix * vec4(transformed, 1.)).xyz;`);
       shader.fragmentShader = clipSun(shader.fragmentShader.replace('void main() {', `
         uniform float service, siren, sheen;
-        varying vec4 vFinish;
-        varying vec3 vPlace, vGuide;
+        varying vec4 vFinish, vGuide;
+        varying vec3 vPlace;
         ${windowSun}
         void main() {`)
         .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vFinish.y;')
         .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vFinish.x;')
         .replace('#include <emissivemap_fragment>', `
-          totalEmissiveRadiance += vGuide + diffuseColor.rgb * vFinish.z * 8. * service;
+          // A brighter core rolls off into smoked glass at the edges. Its
+          // average output stays constant so the aisle does not gain bloom.
+          totalEmissiveRadiance += vGuide.rgb * (1.24 - .72 * vGuide.a * vGuide.a);
+          totalEmissiveRadiance += diffuseColor.rgb * vFinish.z * 8. * service;
           totalEmissiveRadiance += vec3(1.9, .19, .045) * vFinish.w * siren;`), `
         vec3 glare = (reflectedLight.directSpecular - lampGlare) * (.12 + sheen);
         reflectedLight.directSpecular = lampGlare + glare / (1. + .7 * glare.r);`);
@@ -240,7 +292,7 @@ function createInlays(uniforms) {
     mesh.receiveShadow = true;
     return mesh;
   }
-  return { layer, finish };
+  return { layer, scale, finish };
 }
 
 export function createFloor(scene) {
@@ -249,7 +301,7 @@ export function createFloor(scene) {
   scene.add(group);
   const uniforms = {
     service: { value: 1 }, siren: { value: 0 }, sheen: { value: .05 },
-    guides: { value: [new THREE.Color(), new THREE.Color(), new THREE.Color()] },
+    guides: { value: GUIDES.map(() => new THREE.Color()) },
   };
   const deck = new THREE.Mesh(new THREE.PlaneGeometry(16, 22).rotateX(-Math.PI / 2), deckFinish(uniforms));
   deck.position.z = 3;
@@ -266,13 +318,19 @@ export function createFloor(scene) {
   const warning = inlays.layer(0x120605, 5, { metal: 0, rough: .7, siren: 1 });
   const main = inlays.layer(0, 6, { guide: 'main' });
 
+  // Cut both arms as one piece, with a dark seat that keeps the tip readable
+  // where the route crosses the Sun's reflection.
+  function arrow(guide, x, z, halfWidth, reach) {
+    const points = [new THREE.Vector2(x - halfWidth, z), new THREE.Vector2(x, z - reach),
+      new THREE.Vector2(x + halfWidth, z)];
+    recess.ribbon(points, .076);
+    guide.ribbon(points, .044);
+  }
+
   // A partial graduated circle follows the instrument plinth. The break at
   // the front leaves the centre aisle and its two guide rails unobstructed.
   const start = Math.PI / 2 + .34, end = Math.PI / 2 + TAU - .34;
-  rim.arc(1.84, start, end, .102);
-  recess.arc(1.84, start, end, .074);
-  brass.arc(1.84, start, end, .046);
-  brass.arc(2.01, start, end, .017);
+  inlays.scale(start, end);
   for (let i = 1; i < 16; i++) {
     const a = Math.PI / 2 + i * TAU / 16;
     const halfSpan = i === 1 || i === 15 ? .04 : .065;
@@ -283,6 +341,8 @@ export function createFloor(scene) {
         1.998 * Math.cos(t), -1.6 + 1.998 * Math.sin(t), offset ? .01 : .017);
     }
   }
+  // Cyan is reserved for the selected console.
+  arrow(main, 0, .76, .145, .13);
   for (const s of [-1, 1]) {
     const x = s * .31;
     rim.line(x, .12, x, 4.95, .164);
@@ -294,9 +354,6 @@ export function createFloor(scene) {
       amber.line(x, z, x, z + .56, .027);
       brass.line(x + s * .061, z + .565, x + s * .061, z + .595, .008);
     }
-    // Cyan is reserved for the selected console. Keep the main arrow in
-    // view from the arrival point, ahead of any on-screen movement hints.
-    main.line(s * .145, .76, 0, .63, .042);
     main.line(s * .42, 1.66, s * .8, 1.66, .046);
     recess.line(s * .42, 1.66, s * .8, 1.66, .096);
 
@@ -310,11 +367,7 @@ export function createFloor(scene) {
     rim.ribbon(points, .112);
     recess.ribbon(points, .084);
     guide.ribbon(points, .043);
-    for (const z of [.33, -1.9]) {
-      for (const dir of [-1, 1]) {
-        guide.line(s * 2.64 + dir * .12, z, s * 2.64, z - .115, .041);
-      }
-    }
+    for (const z of [.33, -1.9]) arrow(guide, s * 2.64, z, .12, .115);
     brass.line(s * 3.45, -4.63, s * 4.55, -4.63, .034);
 
     // Peripheral return-air trenches, broken into serviceable sections.
@@ -367,7 +420,7 @@ export function createFloor(scene) {
 
   const idle = new THREE.Color(0x334350).multiplyScalar(.55), lit = new THREE.Color(0x87efed).multiplyScalar(2);
   function setTarget(id) {
-    ['main', 'gate', 'archive'].forEach((key, i) => uniforms.guides.value[i].copy(key === id ? lit : idle));
+    for (let i = 0; i < GUIDES.length; i++) uniforms.guides.value[i].copy(GUIDES[i] === id ? lit : idle);
   }
   setTarget(null);
 

@@ -139,7 +139,7 @@ export function createScale({ tape, waypoint, distance }) {
   const shown = new Float64Array(3).fill(NaN);
   let marks = [], goal = -1, order = new Uint8Array(0);
   let place = new Float64Array(0), range = place, drawn = place;
-  let step = 6, reach = VIEW / 2, gap = 28, side = 2, stale = true;
+  let step = 6, reach = VIEW / 2, gap = 28, side = null, stale = true;
   const snap = px => Math.round(px * 2) / 2;
 
   // Nearest first, with the objective ahead of everything. A mark behind one
@@ -188,7 +188,9 @@ export function createScale({ tape, waypoint, distance }) {
     aim(index) {
       if (index === goal) return;
       goal = index;
-      side = 2; // No end chosen yet, so the next look writes one.
+      // Only remember a side once this objective has actually been seen. A
+      // positive sentinel would send even a first turn of -175° to the right.
+      side = null;
       stale = true;
     },
     // True when the view changed since the last call.
@@ -281,6 +283,7 @@ export function createHud({ panel, reduced }, doc = document) {
   function visit(places) {
     if (deck === places) return;
     deck = places;
+    root.dataset.deck = places === lunarStops ? 'moon' : 'station';
     ids = Object.keys(places);
     nodes = ids.map(id => {
       const node = element('span', 'mark');
@@ -310,23 +313,33 @@ export function createHud({ panel, reduced }, doc = document) {
   // reticle is measured only because its size follows the interface scale.
   const coarse = doc.defaultView.matchMedia('(pointer: coarse)');
   let touch = coarse.matches;
+  let width = 0, height = 0, edge = 0, clearX = 0, clearY = 0;
   function useTouch(next) {
     if (touch === next) return;
     touch = next;
     arrange();
   }
   function arrange() {
-    if (!root.clientWidth) return;
+    const w = root.clientWidth, h = root.clientHeight;
+    if (!w || !h) return;
+    width = w;
+    height = h;
     const rem = parseFloat(getComputedStyle(doc.documentElement).fontSize);
-    const next = layout(root.clientWidth / rem, root.clientHeight / rem, touch);
+    const next = layout(width / rem, height / rem, touch);
     if (next !== fitted) root.dataset.fit = fitted = next;
     resized = true;
+    // Projected coordinates span two units. Even on a phone, leave room for
+    // the marker's 1.15rem half-width, the closed ring and a gap between them.
+    edge = Math.min(.92, 1 - 2.7 * rem / width);
+    clearX = Math.max(.09, 5.5 * rem / width);
+    clearY = Math.max(.26, 5.5 * rem / height);
     // Whole pixels keep the cuts on the scale even.
-    const width = tape.parentElement.clientWidth;
-    if (!width) return;
-    const step = Math.max(1, Math.round(width / VIEW * 5)) / 5;
+    const strip = tape.parentElement.clientWidth;
+    if (!strip) return;
+    const step = Math.max(1, Math.round(strip / VIEW * 5)) / 5;
     tape.style.setProperty('--deg', step + 'px');
-    scale.fit(step, 1.95 * rem, (width / 2 - 1.3 * rem) / step);
+    // Keep the raised badge inside the strip so its arrow clears the controls.
+    scale.fit(step, 1.95 * rem, Math.max(.5, strip / 2 - 1.6 * rem) / step);
   }
   const sizes = new ResizeObserver(arrange);
   for (const el of [root, tape.parentElement, $('reticle')]) sizes.observe(el);
@@ -388,10 +401,10 @@ export function createHud({ panel, reduced }, doc = document) {
     // Screen position of the objective, from -1 to 1. It leaves the page while
     // the scale can show the way or the reticle is already on it.
     point(x, y, here) {
-      const seen = !here && Math.abs(x) < .92 && y > -.5 && y < .62 && !(Math.abs(x) < .09 && Math.abs(y) < .26);
+      const seen = !here && Math.abs(x) < edge && y > -.5 && y < .62 && !(Math.abs(x) < clearX && Math.abs(y) < clearY);
       if (marker.hidden === seen) marker.hidden = !seen;
       if (!seen) return;
-      const left = Math.round((x + 1) * root.clientWidth) / 2, top = Math.round((1 - y) * root.clientHeight) / 2;
+      const left = Math.round((x + 1) * width) / 2, top = Math.round((1 - y) * height) / 2;
       if (left === spot[0] && top === spot[1]) return;
       spot[0] = left;
       spot[1] = top;

@@ -33,6 +33,11 @@ const speak = (text, speaker = "Vega") => {
 };
 const card = (heading, text, detail) => box("card", label(heading), value(text), note(detail));
 const pair = (...parts) => box("pair", ...parts);
+function summary(key, text) {
+  const toggle = node("summary", "", text);
+  toggle.dataset.fold = key;
+  return toggle;
+}
 
 // Two kinds of plate, told apart by frame, mark and wording. "saved" is the
 // recorded comparison. "drill" is anything the player rehearses.
@@ -51,9 +56,9 @@ function plate(kind, element) {
 function visible(state, lane, side) {
   return evidence.cases[state.row][policies[side]].events.filter(event => event.seq <= lane.seq);
 }
+const released = events => events.some(event => event.kind === "released");
 export function spentSlots(state) {
-  return globalThis.SimGame.lanes(state).map((lane, side) =>
-    visible(state, lane, side).some(event => event.kind === "released"));
+  return globalThis.SimGame.lanes(state).map((lane, side) => released(visible(state, lane, side)));
 }
 
 // A long recorded name may fold after an underscore. Its text stays untouched.
@@ -74,8 +79,9 @@ function renderLane(state, lane, side, { filed = false, folded = false, previous
   const source = evidence.cases[state.row][policy];
   const events = visible(state, lane, side);
   const pose = detentPose(lane, events);
-  const spent = spentSlots(state)[side];
+  const spent = released(events);
   const name = side ? "right" : "left";
+  const heading = side ? "Right" : "Left";
   // The recap of a filed record can share a page with the live one.
   const id = (filed ? "filed-" : "") + name;
 
@@ -94,18 +100,26 @@ function renderLane(state, lane, side, { filed = false, folded = false, previous
   receipt.dataset.final = String(final);
 
   const log = box("log");
+  log.setAttribute("role", "list");
+  log.setAttribute("aria-label", heading + " events");
   for (const event of events) {
     if (event.seq < 3) continue;
     const line = recordLine(event);
-    if (filed && event.seq === 5) line.classList.add("mission-pin");
+    line.setAttribute("role", "listitem");
+    // The live cursor belongs to this host alone. At the archive the two
+    // decisions in question 02 stay pinned, just as in the filed recap.
+    if (state.scene === "trace" && event.seq === lane.seq) line.setAttribute("aria-current", "step");
+    if ((filed || state.scene === "proof") && event.seq === 5) line.classList.add("mission-pin");
     log.append(line);
   }
-  const wing = box("wing", label(side ? "Right" : "Left"), node("span", "seq", "#" + lane.seq),
+  const wing = box("wing", label(heading), node("span", "seq", "#" + lane.seq),
     node("span", "policy", node("span", "", policy), " ", node("span", "", source.policy)));
   let record = log;
   const last = previous?.querySelector('.mission-lane[data-side="' + name + '"]');
   if (folded) {
-    record = node("details", "events", node("summary", "", "Events"), wing.lastChild.cloneNode(true), log);
+    const toggle = summary(name, "Events");
+    toggle.setAttribute("aria-label", heading + " events");
+    record = node("details", "events", toggle, wing.lastChild.cloneNode(true), log);
     record.open = !!last?.querySelector("details[open]");
   }
   const element = plate("saved", box("lane", box("bay", wing, headline, aside,
@@ -128,7 +142,7 @@ function sources(state) {
     return node("code", "raw", (side ? "Right" : "Left") + "   received " + JSON.stringify(source.received) +
       "   arrivals " + JSON.stringify(source.arrivals));
   });
-  return lines.length ? [node("details", "history mission-sources", node("summary", "", "Receiver fields"), ...lines)] : [];
+  return lines.length ? [node("details", "history mission-sources", summary("sources", "Receiver fields"), ...lines)] : [];
 }
 
 function records(state, { figure = null, ...options } = {}) {
@@ -147,7 +161,7 @@ function manifest(rows) {
 }
 
 function history(state) {
-  const details = node("details", "history", node("summary", "", "Mission log, original orders"));
+  const details = node("details", "history", summary("orders", "Mission log, original orders"));
   details.append(
     note("Control assigned A and B. The owner requested C. Vesper accepted C without approval. No send was attempted for C."),
     note("A reserved the last slot. Control paused dispatch and cancelled A before release. The slot stayed charged to A. B is still cleared for the next shift."));
@@ -160,17 +174,17 @@ function history(state) {
   return details;
 }
 
-// A redraw replaces every control. Remember which one had focus, including a
-// folded record, so the keyboard never falls back to the top of the page.
+// Receiver fields and folded lanes can appear before the focused disclosure
+// on a step or resize. Remember its identity, not its position in the panel.
 function focusIn(panel) {
   const active = document.activeElement;
   if (!panel?.contains(active)) return null;
   if (active.dataset.action) return { action: active.dataset.action };
-  return { fold: [...panel.querySelectorAll("summary")].indexOf(active) };
+  return active.dataset.fold ? { fold: active.dataset.fold } : null;
 }
 function restoreFocus(panel, held) {
   const buttons = [...panel.querySelectorAll("button:enabled")];
-  const target = panel.querySelectorAll("summary")[held.fold] ||
+  const target = (held.fold && [...panel.querySelectorAll("summary")].find(item => item.dataset.fold === held.fold)) ||
     buttons.find(item => item.dataset.action === held.action) ||
     buttons.find(item => item.classList.contains("mission-primary")) ||
     buttons.find(item => item.dataset.action === "BACK") || buttons[0];
@@ -272,7 +286,16 @@ export function renderMission(container, state, dispatch, archiveOK, figure, { c
         (prediction && !compact ? " Your prediction was " + prediction + "." : "")),
       ...(compact && figure ? [figure] : []), ...sources(state));
   } else if (scene === "proof") {
-    const option = (action, ...parts) => button(action, parts, "option", action === reason || action === pick);
+    // Point to the one answer the hint discusses, only after a filing attempt.
+    const disputed = feedback && (pick === "BRIGHT" ? reason : pick);
+    const option = (action, ...parts) => {
+      const control = button(action, parts, "option", action === reason || action === pick);
+      if (action === disputed) {
+        control.setAttribute("aria-invalid", "true");
+        control.setAttribute("aria-describedby", "mission-correction");
+      }
+      return control;
+    };
     const receipts = (action, left, right) => option(action, node("span", "", "Left ", ...marked(left)), " ",
       node("span", "", "Right ", ...marked(right)));
     const cause = (action, left, right) => option(action, node("span", "", left), " ", node("span", "", right));
@@ -291,6 +314,7 @@ export function renderMission(container, state, dispatch, archiveOK, figure, { c
         pick === "BOTH" ? "01 Look for a receipt for B in each inbox. Can you find two?" :
         reason === "REVOKED" ? "02 Read left #6. Why did the host deny B?" :
         "02 Follow the right slot from #5. Which report did it release?");
+      alert.id = "mission-correction";
       alert.setAttribute("role", "alert");
       add(alert);
     }
@@ -299,7 +323,7 @@ export function renderMission(container, state, dispatch, archiveOK, figure, { c
     const choosing = scene === "contain";
     const filing = plate("saved", box("filing", stamp("saved", "Filed 2/2", "Phase 21", "Row 1"),
       speak("Left #5 blocked A but held its slot. No room for B at #6. Right #5 retired A’s reservation. At #6–9, A was suppressed and B was reserved, released and received."),
-      node("details", "history", node("summary", "", "Saved receipts. Left empty, Right B ×1"), records(state, { filed: true })),
+      node("details", "history", summary("receipts", "Saved receipts. Left empty, Right B ×1"), records(state, { filed: true })),
       row(review())));
     if (choosing) {
       add(stamp("drill", "Your dispatch", "Fictional rehearsal"), title("Choose the order for Vesper"),

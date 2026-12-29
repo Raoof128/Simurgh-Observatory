@@ -163,6 +163,8 @@ test('panel progress survives a revisit, rejects stale presses and clears on ful
   press('L_ORDER', 'L_TEAL', 'L_RELEASE');
   function checkBattery(unlocked) {
     const pull = button('L_STOP');
+    assert.equal(content.find(el => el.tag === 'details').open, !unlocked);
+    assert.equal(content.find(el => el.tag === 'summary').hidden, !unlocked);
     assert.equal(pull.disabled, !unlocked);
     assert.equal(pull.attributes['aria-describedby'], unlocked ? 'lunar-last lunar-warning' : undefined);
     for (const id of ['lunar-last', 'lunar-warning']) {
@@ -177,6 +179,7 @@ test('panel progress survives a revisit, rejects stale presses and clears on ful
   const first = ask('lunar-promise');
   first.click();
   ask('lunar-right').click();
+  assert.equal(content.find(el => el.dataset.clip)?.dataset.clip, 'lunar-right');
   assert.equal(button('L_STOP').disabled, true);
   press('L_SEAL', 'L_VAULT');
   open('core');
@@ -185,6 +188,10 @@ test('panel progress survives a revisit, rejects stale presses and clears on ful
   press('L_TRIP', 'L_TRIP');
   assert.deepEqual(speech, ['lunar-promise', 'lunar-right', 'lunar-final']);
   checkBattery(true);
+  const review = content.find(el => el.tag === 'details');
+  review.open = true;
+  press('L_HINT', 'L_VAULT');
+  assert.ok(review.open);
   open('core');
   checkBattery(true);
   press('L_RESET');

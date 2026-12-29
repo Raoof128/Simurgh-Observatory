@@ -445,8 +445,9 @@ function visorMaterial(uniforms) {
       float eyes(vec2 p, out vec2 local) {
         p -= gaze.xy;
         float side = p.x < 0. ? -1. : 1.;
-        local = vec2(abs(p.x) - .091, p.y - .166);
-        return eye(local, side < 0. ? lids.x : lids.y);
+        // Mirror the lid cut alone. Both lenses reflect the same light source.
+        local = p - vec2(side * .091, .166);
+        return eye(vec2(side * local.x, local.y), side < 0. ? lids.x : lids.y);
       }
       void main() {
         vec3 ray = normalize(vRay), skin = normalize(vSkin);
@@ -455,22 +456,27 @@ function visorMaterial(uniforms) {
         float depth = vAt.z - .166;
         vec2 near = vAt.xy + slide * depth;
         vec2 far = vAt.xy + slide * (depth + .016);
-        vec2 deep = vAt.xy + slide * (depth + .030);
 
         // Display plate, faintly lit by its own lamps.
-        vec2 local, core;
+        vec2 local;
         float d = eyes(far, local);
-        eyes(deep, core);
         float w = max(fwidth(d), .0003);
-        float well = smoothstep(.0, -.021, d);
-        float halo = exp(-52. * max(d, 0.));
-        float open = min(lids.x, lids.y);
+        float well = smoothstep(0., .017, -d);
+        float halo = exp(-60. * max(d, 0.));
+        float open = max(lids.x, lids.y);
         vec3 color = vec3(.0012, .0026, .0062) + vec3(.0008, .0022, .0045) * smoothstep(.02, .27, far.y);
-        color += vec3(.002, .075, .115) * halo * halo + vec3(.0003, .0065, .0105) * exp(-13. * max(d, 0.));
-        vec3 light = mix(vec3(.004, .24, .40), vec3(.045, .82, 1.08), well);
-        light += vec3(.42, .66, .62) * exp(-dot(core, core * vec2(5200., 1500.))) * open;
-        light *= .78 + .44 * smoothstep(-.045, .045, local.y);
-        color = mix(color, light, smoothstep(w, -w, d));
+        color += (vec3(.002, .075, .115) * halo * halo + vec3(.0003, .0065, .0105) * exp(-13. * max(d, 0.))) * (.35 + .65 * open);
+
+        // The emitter sits 14 mm below its lens. A smaller, nearer catchlight
+        // moves against it through the turn and disappears under the lid.
+        vec2 core = local + slide * .014;
+        vec2 glint = local - slide * .010 - vec2(-.008, .023);
+        float spot = max(0., 1. - dot(glint, glint * vec2(5000., 10000.)));
+        vec3 light = mix(vec3(.003, .21, .38), vec3(.025, .68, 1.08), well);
+        light += vec3(.34, .54, .56) * exp(-dot(core, core * vec2(5200., 1500.))) * open;
+        light *= .70 + .48 * smoothstep(-.045, .045, local.y);
+        light += vec3(1.55, 1.65, 1.50) * spot * spot;
+        color = mix(color, light, smoothstep(-w, w, -d));
 
         // Seven voice lamps on a curve.
         vec2 m = far - vec2(gaze.x * .35, .0745 + gaze.y * .35);
@@ -481,7 +487,7 @@ function visorMaterial(uniforms) {
         float dw = max(.7 * length(fwidth(m)), .0003);
         float bend = clamp(m.x / .0128, -3., 3.);
         color += vec3(.10, .032, .004) * exp(-95. * length(vec2(m.x - bend * .0128, m.y - bend * bend * .0012 * gaze.z))) * lamp;
-        color = mix(color, vec3(1.75, .66, .12) * (.7 + .3 * lamp), smoothstep(dw, -dw, dot_));
+        color = mix(color, vec3(1.75, .66, .12) * (.7 + .3 * lamp), smoothstep(-dw, dw, -dot_));
 
         // Warm cheeks appear only with real delight.
         vec2 cheek = (vec2(abs(far.x) - .137, far.y - .098)) * vec2(30., 52.);
@@ -491,12 +497,12 @@ function visorMaterial(uniforms) {
         float lip = panel(near - vec2(0., .151), vec2(.206, .103), .04);
         float lw = max(fwidth(lip), .0003);
         vec3 baffle = vec3(.0045, .0065, .010) + vec3(.012, .055, .075) * exp(-abs(lip) * 420.) * (.4 + exp(-20. * max(d, 0.)));
-        color = mix(color * smoothstep(.004, -.030, lip), baffle, smoothstep(-lw, lw, lip));
+        color = mix(color * smoothstep(-.004, .030, -lip), baffle, smoothstep(-lw, lw, lip));
 
         // The back of the glass returns a dim second image of the eyes.
         vec2 ghost;
         float g = eyes(vAt.xy - slide * .010 + vec2(0., -.004), ghost);
-        color += vec3(.001, .016, .024) * smoothstep(.006, -.012, g);
+        color += vec3(.001, .016, .024) * smoothstep(-.006, .012, -g);
 
         vec3 facing = normalize(vFacing), view = normalize(vWorld - cameraPosition);
         float cosine = clamp(-dot(facing, view), 0., 1.);
@@ -872,6 +878,7 @@ export function createVega(scene) {
   head.rotation.order = 'YXZ';
   const sway = { pitch: -.5, roll: 0, dp: 0, dr: 0, bend: 0, db: 0 };
   let speech = 0, inflection = 0, pace = 0, worry = 0, joy = 0, awe = 0;
+  let listening = 0, settled = 0, greeting = 0, greeted = false;
   let lookYaw = 0, lookPitch = .2, twist = 0, swivel = 0, height = .613, lastYaw = 0, lastPitch = 0, blinking = 1;
 
   // The aerial is a light spring carried by the head. Short substeps keep it
@@ -923,7 +930,12 @@ export function createVega(scene) {
     let ty = looking ? subject.y : 1.4;
     let tz = looking ? subject.z : p.z + Math.cos(yaw);
     const watch = worry * smoothstep(Math.sin(.9 * time - .4), .25, .7);
-    tx = lerp(tx, 0, watch); ty = lerp(ty, 3.2, watch); tz = lerp(tz, -3.7, watch);
+    if (mood?.lunar) {
+      // There is no station seal to watch here. Hold the pilot's gaze.
+      if (!looking) ty -= .20 * still * watch;
+    } else {
+      tx = lerp(tx, 0, watch); ty = lerp(ty, 3.2, watch); tz = lerp(tz, -3.7, watch);
+    }
     tx = lerp(tx, .5 * Math.sin(.7 * time), awe); ty = lerp(ty, 2.75 + .2 * Math.sin(.5 * time), awe); tz = lerp(tz, -1.6, awe);
     const bearing = wrap(Math.atan2(tx - p.x, tz - p.z) - yaw);
     turnToward(bearing, share);
@@ -933,6 +945,24 @@ export function createVega(scene) {
     lookPitch = damp(lookPitch, wantPitch, follow, step);
     twist = damp(twist, share.trunk, follow, step);
     swivel = damp(swivel, share.hips, 3, step);
+
+    // Once the eyes meet, cock the head towards the listening ear, then
+    // relax into a smaller tilt. A held glance never restarts the gesture.
+    const attentive = looking && time > 0
+      ? still * (1 - speech) * (1 - worry) * (1 - joy) * (1 - smoothstep(Math.abs(bearing - lookYaw), .12, .42))
+      : 0;
+    listening = damp(listening, attentive, 5, step);
+    settled = damp(settled, listening, 1.9, step);
+    const interest = listening * (1 - .7 * settled);
+
+    // Answer a deliberate glance once. Wait out a passing glance, and let
+    // her finish a sentence without greeting again at each pause.
+    if (!looking && listening < .1 && !greeting) greeted = false;
+    const offer = !greeted && attentive > .8 && listening > .44 && settled < .68;
+    if (greeting && !offer) greeted = true;
+    greeting = time > 0 ? clamp(greeting + step * (offer ? 2.5 : -2.2), 0, 1) : 0;
+    const salute = smoothstep(greeting, 0, 1);
+    const bow = smoothstep(greeting, .46, 1);
 
     // Weight shifts over the planted boot. The trunk leans into a start, sits
     // back into a stop and banks through a turn.
@@ -975,14 +1005,14 @@ export function createVega(scene) {
     }
 
     torso.position.y = .085 + .0022 * breath;
-    torso.rotation.set(.05 * walk + .10 * run + .65 * push + .010 * breath * still + .05 * worry * still - .06 * awe,
+    torso.rotation.set(.05 * walk + .10 * run + .65 * push + .010 * breath * still + .05 * worry * still - .06 * awe + .045 * bow,
       .17 * reach * walk + twist, -.055 * side * walk + .5 * bank - .022 * slow * settle);
     // The head stays level on a rocking trunk, however far it is turned.
     const carried = pelvis.rotation.y + torso.rotation.y;
     const nod = speech * (.040 * Math.sin(time * 5.3) + .022 * Math.sin(time * 8.7));
-    tilt.set(-lookPitch + nod + .012 * breath + .05 * worry * still,
+    tilt.set(-lookPitch + nod + .012 * breath + .05 * worry * still + .065 * bow,
       clamp(lookYaw + .030 * speech * Math.sin(1.9 * time), carried - NECK, carried + NECK),
-      .035 * still * Math.sin(.61 * time) + .055 * speech * Math.sin(2.7 * time) + .10 * awe * Math.sin(.8 * time));
+      .035 * still * Math.sin(.61 * time) + .055 * speech * Math.sin(2.7 * time) + .10 * awe * Math.sin(.8 * time) + .14 * interest);
     grip.copy(pelvis.quaternion).multiply(torso.quaternion).invert();
     head.quaternion.setFromEuler(tilt).premultiply(grip);
     // Limit the gimbal after accounting for the turn of its parent joints.
@@ -1007,6 +1037,14 @@ export function createVega(scene) {
       elbow.rotation.x = -.30 - .22 * walk - .75 * run - .16 * Math.abs(swing) - gesture * (.82 + .24 * beatTwo) - 1.02 * worry * still - lifted * (1.15 + .16 * beatTwo);
       hand.rotation.set(gesture * (.22 * beatTwo - .15) + .25 * lifted, s * (gesture * (.55 + .2 * beatOne) + .5 * lifted), -s * (.06 + .16 * gesture - .30 * worry * still));
       fingers.rotation.z = -s * (.16 + .30 * walk + .34 * run + .42 * worry * still - .30 * gesture * (.6 + .4 * beatOne) - .42 * lifted);
+      if (s > 0 && salute) {
+        // Sweep the elbow out first so the gauntlet clears the enamel.
+        // The palm turns inward and the fingertips rest over her star.
+        arm.rotation.set(lerp(arm.rotation.x, -.38, salute), lerp(arm.rotation.y, -1.11, salute), lerp(arm.rotation.z, .70, salute));
+        elbow.rotation.x = lerp(elbow.rotation.x, -1.65, salute);
+        hand.rotation.set(lerp(hand.rotation.x, 0, salute), lerp(hand.rotation.y, 1.25, salute), lerp(hand.rotation.z, -.78, salute));
+        fingers.rotation.z = lerp(fingers.rotation.z, -.23, salute);
+      }
     }
 
     // Eyes lead the head, then make small quick fixations of their own.
@@ -1018,8 +1056,9 @@ export function createVega(scene) {
     // A large glance also closes the lids for a moment.
     blinking = damp(blinking, Math.abs(wantYaw - lookYaw) > .5 ? .25 : 1, 16, step);
     const open = Math.min(blinking, smoothstep(blink, .012, .095)) * (1 - .10 * worry + .06 * inflection);
-    lids.set(open, open, worry, joy * (1 - .6 * awe * (.5 + .5 * Math.sin(.9 * time))));
-    gaze.z = lerp(lerp(1, -.35, worry), 1.75, joy);
+    const smile = salute * (1 - speech) * (1 - worry) * (1 - joy);
+    lids.set(open * (1 - .36 * interest), open, worry, joy * (1 - .6 * awe * (.5 + .5 * Math.sin(.9 * time))) + .42 * smile);
+    gaze.z = lerp(lerp(1, -.35, worry), 1.75, joy) + .58 * smile;
     const wide = 1 + .2 * joy;
     mouth.set(wide + 4.2 * pulse, wide + 3.4 * pulse * (.75 + .25 * Math.sin(time * 23)),
       wide + 2.2 * pulse * (.7 + .3 * Math.sin(time * 19 + 1)), wide + .9 * pulse);

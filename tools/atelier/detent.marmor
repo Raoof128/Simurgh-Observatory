@@ -1,0 +1,18 @@
+# 12-position bezel, centred on the spindle. The +Z side faces the pilot.
+# Close the section at the back of the 0.74-radius key bore.
+profile = [
+    (0.740, -0.190), (0.960, -0.190), (1.000, -0.150),
+    (1.000,  0.137), (0.947,  0.190), (0.821,  0.190),
+    (0.793,  0.147), (0.762,  0.147), (0.740,  0.123),
+    (0.740, -0.190)
+]
+
+# Five samples per tooth. Cut only the outer wall and its two bevels
+# so the stepped seat stays concentric with the key.
+teeth = 12
+def scallop(a) = 0.028 * (1 - cos(teeth * a))**2
+def grip(r,a) = 1 - scallop(a) / r if r > 0.90 else 1
+def rim(u,v) = grip(sqrt(u*u + v*v), atan2(v,u))
+detent = revolve(profile, segs=5 * teeth)
+    | set_position("(x * rim(x,y), y * rim(x,y), z)")
+    | smooth(angle=24)

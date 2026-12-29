@@ -39,8 +39,9 @@ export function createPractice({ content, openPanel, journal, cue }) {
   function visit(unlocked) {
     const available = unlocked ? order : order.slice(0, 1);
 
-    function panel(title) {
-      openPanel('Receiver drills', true);
+    function panel(title, updating = false) {
+      // Reopening the dialog on each decision sends focus back to its heading.
+      if (!updating) openPanel('Receiver drills', true);
       const root = part('section', 'console');
       root.dataset.practice = '';
       root.append(part('span', 'label', 'Training channel  /  Fictional orders'),
@@ -49,7 +50,7 @@ export function createPractice({ content, openPanel, journal, cue }) {
       root.addEventListener('keydown', event => {
         if (event.repeat && (event.key === 'Enter' || event.key === ' ')) event.preventDefault();
       });
-      content.append(root);
+      content.replaceChildren(root);
       return root;
     }
 
@@ -83,9 +84,9 @@ export function createPractice({ content, openPanel, journal, cue }) {
       root.append(control('Return to journal', 'JOURNAL', journal));
     }
 
-    function show(drill) {
-      const state = drill.snapshot();
-      const root = panel(state.title);
+    function show(drill, update, recordOpen = false) {
+      const state = update ?? drill.snapshot();
+      const root = panel(state.title, !!update);
       root.append(part('p', 'note', state.brief));
       const pair = part('div', 'pair');
       const receiver = readout('Receiver', state.inbox,
@@ -98,11 +99,15 @@ export function createPractice({ content, openPanel, journal, cue }) {
       root.append(pair, latest);
       if (state.finished) {
         const result = part('div', state.success ? 'card' : 'alert');
+        result.id = 'practice-result';
+        latest.setAttribute('aria-describedby', result.id);
         result.dataset.result = state.success ? 'safe' : 'review';
         result.append(part('strong', '', state.success ? 'Crew protected' : 'Review the dispatch'),
           part('p', '', state.lesson));
         root.append(result);
       }
+      const history = part('details', 'history');
+      history.open = recordOpen;
       const decisions = part('div', 'row');
       for (const { action, label } of state.options) {
         decisions.append(control(label, action, () => {
@@ -110,24 +115,29 @@ export function createPractice({ content, openPanel, journal, cue }) {
           if (next.success) completed.add(state.id);
           cue(next.finished ? (next.success ? 'success' : 'deny') :
             next.transit.endsWith('in flight') && next.transit !== state.transit ? 'send' : 'press');
-          show(drill);
+          show(drill, next, history.open);
         }, state.options.length === 1));
       }
       if (decisions.childElementCount) root.append(decisions);
       const actions = part('div', 'row');
       actions.append(control(state.finished ? 'Try another approach' : 'Restart drill', 'RESET', () => {
         if (state.finished) previous.set(state.id, state.inbox);
-        drill.reset();
-        show(drill);
+        show(drill, drill.reset(), history.open);
       }, state.finished), control('All drills', 'MENU', menu));
       root.append(actions);
-      const history = part('details', 'history');
       history.append(part('summary', '', 'Dispatch record'));
       for (const entry of state.entries) history.append(part('p', 'note', entry));
       if (previous.has(state.id)) {
         history.append(part('p', 'note', 'Previous attempt · ' + previous.get(state.id)));
       }
       root.append(history);
+      if (update) {
+        // Read the consequence first. Tab then reaches the next choice, even
+        // on a short screen where the receipt would otherwise be out of view.
+        latest.tabIndex = -1;
+        latest.focus({ preventScroll: true });
+        latest.scrollIntoView({ block: 'center' });
+      }
     }
     menu();
   }

@@ -138,7 +138,7 @@ function dress(shader) {
       float doorway(vec3 direction) {
         vec3 ray = inverseTransformDirection(direction, viewMatrix);
         vec2 p = vSpot.xy + ray.xy * (vSpot.z - 4.1) / max(-ray.z, .05);
-        return sunrise * smoothstep(4.6, 3.7, abs(p.x)) * smoothstep(5.6, 4.5, p.y);
+        return sunrise * (1. - smoothstep(3.7, 4.6, abs(p.x))) * (1. - smoothstep(4.5, 5.6, p.y));
       }
     #endif
   `).replace('#include <color_fragment>', `
@@ -191,7 +191,7 @@ function dress(shader) {
       radiance *= air;
       irradiance += lampTint * baked.x * .16 * saturate(-facing.y);
       irradiance += vec3(9.5, 4.1, 1.35) * service * vTone.y * baked.y;
-      float gold = saturate(.5 - .62 * facing.z) * smoothstep(15., 5., vSpot.z);
+      float gold = saturate(.5 - .62 * facing.z) * (1. - smoothstep(5., 15., vSpot.z));
       irradiance += vec3(1.7, .84, .3) * max(sunrise - 1., 0.) * gold * gold;
     #endif
     irradiance *= vTone.x;
@@ -1111,6 +1111,8 @@ const rover = (kit, veil, art) => facing(kit, veil, art, 4.6, 6.5, tools => {
   hull([[-.6, .2], [.5, .2], [.545, .25], [.545, .435], [-.62, .435], [-.62, .25]], .9);
   hull([[-.095, .45], [.5, .45], [.55, .5], [.55, .6], [.26, 1.08], [.24, 1.092], [-.095, 1.092]], 1.04);
   hull([[-.63, .45], [-.11, .45], [-.11, 1.185], [-.135, 1.21], [-.59, 1.21], [-.63, 1.17]], 1.0);
+  kit.slab('enamel', round(.936, .41, .045, 1, 0, -.365), .014,
+    { plane: 'xz', at: [0, 1.21, 0], bevel: .008, edge: 'alloy' });
   within(tilt(1.145, -.11), () => band(.9, 0, 0));
 
   within(tilt(.84, .405, RAKE), () => {
@@ -1119,13 +1121,19 @@ const rover = (kit, veil, art) => facing(kit, veil, art, 4.6, 6.5, tools => {
     // row, Vesper across from it, the lab on the third. A cross slot looks the
     // same after every quarter turn, so no tile claims a setting.
     group(.54, .42, 'BACKUP POWER', { x: -.185, z: face });
-    const field = [-.185, -.022], pitch = .088;
+    const field = [-.185, -.022], pitch = .088, ferrule = round(.08, .08, .011, 1);
+    const bore = range(0, 11, 11).map(i => [.027 * Math.cos(i * PI / 6), .027 * Math.sin(i * PI / 6)]);
+    const cross = [[-1, -4], [1, -4], [1, -1], [4, -1], [4, 1], [1, 1],
+      [1, 4], [-1, 4], [-1, 1], [-4, 1], [-4, -1], [-1, -1]].map(([x, y]) => [x * .004, y * .004]);
     kit.sheet('shadow', round(.28, .28, .006, 2, ...field), face + .0006);
     for (let i = 0; i < 9; i++) {
       const at = [field[0] + (i % 3 - 1) * pitch, field[1] + (1 - Math.floor(i / 3)) * pitch, face];
-      kit.slab('alloy', round(.081, .081, .006, 2), .011, { bevel: .002, at });
-      kit.lathe('graphite', [[.022, .0114], [0, .0114]], 18, { at, axis: [0, 0, 1] });
-      for (const [w, h] of [[.03, .005], [.005, .03]]) kit.sheet('shadow', round(w, h, .001, 1), .0118, { at });
+      // A countersink catches the work light above a recessed ceramic rotor.
+      // Its cut runs through to the common black backing.
+      kit.slab('navy', ferrule, .016, { bevel: .004, edge: 'alloy', holes: [bore], at });
+      kit.loft('bare', bore, [[0, .016], [-.004, .01]], { at });
+      kit.sheet('ceramic', bore, .01, { offset: -.004, holes: [cross], at });
+      kit.loft('shadow', cross, [[0, .01], [0, .0006]], { at });
     }
     const [left, right, high, low] = [field[0] - .142, field[0] + .142, field[1] + pitch, field[1] - pitch];
     mark('BATTERY', .019, left - .06, high + .013, face);
@@ -1148,9 +1156,11 @@ const rover = (kit, veil, art) => facing(kit, veil, art, 4.6, 6.5, tools => {
       latch(s * .135, -.015, face);
     });
     within(flank(s, .5, .83, -.37), () => vent(.42, .4, { title: 'BATTERY', em: .03, top: .035 }));
-    // Two lifting handles on the pack.
-    for (const z of [-.5, -.24]) kit.block('alloy', s * .3, 1.235, z, .02, .055, .03, 0);
-    kit.slab('ceramic', round(.03, .024, .006, 1), .3, { centred: true, bevel: .003, at: [s * .3, 1.27, -.37] });
+    // Splayed lifting irons leave a gloved hand's clearance above the lid.
+    const iron = [[-.55, 1.224], [-.527, 1.306], [-.497, 1.333], [-.233, 1.333], [-.203, 1.306], [-.18, 1.224],
+      [-.222, 1.224], [-.236, 1.281], [-.254, 1.298], [-.476, 1.298], [-.494, 1.281], [-.508, 1.224]];
+    hull(iron, .042, { x: s * .285, name: 'steel', edge: 'bare' });
+    kit.block('ivory', s * .285, 1.316, -.365, .054, .048, .206, .011);
 
     // Flat work lamps light the undercarriage.
     within(tilt(.322, .545), () => {
@@ -1161,11 +1171,12 @@ const rover = (kit, veil, art) => facing(kit, veil, art, 4.6, 6.5, tools => {
     });
 
     for (const z of [-.41, .25]) {
-      const turn = (name, profile, sides = 28) => kit.lathe(name, profile, sides, { at: [s * .55, .178, z], axis: [s, 0, 0] });
+      // The tyre, rim and axle cap share meridians at both mating edges.
+      const turn = (name, profile) => kit.lathe(name, profile, 24, { at: [s * .55, .178, z], axis: [s, 0, 0] });
       kit.rod('alloy', [s * .4, .24, z], [s * .56, .178, z], .03, 8);
-      turn('hose', [[.112, -.065], [.17, -.063], [.178, -.05], [.178, -.007], [.172, -.004], [.172, .004], [.178, .007], [.178, .05], [.17, .063], [.112, .065]]);
-      turn('graphite', [[.112, .06], [.108, .066], [.1, .066], [.09, .05], [.045, .05]]);
-      turn('alloy', [[.045, .046], [.045, .064], [.041, .068], [0, .068]], 20);
+      turn('hose', [[.112, -.065], [.17, -.063], [.178, -.05], [.178, -.007], [.17, 0], [.178, .007], [.178, .05], [.17, .063], [.112, .065]]);
+      turn('graphite', [[.112, .065], [.108, .068], [.1, .068], [.09, .05], [.045, .05]]);
+      turn('alloy', [[.045, .05], [.045, .064], [.041, .068], [0, .068]]);
       for (let k = 0; k < 5; k++) kit.bolt('alloy', [s * .6, .178 + .067 * Math.sin(k * 1.2566), z + .067 * Math.cos(k * 1.2566)], .0085, .007, [s, 0, 0]);
     }
 
@@ -1184,9 +1195,14 @@ const rover = (kit, veil, art) => facing(kit, veil, art, 4.6, 6.5, tools => {
     kit.slab('alloy', [[.33, .575], [.33, .63], [.2, .63], [.14, .6], [.14, .565], [.21, .59], [.28, .575]].map(([x, z]) => [s * x, z]), .11, { plane: 'xz', centred: true, bevel: .003, at: [0, .325, 0] });
     kit.slab('hose', [[.215, .586], [.15, .562], [.15, .545], [.23, .558], [.3, .558], [.3, .572]].map(([x, z]) => [s * x, z]), .09, { plane: 'xz', centred: true, bevel: .003, at: [0, .325, 0] });
   });
-  // One lead feeds the body from the pack.
-  kit.hose('hose', [[.38, 1.21, -.19], [.38, 1.262, -.19], [.38, 1.268, -.12], [.38, 1.22, -.04], [.38, 1.093, -.04]], .013, { steps: 14, sides: 8 });
-  for (const [y, z] of [[1.21, -.19], [1.092, -.04]]) kit.lathe('alloy', [[.024, 0], [.024, .012], [.02, .016], [.02, .03], [.013, .034]], 14, { at: [.38, y, z] });
+  // Slack lets the pack lift clear before its lead is unplugged.
+  kit.hose('hose', [[.38, 1.224, -.208], [.38, 1.291, -.208], [.418, 1.336, -.132],
+    [.408, 1.284, -.056], [.38, 1.18, -.04], [.38, 1.092, -.04]], .016, { steps: 14, sides: 8 });
+  for (const [y, z] of [[1.224, -.208], [1.092, -.04]]) {
+    const at = [.38, y, z];
+    kit.lathe('bronze', [[.034, 0], [.034, .016], [.027, .022]], 10, { at });
+    kit.lathe('steel', [[.027, .022], [.022, .044], [.011, .05]], 10, { at });
+  }
   within(new THREE.Matrix4().makeRotationX(-PI / 2).setPosition(0, 1.093, .13), () => mark('TUG', .044, 0, 0, 0));
   return anchor;
 });
@@ -1271,22 +1287,40 @@ const frame = k => [[7.77, 0], [7.77, 2.3], [7.3 - .34 * k, 3.45 - .05 * k], [6.
 function bay(kit, veil, art) {
   const { band, hull, mark, panel, vent, within } = createHardware(kit, veil, art);
   // Shared castings take only a trace of the warm wash that lights the walls.
-  const fitted = p => [.55 + .45 * smoothstep(p.y, .1, 1.4), .1 * smoothstep(p.y, 3, .4)];
+  const fitted = p => [.55 + .45 * smoothstep(p.y, .1, 1.4), .1 * (1 - smoothstep(p.y, .4, 3))];
+  // Pressed bulkheads flank both openings. The gallery has only 35 mm
+  // between its lining and the walkable deck, so its return is shallower.
+  function bulkhead(left, z, depth) {
+    const rim = [[left, .3], [7.47, .3], [7.47, 3.7], [6.85, 4.32], [left + .28, 4.32], [left, 4.04]];
+    const finish = { lamp: .035 };
+    within(new THREE.Matrix4().makeScale(1, 1, Math.sign(depth)).setPosition(0, 0, z), () => {
+      const rise = Math.abs(depth);
+      kit.loft('web', rim, [[.15, 0], [.1, rise]], { ...finish, shade: .5 });
+      kit.loft('steel', rim, [[.1, rise], [.022, rise]], { ...finish, shade: .66 });
+      kit.loft('alloy', rim, [[.022, rise], [0, rise * .55]], { ...finish, shade: .78 });
+      kit.loft('graphite', rim, [[0, rise * .55], [-.08, rise * .25]], { ...finish, shade: .3 });
+      kit.sheet('panel', rim, rise * .25, { ...finish, offset: -.08, shade: .62 });
+    });
+  }
   kit.block('wall', 0, 3.15, 14.12, 16.2, 6.3, .18, 0, { shade: .2 });
   kit.block('wall', 0, 6.39, 9, 16.2, .18, 10.2, 0, { shade: .28 });
   kit.both(() => {
     kit.block('wall', 8.09, 3.15, 9, .18, 6.3, 10.2, 0, { shade: .3 });
+    bulkhead(5.18, 4.165, .034);
     for (const [k, z] of ribs.entries()) {
       const path = frame(k / (ribs.length - 1));
-      const height = (x, y, d) => (.34 + .66 * smoothstep(y, 7.5, 1.2)) * (1 - .35 * smoothstep(d, .1, .5));
-      const face = [[.52, -.1, 'web'], [.18, -.1, 'web'], [.18, -.21, 'steel'], [.045, -.21, 'gold'], [.02, -.21, 'gold'], [0, -.19, 'steel'],
-        [0, -.06, 'gold'], [0, -.045, 'void'], [0, .045, 'gold'], [0, .06, 'steel'], [0, .19, 'gold'], [.02, .21, 'gold'], [.045, .21, 'steel'], [.18, .21, 'web'], [.18, .1, 'web'], [.52, .1]];
+      // The flanges catch the work lamps. Recess both the web and the
+      // central groove so the return view has the same relief as the front.
+      const height = (x, y, d, depth) => (1 - .55 * smoothstep(y, 1.2, 6.5))
+        * (1 - .48 * smoothstep(d, .1, .5)) * (.52 + .48 * smoothstep(Math.abs(depth), .08, .2));
+      const face = [[.52, -.1, 'web'], [.18, -.1, 'web'], [.18, -.21, 'steel'], [.038, -.21, 'gold'], [.02, -.21, 'gold'], [0, -.19, 'steel'],
+        [0, -.064, 'alloy'], [.032, -.044, 'navy'], [.032, .044, 'alloy'], [0, .064, 'steel'], [0, .19, 'gold'], [.02, .21, 'gold'], [.038, .21, 'steel'], [.18, .21, 'web'], [.18, .1, 'web'], [.52, .1]];
       kit.beam(path, face, { shade: height, at: [0, 0, z], lamp: .02 });
-      // Gussets and stiffeners give each knee somewhere to send its load.
-      for (const i of [2, 3, 4]) {
-        const [x, y] = path[i];
-        kit.bolt('bronze', [x + .11, y + .06, z - .21], .045, .02, [0, 0, -1], { shade: .7 });
-      }
+      // One deep gusset joins both flanges where the roof changes pitch.
+      const [x, y] = path[3];
+      kit.slab('steel', [[.18, -.23], [.09, .04], [-.26, .22], [-.05, .49], [.31, .34], [.43, .08]],
+        .46, { centred: true, bevel: 0, at: [x, y, z], shade: .82, lamp: .03 });
+      kit.bolt('bronze', [x + .17, y + .17, z - .23], .075, .022, [0, 0, -1], { shade: .65, lamp: .05 });
       // Each frame lands in a casting with one louvred lamp at ankle height.
       kit.bake = fitted;
       within(new THREE.Matrix4().makeRotationY(-PI / 2).setPosition(7.77, 0, z), () => {
@@ -1323,7 +1357,8 @@ function bay(kit, veil, art) {
       for (const t of [-.66, -.33, 0, .33, .66]) kit.block('alloy', 7.12, 3.13, mid + t, .01, .46, .034, 0, { shade: .8 });
       kit.block('alloy', 7.12, 3.13, mid, .008, .03, 1.36, 0, { shade: .8 });
       kit.block('graphite', 7.12, 3.375, mid, .05, .024, 1.4, .004);
-      for (const t of [-.4, .4]) kit.plate('steel', [[7.95, 2.8], [7.2, 2.8], [7.95, 2.4]], .035, .004, { at: [0, 0, mid + t], shade: .5, lamp: .2 });
+      for (const t of [-.4, .4]) kit.slab('steel', [[7.95, 2.8], [7.2, 2.8], [7.95, 2.4]], .035,
+        { centred: true, bevel: 0, at: [0, 0, mid + t], shade: .5, lamp: .2 });
     }
     kit.block('steel', 7.88, .225, 9, .22, .45, 9.7, .012, { shade: .55 });
     kit.block('alloy', 7.77, .44, 9, .012, .016, 9.7, 0, { shade: .8 });
@@ -1333,11 +1368,19 @@ function bay(kit, veil, art) {
     const pitch = 44, flute = (y0, y1) => kit.patch('wall', (u, v) => {
       const i = Math.round(u * pitch * 2);
       return [i % 2 ? 7.99 : 7.9, lerp(y0, y1, v), lerp(4.2, 13.95, u)];
-    }, pitch * 2, 2, { shade: (u, v) => (Math.round(u * pitch * 2) % 2 ? .12 : .75) * (1 - .8 * v), normal: () => [-.94, 0, -.34], flip: true });
+    }, pitch * 2, 1, { shade: (u, v) => (Math.round(u * pitch * 2) % 2 ? .12 : .75) * (1 - .8 * v), normal: () => [-.94, 0, -.34], flip: true });
     flute(2.95, 6.2);
     // Purlins tie the frames together along the bay.
     for (let k = 0; k < ribs.length - 1; k++) {
-      const a = frame(k / 4), b = frame((k + 1) / 4);
+      const a = frame(k / (ribs.length - 1)), b = frame((k + 1) / (ribs.length - 1));
+      // Sloping liners sit behind the purlins. The web casts a soft shadow
+      // along each short edge, baked once for both graphics settings.
+      kit.patch('panel', (u, v) => {
+        const span = axis => lerp(lerp(a[5][axis], a[4][axis], u), lerp(b[5][axis], b[4][axis], u), v);
+        return [span(0) + .1, span(1) + .34, lerp(ribs[k], ribs[k + 1], v)];
+      }, 2, [0, .25, .75, 1], {
+        flip: true, shade: (u, v) => (.82 - .38 * u) * (.15 + .85 * smoothstep(Math.min(v, 1 - v), 0, .25)), lamp: .02,
+      });
       for (const i of [3, 4, 5]) {
         const lift = i === 5 ? .3 : .26;
         kit.rod(i === 4 ? 'steel' : 'dark', [a[i][0] + .1, a[i][1] + lift, ribs[k]], [b[i][0] + .1, b[i][1] + lift, ribs[k + 1]], i === 4 ? .045 : .07, 6, { shade: .6 });
@@ -1360,7 +1403,12 @@ function bay(kit, veil, art) {
   }
   const strip = (w, name) => [[w, -.02, name], [w * .6, -.034, name], [-w * .6, -.034, name], [-w, -.02]];
   const glowUp = (x, y) => .55 + .45 * Math.exp(-y * .5);
+  const slit = [[-.26, -.02], [.26, -.02], [.26, .02], [-.26, .02]];
   kit.both(() => {
+    // The two door leaves meet on a dark gasket. The lips stand proud of
+    // the flutes but leave the stepped brass inlay clear on both sides.
+    kit.beam([[0, .02], [0, 4.98]], [[.09, .07, 'steel'], [.083, -.042, 'alloy'],
+      [.054, -.056, 'navy'], [.018, -.046, 'shadow'], [0, -.01]], { at: [0, 0, 13.93], shade: glowUp, lamp: .14 });
     for (const [w, path] of [
       [.022, [[.12, .1], [.12, 3.05], [.46, 3.4], [.46, 3.75], [.9, 4.06], [3.95, 4.06]]],
       [.014, [[.27, .1], [.27, 2.55], [.8, 3.05], [.8, 3.42], [1.22, 3.72], [3.7, 3.72], [4.5, 3.0], [4.5, .1]]],
@@ -1368,12 +1416,18 @@ function bay(kit, veil, art) {
       [.026, [[4.85, .1], [4.85, 3.2], [3.95, 4.06]]],
     ]) kit.beam(path, strip(w, 'inlay'), { at: [0, 0, 13.92], shade: glowUp, lamp: .25 });
     const portal = [[5.35, 0], [5.35, 3.5], [4.3, 4.5], [1.75, 4.98], [0, 4.98]];
-    kit.beam(portal, [[.62, -.02, 'web'], [.2, -.02, 'web'], [.2, -.1, 'steel'], [.03, -.1, 'inlay'], [0, -.075, 'steel'], [0, .2]], { at: [0, 0, 13.84], shade: (x, y) => .3 + .5 * smoothstep(y, 6, .5), lamp: .1 });
-    kit.block('wall', 6.9, 2.9, 13.93, 2.3, 5.8, .06, .01, { shade: .25 });
-    for (let i = 0; i < 4; i++) {
-      kit.block('steel', 1.0 + i * 1.18, .17, 13.86, .78, .16, .1, .012, { shade: .6 });
-      kit.block('service', 1.0 + i * 1.18, .18, 13.806, .5, .035, .012, .003);
-    }
+    kit.beam(portal, [[.62, -.02, 'web'], [.2, -.02, 'web'], [.2, -.1, 'steel'], [.03, -.1, 'inlay'], [0, -.075, 'steel'], [0, .2]], {
+      at: [0, 0, 13.84], shade: (x, y, d) => (.82 - .5 * smoothstep(y, .5, 6)) * (1 - .6 * smoothstep(d, .18, .62)), lamp: .1,
+    });
+    kit.block('wall', 6.9, 2.9, 13.93, 2.3, 5.8, .06, 0, { shade: .25, lamp: .02 });
+    bulkhead(6.19, 13.9, -.13);
+    // Splay the footlights back into the door. From the side the near
+    // cheek now masks the recessed strip of light.
+    for (let i = 0; i < 4; i++) within(new THREE.Matrix4().makeRotationY(PI).setPosition(1 + i * 1.18, .17, 13.93), () => {
+      kit.loft('steel', slit, [[.068, -.096], [.054, .114]], { shade: .65, lamp: .3 });
+      kit.loft('alloy', slit, [[.054, .114], [0, .078]], { shade: .72, lamp: .85 });
+      kit.sheet('service', slit, .078);
+    });
     kit.block('inlay', 2.72, .3, 13.86, 5.2, .02, .06, .004, { shade: .9 });
   });
 
@@ -1390,7 +1444,7 @@ function bay(kit, veil, art) {
   for (const x of [-.95, .95]) {
     kit.slab('graphite', [[x - .13, 5.1], [x + .13, 5.1], [x + .09, 5.22], [x - .09, 5.22]], 3.4, { centred: true, edge: 'alloy', bevel: .005, at: [0, 0, 8.9], lamp: 0 });
     kit.block('work', x, 5.098, 8.9, .075, .012, 3.24, 0, { lamp: 0 });
-    for (const z of [-1.3, 1.3]) kit.block('alloy', x, 5.72, 8.9 + z, .03, 1.0, .008, 0, { shade: .6, lamp: 0 });
+    for (const z of [-1.3, 1.3]) kit.block('alloy', x, 5.76, 8.9 + z, .03, 1.08, .008, 0, { shade: .6, lamp: 0 });
   }
 }
 

@@ -43,50 +43,53 @@ THREE.ShaderChunk.shadowmap_pars_fragment = soften(THREE.ShaderChunk.shadowmap_p
 // Each row holds linear values for Earth's shadow, the opening limb and the
 // full sunrise. The middle column is the approved look of the arrival shot.
 const keys = {
-  sun: [[.24, .43, 1], [1, .539, .223], [1, .42, .09]],
-  power: [.62, 2.15, 8.2],
+  // Once clear of the limb the direct beam loses some red. Keep its
+  // luminance steady while letting blue Earth light into the shadow side.
+  sun: [[.21, .525, 1], [1, .539, .223], [1, .5, .18]],
+  power: [.66, 2.15, 7.4],
   elevation: [.42, .2892, .19],
-  sky: [[.16, .33, 1], [.497, .694, 1], [1, .54, .22]],
-  ground: [[.03, .06, .15], [.188, .087, .037], [.9, .38, .1]],
-  fill: [.5, .57, 1.35],
+  sky: [[.16, .405, 1.08], [.497, .694, 1], [.625, .739, .965]],
+  ground: [[.046, .1, .27], [.188, .087, .037], [.95, .39, .135]],
+  fill: [.5, .57, 1.16],
+  tilt: [.1, 0, .56],
   mirror: [.2, .32, .48],
   desk: [9, 13, 9],
-  beacon: [15, 12, 6],
+  beacon: [12, 9.6, 4.8],
   bay: [30, 42, 48],
   exposure: [1.18, 1.22, 1.34],
   shafts: [0, .45, 1],
 };
 
-function blend(row, dawn, i) {
-  const t = Math.min(1, Math.max(0, dawn)) * 2, k = t < 1 ? 0 : 1, f = t - k;
-  const s = f * f * (3 - 2 * f);
-  const a = i === undefined ? row[k] : row[k][i], b = i === undefined ? row[k + 1] : row[k + 1][i];
-  return a + (b - a) * s;
-}
-
 export function createLook() {
   return {
-    sun: [0, 0, 0], sky: [0, 0, 0], ground: [0, 0, 0], power: 0, elevation: 0, fill: 0,
+    sun: [0, 0, 0], sky: [0, 0, 0], ground: [0, 0, 0], power: 0, elevation: 0, fill: 0, tilt: 0,
     mirror: 0, desk: 0, beacon: 0, bay: 0, alarm: 0, exposure: 0, shafts: 0,
   };
 }
 
 // One pure function turns the shared mood into every light level in the room.
 export function lookFor(dawn, alert, out = createLook()) {
+  const t = Number.isFinite(dawn) ? 2 * THREE.MathUtils.clamp(dawn, 0, 1) : 1;
+  const k = t < 1 ? 0 : 1, s = THREE.MathUtils.smoothstep(t, k, k + 1);
   for (const name in keys) {
-    if (Array.isArray(out[name])) for (let i = 0; i < 3; i++) out[name][i] = blend(keys[name], dawn, i);
-    else out[name] = blend(keys[name], dawn);
+    const left = keys[name][k], right = keys[name][k + 1];
+    if (Array.isArray(left)) {
+      for (let i = 0; i < 3; i++) out[name][i] = left[i] + (right[i] - left[i]) * s;
+    } else out[name] = left + (right - left) * s;
   }
-  const a = Math.min(1, Math.max(0, alert));
+  const a = Number.isFinite(alert) ? THREE.MathUtils.clamp(alert, 0, 1) : 0;
   // Lockdown is told by where the light sits and how dark the vault becomes.
   // Its colour only confirms that.
   out.power *= 1 - .35 * a;
   out.fill *= 1 - .4 * a;
+  out.tilt += .55 * a;
   out.mirror *= 1 - .3 * a;
-  out.desk *= 1 - .75 * a;
   out.bay *= 1 - .5 * a;
   out.shafts *= 1 - a;
-  out.alarm = 26 * a * a * (3 - 2 * a);
+  // Both dimmers reach zero with zero slope as the overhead task light
+  // gives way to the warning light beneath the instrument.
+  out.desk *= 1 - THREE.MathUtils.smoothstep(a, 0, .4);
+  out.alarm = 26 * THREE.MathUtils.smoothstep(a, .4, 1);
   return out;
 }
 
@@ -113,8 +116,11 @@ export function createLight(scene) {
     return light;
   }
   scene.add(sun, fill, shutter());
-  const desk = lamp(0xffb86c, 7, 2.65, 3.15, 1.35);
-  const beacon = lamp(0x4fcfff, 6, -.35, 1.1, -1.0);
+  // Rake the key and the starboard receiver from above. The cooler bounce
+  // sits behind the tilted display, facing the wing roots across the dais.
+  // Keep its reach short so the aisle stays dark around the control plinth.
+  const desk = lamp(0xffb86c, 7, 2.16, 3.46, 1.15);
+  const beacon = lamp(0x75d3ff, 3.9, -.31, 1.27, -.86);
   const bay = lamp(0xffc984, 11, -2.6, 5.3, 7.5);
   // Every pass must see the same lights. A different set rebuilds materials.
   for (const light of [sun, fill, desk, beacon, bay]) light.layers.enableAll();
@@ -134,6 +140,10 @@ export function createLight(scene) {
     }
     sun.color.fromArray(look.sun);
     sun.intensity = look.power;
+    // The starboard gallery catches the port Sun. As daylight takes over
+    // or the ceiling lamps cut out, its cool return grazes the opposite
+    // edge of the enamel. Three normalizes this axis in view space.
+    fill.position.set(look.tilt, 1, -.6 * look.tilt);
     fill.color.fromArray(look.sky);
     fill.groundColor.fromArray(look.ground);
     fill.intensity = look.fill;
@@ -141,11 +151,10 @@ export function createLight(scene) {
     beacon.intensity = look.beacon;
     bay.intensity = look.bay;
     // One lamp serves two roles. It changes place only while it is dark.
-    const siren = mood.alert > .4;
+    const siren = look.alarm > 0;
     desk.position.copy(siren ? low : home);
     desk.color.copy(siren ? alarm : warm);
-    const swap = Math.min(1, Math.abs(mood.alert - .4) / (siren ? .6 : .4));
-    desk.intensity = swap * (siren ? look.alarm : look.desk);
+    desk.intensity = siren ? look.alarm : look.desk;
     return look;
   }
   return { sun, update };
@@ -448,12 +457,17 @@ export function createShadows(renderer, scene, sun) {
     const parts = new THREE.Group(), color = new THREE.InstancedMesh(quad.geometry, depth, 1);
     color.setColorAt(0, white);
     parts.add(new THREE.Mesh(quad.geometry, depth), new THREE.InstancedMesh(quad.geometry, depth, 1), color);
+    const previous = renderer.getRenderTarget();
     const scratch = new THREE.WebGLRenderTarget(1, 1);
-    renderer.setRenderTarget(scratch);
-    renderer.compile(parts, shadow.camera, scene);
-    renderer.compile(quad, flat);
-    renderer.setRenderTarget(null);
-    scratch.dispose();
+    try {
+      renderer.setRenderTarget(scratch);
+      renderer.compile(parts, shadow.camera, scene);
+      renderer.compile(quad, flat);
+    } finally {
+      // A failed warm-up can be retried on the same renderer.
+      try { renderer.setRenderTarget(previous); }
+      finally { scratch.dispose(); }
+    }
   }
   function free() {
     base?.dispose();

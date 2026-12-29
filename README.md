@@ -2,7 +2,7 @@
 
 A first-person mystery aboard an orbital observatory. Control cancelled a report, but it still holds the last slot in the dispatch queue. The next shift needs that slot. So does your sister.
 
-**[Download v1.0.0 for offline play](https://github.com/Raoof128/Simurgh-Observatory/archive/refs/tags/v1.0.0.zip)** · [Player guide](docs/PLAYER-GUIDE.md) · [Release notes](CHANGELOG.md) · [Development](docs/DEVELOPMENT.md)
+**[Published release v1.0.0](https://github.com/Raoof128/Simurgh-Observatory/archive/refs/tags/v1.0.0.zip)** · [Player guide](docs/PLAYER-GUIDE.md) · [Release notes](CHANGELOG.md) · [Development](docs/DEVELOPMENT.md)
 
 ![Vega greets the pilot beside the Main console as the sun rises over Earth. Two blue wings frame the station’s dispatch instrument.](game/views/observatory.jpg)
 
@@ -14,15 +14,19 @@ A first-person mystery aboard an orbital observatory. Control cancelled a report
 
 Use **WASD** to walk, **E** to interact and **M** for the map. Press **V** to face your next objective. The [player guide](docs/PLAYER-GUIDE.md) covers both flights, mouse and touch controls, accessibility settings and a separate spoiler walkthrough.
 
+In this development build, press **P** on foot or select **Pause → Survey lens**. Try looking back at the receiving dish from the lunar landing pad. Drag to frame the mountains behind it and choose **Save PNG** to keep a local still. The [unreleased changes](CHANGELOG.md#unreleased) are available in this folder.
+
 The game runs locally without an account, API key or installation. **Reloading starts a new shift.** If 3D is unavailable, open `plan/prototype/index.html` for the original fixed-view investigation.
 
 ## From orbit to the Moon
 
 | In orbit | On the Moon |
 | --- | --- |
-| ![The pilot lines up the winged station in the cockpit’s docking ring.](game/views/approach.jpg) | ![Vega on the lunar deck, with the relay and witness recorders beneath Earth.](game/views/lunar-deck.jpg) |
+| ![The pilot lines up the winged station in the cockpit’s docking ring.](game/views/approach.jpg) | ![Twelve radiators frame Vesper between the relay mast and witness key. Vega stands beside the pilot.](game/views/lunar-deck.jpg) |
 
 Follow Vega through two lockdowns. Repair the rover’s power circuit, compare what the two receivers recorded and decide which orders the station should obey. Four optional flight logs tell the story behind your sister’s request.
+
+On the [second approach](game/views/lunar-approach.jpg), look for the gold edges of the radiators above the dock. Once you land, their lights tell you how much of Vesper’s system is still running. See [how the lunar deck was built](plan/lunar/GRAPHICS.md).
 
 The lab uses three [recorded comparisons](plan/evidence/last-slot.json) from Project Simurgh. The characters and their decisions are scripted. The [research notes](RESEARCH.md) explain what the records establish and where the fiction begins.
 

@@ -21,7 +21,7 @@ function flightDisplay(t, destination, compile = () => {}) {
     append(child) { this.children.push(child); }
     getContext() { return pen; }
     replaceChildren() { this.children = []; }
-    focus() {}
+    focus() { document.activeElement = this; }
     setAttribute() {}
   }
   const root = new Element();
@@ -44,7 +44,7 @@ function flightDisplay(t, destination, compile = () => {}) {
   const renderer = {
     info: { programs: [] }, compile,
     render(scene, camera) {
-      draws.push({ aspect: camera.aspect, position: camera.position.toArray() });
+      draws.push({ aspect: camera.aspect, position: camera.position.toArray(), yaw: camera.rotation.y });
     },
   };
   const audio = { flight() {}, mode() {}, stop() {}, cue() {} };
@@ -57,6 +57,10 @@ function flightDisplay(t, destination, compile = () => {}) {
   const course = nodes.find(n => n.className === 'flight-course');
   const pad = name => nodes.find(n => n.dataset.fly === name);
   return { root, draws, replay, click, call, course, pad };
+}
+
+function keydown(code, options = {}, target = window) {
+  return target.dispatchEvent(Object.assign(new Event('keydown', { cancelable: true }), { code }, options));
 }
 
 test('lunar approach can still draw if shader preparation fails', async t => {
@@ -82,7 +86,106 @@ test('non-pointer steering gives a short input without repeating a physical pres
   assert.ok(draws.at(-1).position[0] < first, 'steering must release');
 });
 
+test('a steering tap expires at 100 ms while a held key stays active', t => {
+  const { replay, draws, click, pad } = flightDisplay(t, 'moon');
+  const expected = initialFlight('moon');
+  const tap = () => pad('right').dispatchEvent(Object.assign(new Event('click'), { detail: 0 }));
+  click('start');
+  window.dispatchEvent(Object.assign(new Event('keydown'), { code: 'ArrowLeft' }));
+  tap();
+  replay.frame(.08, .08);
+  replay.frame(.16, .08);
+  // The opposing inputs cancel for 100 ms, then only Left remains.
+  advanceFlight(expected, .08);
+  advanceFlight(expected, .02);
+  advanceFlight(expected, .06, -1);
+  assert.ok(Math.abs(draws.at(-1).position[0] - expected.x) < 1e-10);
+
+  tap();
+  for (let i = 1; i <= 4; i++) {
+    replay.frame(.16 + i / 30, 1 / 30);
+    advanceFlight(expected, 1 / 30, i <= 3 ? 0 : -1);
+  }
+  assert.ok(Math.abs(draws.at(-1).position[0] - expected.x) < 1e-10);
+});
+
+test('touch steering survives Command and pause clears all steering without changing yaw', t => {
+  const { root, draws, replay, click, pad } = flightDisplay(t, 'moon');
+  const expected = initialFlight('moon');
+  const touch = (name, pointerId) => pad(name).dispatchEvent(Object.assign(
+    new Event('pointerdown'), { button: 0, pointerId, pointerType: 'touch' }));
+  function step(side, lift) {
+    replay.frame((draws.length + 1) / 10, .1);
+    advanceFlight(expected, .1, side, lift);
+    const { position, yaw } = draws.at(-1);
+    assert.deepEqual(position, [expected.x, .5 + expected.y, 9 + expected.range]);
+    assert.equal(yaw, 0);
+  }
+  click('start');
+  touch('left', 1);
+  touch('up', 2);
+  keydown('KeyD');
+  step(0, 1);
+  // macOS may omit the KeyD release while Command is held.
+  assert.equal(keydown('MetaLeft', { metaKey: true }), true);
+  step(-1, 1);
+  window.dispatchEvent(Object.assign(new Event('pointercancel'), { pointerId: 2 }));
+  step(-1, 0);
+  window.dispatchEvent(Object.assign(new Event('lostpointercapture'), { pointerId: 1 }));
+  step(0, 0);
+  touch('down', 3);
+  keydown('ArrowRight');
+  step(1, -1);
+  window.dispatchEvent(Object.assign(new Event('pointerup'), { pointerId: 3 }));
+  step(1, 0);
+  touch('down', 4);
+  keydown('Escape');
+  keydown('Escape', { repeat: true });
+  assert.equal(root.dataset.phase, 'paused');
+  assert.equal(keydown('NumpadEnter', { repeat: true }), false);
+  keydown('Escape');
+  keydown('ArrowRight', { repeat: true });
+  step(0, 0);
+  window.dispatchEvent(new Event('blur'));
+  assert.equal(root.dataset.phase, 'paused');
+  click('resume');
+  document.hidden = true;
+  document.dispatchEvent(new Event('visibilitychange'));
+  keydown('Escape');
+  assert.equal(root.dataset.phase, 'paused');
+  document.hidden = false;
+  click('resume');
+  step(0, 0);
+});
+
 for (const { destination, capture, limit, radius } of legs) {
+  test(destination + ' requires a fresh press to retry or continue after holding keypad brake', t => {
+    const { root, replay, click, pad, call } = flightDisplay(t, destination);
+    function brakeToContact(action) {
+      const brake = pad('brake');
+      brake.focus();
+      assert.equal(keydown('NumpadEnter', {}, brake), false);
+      for (let i = 0; i < 300 && root.dataset.phase === 'flying'; i++) replay.frame(i / 10, .1);
+      assert.equal(document.activeElement.dataset.flight, action);
+      for (const code of ['Space', 'Enter', 'NumpadEnter']) {
+        assert.equal(keydown(code, { repeat: true }), false, code + ' repeated onto ' + action);
+      }
+      window.dispatchEvent(Object.assign(new Event('keyup'), { code: 'NumpadEnter' }));
+    }
+    click('start');
+    brakeToContact('start');
+    assert.equal(root.dataset.phase, 'missed');
+    assert.equal(call.textContent, 'Speed safe');
+    click('assist');
+    for (let i = 0; i < 300 && call.textContent !== 'Safe to dock'; i++) replay.frame(i / 10, .1);
+    click('manual');
+    brakeToContact('continue');
+    assert.equal(root.dataset.phase, 'docked');
+    assert.equal(keydown('NumpadEnter'), true);
+    click('continue');
+    assert.equal(root.dataset.phase, 'off');
+  });
+
   test(destination + ' holds a focused brake until keyup and releases it on pause', t => {
     const { root, click, pad, replay, call } = flightDisplay(t, destination);
     const brake = pad('brake');

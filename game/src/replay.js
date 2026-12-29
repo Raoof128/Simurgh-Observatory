@@ -1,6 +1,7 @@
 import * as THREE from 'three';
+import { createLunarEnvironment } from './lunar-environment.js';
 import { createSky } from './sky.js';
-import { createCockpit } from './cockpit.js';
+import { createCockpit, flightFov } from './cockpit.js';
 import { createApproach } from './approach.js';
 import { lunarSun } from './lunar-light.js';
 import { createLunarApproach } from './lunar-approach.js';
@@ -25,6 +26,7 @@ const bindings = new Map([
   ['KeyA', 'left'], ['ArrowLeft', 'left'], ['KeyD', 'right'], ['ArrowRight', 'right'],
   ['KeyW', 'up'], ['ArrowUp', 'up'], ['KeyS', 'down'], ['ArrowDown', 'down'], ['Space', 'brake'],
 ]);
+const activationKeys = new Set(['Space', 'Enter', 'NumpadEnter']);
 
 export function initialFlight(destination = 'station', assisted = false) {
   if (typeof destination !== 'string' || !Object.hasOwn(routes, destination)) {
@@ -65,7 +67,7 @@ export function advanceFlight(f, seconds, side = 0, lift = 0, brake = false) {
   if (!(seconds > 0) || !Number.isFinite(seconds) || !f.range) return;
   const route = routes[f.destination], lunar = f.destination === 'moon';
   const duration = Math.min(seconds, .1);
-  const count = Math.ceil(duration * 120), dt = duration / count;
+  const count = Math.ceil(duration * 120), step = duration / count;
   const roll = axis(side), pitch = axis(lift);
   for (let i = 0; i < count && f.range > 0; i++) {
     const u = clamp((DISTANCE - f.range) / (DISTANCE - route.brakeAt), 0, 1);
@@ -73,13 +75,22 @@ export function advanceFlight(f, seconds, side = 0, lift = 0, brake = false) {
     const heave = lunar ? -.62 * Math.sin(3 * Math.PI * u) : -.48 * Math.sin(2 * Math.PI * u);
     const steer = f.assisted ? axis((-1.45 * f.x - .2 * f.vx - drift) / 2.75) : roll;
     const climb = f.assisted ? axis((-1.45 * f.y - .2 * f.vy - heave) / 1.8) : pitch;
+    f.braking = f.range <= route.brakeAt && (f.assisted || brake === true);
+    let speed = clamp(f.speed + (f.braking ? -route.deceleration : .85) * step, route.crawl, route.cruise);
+    const distance = (f.speed + speed) * .5 * step;
+    let dt = step;
+    if (distance > f.range) {
+      // Stop every axis at contact. A full final step would let the pilot
+      // brake or steer across a clearance boundary after crossing the pad.
+      const acceleration = (speed - f.speed) / step;
+      speed = Math.sqrt(f.speed ** 2 + 2 * acceleration * f.range);
+      dt = 2 * f.range / (f.speed + speed);
+    }
     f.vx = damp(f.vx, steer * 2.75 + drift, 6, dt);
     f.vy = damp(f.vy, climb * 1.8 + heave, 6, dt);
     f.x = clamp(f.x + f.vx * dt, -3.8, 3.8);
     f.y = clamp(f.y + f.vy * dt, -1.9, 1.9);
-    f.braking = f.range <= route.brakeAt && (f.assisted || brake === true);
-    const speed = clamp(f.speed + (f.braking ? -route.deceleration : .85) * dt, route.crawl, route.cruise);
-    f.range = Math.max(0, f.range - (f.speed + speed) * .5 * dt);
+    f.range = Math.max(0, f.range - distance);
     f.speed = speed;
   }
 }
@@ -167,18 +178,39 @@ function setText(node, text) {
   if (node.textContent !== text) node.textContent = text;
 }
 
-function illuminate(scene, camera, lunar) {
+function illuminate(scene, camera, lunar, shadows) {
   const sun = lunar ? lunarSun() : new THREE.DirectionalLight(0xffd19b, 3.25);
   if (!lunar) sun.position.set(-12, 6, -7);
+  if (shadows) {
+    // The sun and valley are fixed. Cache just the structures and near
+    // ejecta in a single sun view. The distant ridges shade themselves.
+    sun.castShadow = true;
+    sun.target.position.set(0, -3, 55);
+    scene.add(sun.target);
+    sun.position.normalize().multiplyScalar(190).add(sun.target.position);
+    const { shadow } = sun;
+    Object.assign(shadow.camera, {
+      left: -91, right: 99, bottom: -39, top: 45, near: 1, far: 370,
+    });
+    shadow.camera.updateProjectionMatrix();
+    shadow.mapSize.set(2048, 1024);
+    shadow.bias = -.000055;
+    shadow.normalBias = .043;
+    shadow.intensity = .83;
+    shadow.autoUpdate = false;
+    shadow.needsUpdate = true;
+  }
   const arch = new THREE.PointLight(0xffae58, 95, 17);
   arch.position.set(0, 3.2, 3);
   const yoke = new THREE.PointLight(0xffbd7c, .88, 2);
   yoke.position.set(-.42, .13, -.6);
   camera.add(yoke);
-  scene.add(camera, arch, sun, new THREE.HemisphereLight(0xc3defc, 0x667794, 1.08));
+  const fill = lunar ? new THREE.HemisphereLight(0xa3ccff, 0xc6b3a5, .52)
+    : new THREE.HemisphereLight(0xc3defc, 0x667794, 1.08);
+  scene.add(camera, arch, sun, fill);
 }
 
-export function createReplay(renderer, environment, audio, onDock, still, destination = 'station') {
+export function createReplay(renderer, environment, audio, onDock, still, destination = 'station', low = false) {
   let flight = initialFlight(destination);
   const route = routes[destination], lunar = destination === 'moon';
   const root = document.getElementById('replay');
@@ -186,17 +218,20 @@ export function createReplay(renderer, environment, audio, onDock, still, destin
   const camera = new THREE.PerspectiveCamera(64, 1, .02, 420);
   const motion = still ? null : matchMedia('(prefers-reduced-motion: reduce)');
   const reducedMotion = still ?? (() => motion.matches);
-  let sky, cockpit, approach, ui;
+  const shadows = lunar && !low && renderer.shadowMap?.enabled;
+  let sky, cockpit, approach, ui, reflection;
   try {
-    scene.environment = environment;
-    scene.environmentIntensity = .46;
-    illuminate(scene, camera, lunar);
+    if (lunar) reflection = createLunarEnvironment(renderer);
+    scene.environment = reflection?.texture ?? environment;
+    scene.environmentIntensity = reflection ? .72 : .46;
+    illuminate(scene, camera, lunar, shadows);
     if (!lunar) sky = createSky(scene);
-    approach = lunar ? createLunarApproach(scene) : createApproach(scene);
-    cockpit = createCockpit(camera);
+    approach = lunar ? createLunarApproach(scene, shadows) : createApproach(scene);
+    cockpit = createCockpit(camera, lunar);
     ui = guidance(root, route);
   } catch (error) {
     releaseScene(scene);
+    reflection?.dispose();
     root.replaceChildren();
     throw error;
   }
@@ -205,6 +240,7 @@ export function createReplay(renderer, environment, audio, onDock, still, destin
   let tap;
   let session, phase = 'off', delivered = false, drawable = false;
   let resizePending = false;
+  let withinClearance = false;
   let enginePower = null, brakeHeard = false;
   let lastBank = 0;
 
@@ -223,6 +259,11 @@ export function createReplay(renderer, environment, audio, onDock, still, destin
     for (const id of keys.values()) if (id === name) return true;
     for (const id of fingers.values()) if (id === name) return true;
     return false;
+  }
+  function flyInputs(seconds) {
+    const side = Number(held('right')) - Number(held('left'));
+    const lift = Number(held('up')) - Number(held('down'));
+    advanceFlight(flight, seconds, side, lift, held('brake'));
   }
   function clearInputs() {
     tap = null;
@@ -263,7 +304,7 @@ export function createReplay(renderer, environment, audio, onDock, still, destin
     const steer = touch ? 'the arrows' : 'WASD or arrows';
     const brake = touch ? 'Brake' : 'Space';
     return 'Use ' + steer + ' to centre the wings in the ring. At ' + route.brakeAt +
-      ' m, hold ' + brake + ' to slow below ' + route.limit + ' m/s. Flight assist can fly this leg for you.';
+      ' m, hold ' + brake + ' to slow to ' + route.limit + ' m/s or less. Flight assist can fly this leg for you.';
   }
   function fly(assisted = false) {
     if (document.hidden || !['ready', 'missed', 'paused'].includes(phase)) return;
@@ -295,6 +336,8 @@ export function createReplay(renderer, environment, audio, onDock, still, destin
 
   function readout() {
     const f = flight, fix = flightFix(f);
+    // The lunar clamps follow the same speed and alignment limits as the dial.
+    withinClearance = fix.aligned && fix.safe;
     const capture = f.range <= route.brakeAt;
     // Pin large errors just inside the bezel without distorting the safe ring.
     const scale = 100 / Math.max(1, Math.hypot(fix.x, fix.y) / 2.35);
@@ -310,7 +353,7 @@ export function createReplay(renderer, environment, audio, onDock, still, destin
     setText(ui.range.figure, String(Math.ceil(f.range)));
     // Round up so a speed just above clearance never reads as safe.
     setText(ui.speed.figure, (Math.ceil(f.speed * 10) / 10).toFixed(1));
-    setText(ui.speed.call, !fix.safe ? 'Dock below ' + route.limit + ' m/s' :
+    setText(ui.speed.call, !fix.safe ? 'Limit ' + route.limit + ' m/s' :
       fix.aligned ? 'Safe to dock' : 'Speed safe');
     setText(ui.course, fix.course);
     setText(ui.brake, !capture ? 'Brake at ' + route.brakeAt + ' m' :
@@ -337,15 +380,17 @@ export function createReplay(renderer, environment, audio, onDock, still, destin
     audio.cue(fix.docked ? 'dock' : 'error');
   }
   function keydown(event) {
-    if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.isComposing) return;
+    // Command can swallow keyup on macOS. Leave any active touches alone.
+    if (event.metaKey) return keys.clear();
+    if (event.defaultPrevented || event.ctrlKey || event.altKey || event.isComposing) return;
     if (event.code === 'Escape') {
       event.preventDefault();
       if (!event.repeat) {
         if (phase === 'paused') fly();
         else pause();
       }
-    } else if (event.repeat && (event.code === 'Space' || event.code === 'Enter')) {
-      // A held brake must never activate the disembark or retry button.
+    } else if (event.repeat && activationKeys.has(event.code)) {
+      // Pause and contact move focus to a new button while the key may still be held.
       event.preventDefault();
     } else if (phase === 'flying' && bindings.has(event.code)) {
       // Space activates the focused control. Only the flight surface uses
@@ -378,7 +423,7 @@ export function createReplay(renderer, environment, audio, onDock, still, destin
       button.addEventListener('keydown', event => {
         if (phase !== 'flying' || flight.assisted || event.defaultPrevented ||
             event.ctrlKey || event.metaKey || event.altKey || event.isComposing ||
-            !['Space', 'Enter', 'NumpadEnter'].includes(event.code)) return;
+            !activationKeys.has(event.code)) return;
         // A focused brake needs continuous pressure through touchdown.
         // Consume native activation so keyup does not send another click.
         event.preventDefault();
@@ -411,14 +456,26 @@ export function createReplay(renderer, environment, audio, onDock, still, destin
   }
   function resize() {
     camera.aspect = Math.max(1, window.innerWidth) / Math.max(1, window.innerHeight);
-    camera.fov = clamp(64 + (1.2 - camera.aspect) * 35, 64, 95);
+    camera.fov = flightFov(camera.aspect);
     camera.updateProjectionMatrix();
     resizePending = true;
+  }
+  // The gallery uses a window-specific filter which darkens anything
+  // outside its beam. The valley stays sunlit beyond the local shadow.
+  function draw(prepare = false) {
+    const filter = renderer.shadowMap?.type;
+    if (shadows) renderer.shadowMap.type = THREE.PCFShadowMap;
+    try {
+      if (prepare) renderer.compile(scene, camera);
+      else renderer.render(scene, camera);
+    } finally {
+      if (shadows) renderer.shadowMap.type = filter;
+    }
   }
   // Build the cockpit's shaders together. The pilot can still begin at once.
   async function ready() {
     if (drawable) return;
-    renderer.compile(scene, camera);
+    draw(true);
     await built(renderer, () => phase !== 'disposed');
     drawable = true;
   }
@@ -426,7 +483,7 @@ export function createReplay(renderer, environment, audio, onDock, still, destin
     if (!session || document.hidden || root.hidden) return;
     if (phase === 'paused') {
       // Resizing clears the drawing buffer. Restore the frozen view without ticking the instruments.
-      if (resizePending) renderer.render(scene, camera);
+      if (resizePending) draw();
       resizePending = false;
       return;
     }
@@ -436,30 +493,35 @@ export function createReplay(renderer, environment, audio, onDock, still, destin
     const step = Number.isFinite(dt) ? clamp(dt, 0, .1) : 0;
     if (phase === 'flying') {
       const before = f.range;
-      const side = Number(held('right')) - Number(held('left'));
-      const lift = Number(held('up')) - Number(held('down'));
-      advanceFlight(f, step, side, lift, held('brake'));
+      // A tap can end partway through a frame. Keep physical inputs active
+      // for the remainder without stretching a tap on slower displays.
+      const duration = tap ? Math.min(step, tap.remaining) : step;
+      flyInputs(duration);
+      const braking = f.braking;
+      for (const button of ui.buttons) button.classList.toggle('held', held(button.dataset.fly));
+      if (tap && (tap.remaining -= duration) <= Number.EPSILON) {
+        tap = null;
+        if (step > duration) flyInputs(step - duration);
+      }
       if (before > route.brakeAt && f.range <= route.brakeAt) audio.cue('guide');
-      if (f.braking && !brakeHeard) {
+      if ((braking || f.braking) && !brakeHeard) {
         brakeHeard = true;
         audio.cue('brake');
       }
       if (f.range > 0) updateEngine();
-      for (const button of ui.buttons) button.classList.toggle('held', held(button.dataset.fly));
-      if (tap && (tap.remaining -= step) <= 0) tap = null;
       readout();
     }
     const reduced = reducedMotion();
     const bank = phase === 'flying' ? clamp(f.vx / 3.5, -1, 1) : 0;
     lastBank = reduced ? 0 : damp(lastBank, bank, 7, step);
     camera.position.set(f.x, .5 + f.y, 9 + f.range);
-    camera.rotation.set(-.045 - .05 * Math.min(1, f.range / 28), 0, -lastBank * .075);
+    camera.rotation.set(-.045 - (lunar ? .025 : .05) * Math.min(1, f.range / 28), 0, -lastBank * .075);
     const ambient = reduced ? 0 : time;
     sky?.update(ambient);
-    if (lunar) approach.update(ambient, f, reduced);
+    if (lunar) approach.update(ambient, f, reduced, withinClearance);
     else approach.update(ambient);
     cockpit.update(ambient, lastBank, phase === 'flying' && f.braking);
-    renderer.render(scene, camera);
+    draw();
   }
   function stop() {
     if (!session) return;
@@ -481,6 +543,7 @@ export function createReplay(renderer, environment, audio, onDock, still, destin
       if (uniform.value?.isRenderTargetTexture) uniform.value = null;
     }
     releaseScene(scene);
+    reflection?.dispose();
   }
   return { ready, start, resize, frame, stop, dispose, docked: () => phase === 'docked' };
 }

@@ -5,7 +5,7 @@ const sides = [-1, 1];
 const DECK = -3, LIP = 38, ROWS = 24, PITCH = LIP / ROWS;
 // Pairs of lights standing out along the approach, in metres.
 export const MARKERS = { x: 4.435, first: LIP + 6, pitch: 5.6, pairs: 19 };
-const FIRST_ARCH = -2.5, ARCHES = 2.95, AFT = -16;
+const FIRST_ARCH = -2.5, ARCHES = 2.95, AFT = -16, ROSE_Y = 1.15;
 
 // colour, metalness, roughness, plates per metre, share of lit cabins
 const tones = {
@@ -124,8 +124,8 @@ const hullLight = /* glsl */`
     float beam = .3 + .7 * pow(abs(cos(along * .748)), 5. / (1. + height * .5));
     warm += lampLight * vWash.y * exp(-height * .46) * beam * (1. - facing.y * facing.y);
   }
-  float bay = smoothstep(9.3, 8.7, abs(vAt.x)) * smoothstep(5.6, 5.1, vAt.y);
-  float within = bay * smoothstep(1., -.6, vAt.z);
+  float bay = (1. - smoothstep(8.7, 9.3, abs(vAt.x))) * (1. - smoothstep(5.1, 5.6, vAt.y));
+  float within = bay * (1. - smoothstep(-.6, 1., vAt.z));
   float strips = archLight(vAt.z, .55);
   if (up.y > .7) {
     float side = 8.2 - abs(vAt.x);
@@ -146,25 +146,28 @@ const hullLight = /* glsl */`
     vec3 ray = normalize(vAt - cameraPosition);
     ray.y = max(.004, abs(ray.y));
     ray.x += (plateTone - .5) * .02 + .0002;
-    float s = sign(ray.x), x = vAt.x * s, run = ray.x * s;
+    float x = vAt.x * sign(ray.x), run = max(abs(ray.x), .00001);
     float t = min((8. - x) / run, (4. - vAt.y) / ray.y);
     t = min(t, (7.28 - x - 1.749 * (vAt.y - 1.05)) / (run + 1.749 * ray.y));
     float z = vAt.z + ray.z * t;
     float grazing = pow(1. - ray.y, 5.);
     float soft = .2 + .055 * t;
-    float lines = archLight(z, soft) * .24 / soft * smoothstep(.4, -.4, z) * smoothstep(-16.4, -15., z);
+    float lines = archLight(z, soft) * .24 / soft * (1. - smoothstep(-.4, .4, z)) * smoothstep(-16.4, -15., z);
     vec3 aft = vAt + ray * ((${AFT.toFixed(1)} - vAt.z) / min(ray.z, -.001));
-    float gate = step(z, ${AFT.toFixed(1)}) * exp(-dot(aft.xy - vec2(0., 1.), aft.xy - vec2(0., 1.)) * .11);
+    vec2 offset = aft.xy - vec2(0., ${ROSE_Y.toFixed(2)});
+    float gate = step(z, ${AFT.toFixed(1)}) * exp(-dot(offset, offset) * .11);
     float mirror = (.045 + .8 * grazing) * vWash.z * (1. - .8 * joint);
     totalEmissiveRadiance += vec3(2.6, .92, .16) * mirror * (lines + gate * .3) / (1. + max(0., vAt.z) * .09);
   }
   totalEmissiveRadiance += (diffuseColor.rgb + .012) * warm * 2.6 + cabinLight;`;
 
-// Floodlights on the upper deck graze the sculpture from below, so its ivory
-// stays readable while the whole face is turned away from the Sun. The light
-// is added after the instrument's own finish has been worked out.
+// Let the orbital sky show through the vanes. Depth writes keep the opaque
+// receivers in front, and a single pass avoids tinting the sky twice through
+// the bronze return on the back of each feather.
 function floodlight(material) {
   const finish = material.onBeforeCompile, key = material.customProgramCacheKey();
+  material.transparent = true;
+  material.forceSinglePass = true;
   material.onBeforeCompile = function (shader, renderer) {
     finish.call(this, shader, renderer);
     shader.vertexShader = shader.vertexShader
@@ -175,17 +178,34 @@ function floodlight(material) {
     shader.fragmentShader = shader.fragmentShader
       .replace('void main() {', 'varying vec3 vAloft;\nvarying vec3 vAloftOut;\nvoid main() {')
       .replace('#include <emissivemap_fragment>', /* glsl */`#include <emissivemap_fragment>
-        vec3 plume = normalize(vAloftOut) * (gl_FrontFacing ? 1. : -1.);
-        float flood = 0.;
-        for (int i = 0; i < 4; i++) {
-          vec3 lamp = i < 2 ? vec3(11., 7., -9.) : vec3(33., 2., -10.);
-          if (i == 1 || i == 3) lamp.x = -lamp.x;
-          vec3 ray = lamp - vAloft;
-          float reach = dot(ray, ray);
-          flood += max(0., .1 + dot(plume, ray) / sqrt(reach)) / (1. + reach * .0125);
-        }
-        diffuseColor.rgb *= mix(.46, .2, smoothstep(0., 32., vAloft.y));
-        totalEmissiveRadiance += diffuseColor.rgb * vec3(1., .54, .22) * flood * 9.6;`);
+        if (kind > 2.5) {
+          // The instrument supplies the carved shaft and barbs. Its panel
+          // coordinates run from socket to tip and across the rolled edges.
+          if (!gl_FrontFacing) discard;
+          vec2 blade = clamp(vPanel, 0., 1.);
+          float edge = min(blade.y, 1. - blade.y);
+          float rim = clamp(1.25 - edge / clamp(pxMetal, .044, .33), 0., 1.);
+          float bleed = max(0., 1. - 4. * edge);
+          float sun = smoothstep(19., 54., -vAloft.x);
+          vec3 glint = mix(vec3(.085, .68, 1.45), vec3(2.3, 1.08, .33), sun);
+          diffuseColor.rgb *= vec3(.014, .12, .34);
+          diffuseColor.a = mix(.82 - .23 * blade.x, 1., rim);
+          totalEmissiveRadiance += vec3(.002, .023, .075) * (.65 + blade.x);
+          totalEmissiveRadiance += glint * (.09 * bleed * bleed + rim * rim * (1. - .47 * blade.y));
+        } else {
+          // Brass and enamel pick up the four lamps below the receivers.
+          vec3 plume = normalize(vAloftOut) * (gl_FrontFacing ? 1. : -1.);
+          float flood = 0.;
+          for (int i = 0; i < 4; i++) {
+            vec3 lamp = i < 2 ? vec3(11., 7., -9.) : vec3(33., 2., -10.);
+            if (i == 1 || i == 3) lamp.x = -lamp.x;
+            vec3 ray = lamp - vAloft;
+            float reach = dot(ray, ray);
+            flood += max(0., .1 + dot(plume, ray) / sqrt(reach)) / (1. + reach * .0125);
+          }
+          diffuseColor.rgb *= mix(.48, .28, smoothstep(0., 32., vAloft.y));
+          totalEmissiveRadiance += diffuseColor.rgb * vec3(1., .54, .22) * flood * 9.6;
+        }`);
   };
   material.customProgramCacheKey = () => 'floodlit ' + key;
   material.needsUpdate = true;
@@ -293,7 +313,7 @@ function halos(spots, clock) {
         float r = dot(vAcross, vAcross);
         if (r >= 1.) discard;
         float fall = 1. - r;
-        gl_FragColor = vec4(vLight * fall * fall * (.22 + .78 * exp(-r * 9.)), 1.);
+        gl_FragColor = vec4(vLight * fall * fall * (.05 + .95 * exp(-r * 14.)), 1.);
         #include <colorspace_fragment>
       }`,
   }));
@@ -400,12 +420,12 @@ function octagram(radius, rim = .84) {
   return shape;
 }
 
-// Outboard decks sweep aft and taper. Bending finished parts keeps galleries,
-// ribs and docking clamps seated on the same curve.
+// Shear the outboard decks as a unit. A curved bend would pull long, flat
+// gallery fronts away from their shorter ribs and lamps between vertices.
 function sweep(v) {
-  const reach = Math.max(0, Math.abs(v.x) - 23), t = reach / 44;
-  v.z -= reach * (.17 + .2 * t);
-  v.y -= .7 * t * t;
+  const reach = Math.abs(v.x) - 23;
+  v.z -= reach * .36;
+  v.y -= reach * .016;
 }
 
 export function createApproach(scene) {
@@ -437,7 +457,7 @@ export function createApproach(scene) {
     });
   }
   const box = (name, w, h, d, x, y, z, options = {}) =>
-    add(name, new THREE.BoxGeometry(w, h, d, options.cuts ?? 1), { at: [x, y, z], ...options });
+    add(name, new THREE.BoxGeometry(w, h, d), { at: [x, y, z], ...options });
   function slab(name, points, front, depth, bevel = .1, { point, ...options } = {}) {
     const shape = new THREE.Shape(points.map(([x, y]) => new THREE.Vector2(x, y)));
     const geometry = new THREE.ExtrudeGeometry(shape, {
@@ -477,7 +497,7 @@ export function createApproach(scene) {
     lamps.push(geometry, { color: light, beat: [phase, aft, pane, 0] });
   }
   const strip = (light, w, h, d, x, y, z, options = {}) =>
-    lamp(light, new THREE.BoxGeometry(w, h, d, options.cuts ?? 1), { at: [x, y, z], ...options });
+    lamp(light, new THREE.BoxGeometry(w, h, d), { at: [x, y, z], ...options });
   const glow = (x, y, z, size, light, level, phase = -1) =>
     spots.push([x, y, z, size, ...light.map(c => c * level), phase]);
 
@@ -485,8 +505,8 @@ export function createApproach(scene) {
   // Its prow clears the hood and its keel returns below the pressure hull.
   const crown = new THREE.Group();
   crown.name = 'Simurgh • exterior twin receivers';
-  crown.scale.setScalar(24.5);
-  crown.position.set(0, -35.6, 17.2);
+  crown.scale.setScalar(26.5);
+  crown.position.set(0, -38.05, 20.4);
   station.add(crown);
   createInstrument(crown, { exterior: true });
   const lit = new Set();
@@ -507,12 +527,16 @@ export function createApproach(scene) {
   for (let i = 0; i < 5; i++) {
     const z = FIRST_ARCH - .16 - ARCHES * i;
     frame('slate', opening(.05), opening(.9), z, .62, .06);
-    frame('brass', opening(.0), opening(.06), z + .06, .5, .015);
-    frame('bronze', opening(.42), opening(.5), z + .04, .1, .015);
+    // Only the inner edge wraps into the throat. The outer inlay is flush.
+    frame('brass', opening(0), opening(.06), z + .06, .5, 0);
+    add('bronze', ribbon(opening(.42), opening(.5), z + .012));
     lamp(amber, ribbon(opening(.08), opening(.28)), { at: [0, 0, z + .07] });
     for (const side of sides) {
       slab('steel', [[7.35, -3], [8.6, -3], [8.6, -1.7], [7.85, -1.9]].map(([x, y]) => [side * x, y]), z + .14, .8, .05);
-      strip(amber, .34, .07, .05, side * 7.8, -2.55, z + .17);
+      // Pale shoes separate the arch legs when the chase lights hold still.
+      box('lapis', .62, .64, .12, side * 7.92, -2.43, z + .16, { turn: side * -.38 });
+      box('ivory', .17, .65, .12, side * 7.69, -2.33, z + .18, { turn: side * -.38 });
+      strip(amber, .28, .07, .05, side * 8, -2.48, z + .23);
     }
   }
   for (const side of sides) {
@@ -526,15 +550,17 @@ export function createApproach(scene) {
   // An eight-point rose window backs the bay and holds the runway's centre.
   box('hull', 17.4, 8.6, .4, 0, .7, AFT - .25);
   for (let i = -6; i <= 6; i++) if (Math.abs(i) > 2) box('slate', .34, 8, .3, i * 1.22, .6, AFT + .1);
-  const rose = (name, radius, rim, depth, y, z) => add(name, new THREE.ExtrudeGeometry(octagram(radius, rim), {
+  const rose = (name, radius, rim, depth, z) => add(name, new THREE.ExtrudeGeometry(octagram(radius, rim), {
     depth, bevelEnabled: true, bevelSize: .03, bevelThickness: .03, bevelSegments: 1,
-  }), { at: [0, y, z] });
-  lamp(amber, new THREE.ExtrudeGeometry(octagram(2.5, .93), { depth: .04, bevelEnabled: false }), { at: [0, .95, AFT + .02] });
-  rose('lapis', 2.3, 0, .05, .95, AFT + .02);
-  rose('brass', 2.26, .94, .16, .95, AFT + .06);
-  rose('brass', 1.62, .92, .12, .95, AFT + .1);
-  lamp(candle, new THREE.ExtrudeGeometry(octagram(1.42, .93), { depth: .05, bevelEnabled: false }), { at: [0, .95, AFT + .12] });
-  rose('brass', .8, .62, .1, .95, AFT + .12);
+  }), { at: [0, ROSE_Y, z] });
+  // At the start of the run the outer band spans about a pixel. Keep the
+  // lapis dark between rings instead of laying a halo over the whole bay.
+  lamp(amber, new THREE.ExtrudeGeometry(octagram(2.65, .87), { depth: .04, bevelEnabled: false }), { at: [0, ROSE_Y, AFT + .02] });
+  rose('lapis', 2.3, 0, .05, AFT + .02);
+  rose('brass', 2.26, .94, .16, AFT + .06);
+  rose('brass', 1.62, .92, .12, AFT + .1);
+  lamp(candle, new THREE.ExtrudeGeometry(octagram(1.42, .88), { depth: .05, bevelEnabled: false }), { at: [0, ROSE_Y, AFT + .12] });
+  rose('brass', .8, .62, .1, AFT + .12);
   for (const side of sides) strip(candle, .07, 6.4, .06, side * 3.05, .5, AFT + .08);
 
   // Persian eight-point stars on the lintel, over an inlaid lapis course.
@@ -557,6 +583,19 @@ export function createApproach(scene) {
       slab(name, mirrored(side, points), front, depth, bevel, options);
     const block = (name, w, h, d, x, y, z, options = {}) =>
       box(name, w, h, d, side * x, y, z, { ...options, turn: side * (options.turn ?? 0) });
+
+    // The cheeks nest outside the fixed clear opening. The canted
+    // white shoulders lead the eye down from the receivers to the mouth.
+    terrace('lapis', [[3.55, 5.06], [8.94, 1.28], [9.95, -.1], [9.46, 4.7],
+      [7.94, 6.06], [3.6, 6.06]], .49, .26, .06);
+    terrace('ivory', [[3.62, 5.33], [6.22, 4.75], [9.21, 2.09],
+      [8.91, 4.42], [7.59, 5.78], [3.76, 5.78]], .72, .4, .11);
+    terrace('brass', [[4.48, 4.65], [6.18, 4.5], [9.18, 1.85],
+      [9.17, 1.7], [6.14, 4.37]], .56, .11, .02);
+    terrace('steel', [[9.91, -3.12], [12.23, -3.12], [10.03, 3.87], [9.77, .28]], .65, .47, .1);
+    terrace('ivory', [[10.13, -2.17], [10.61, -2.17], [10.83, -.67],
+      [10.07, 1.72]], .81, .32, .06);
+    for (let i = 0; i < 3; i++) block('shadow', .34 + i * .055, .1, .05, 10.4, -1.72 + i * .28, .81);
 
     terrace('cabins', [[11, -4.4], [25.6, -4.4], [25.2, -1.7], [22.9, 3.5], [9, 3.5]], -1.5, 22, .22, { wash: [-3.3, .85, 0] });
     terrace('slate', [[9.4, 3.1], [23.4, 3.1], [22.9, 4], [9.2, 4]], -1.1, 22, .12);
@@ -586,16 +625,25 @@ export function createApproach(scene) {
     terrace('hull', [[24, 1.9], [37, 1.3], [35, 3.1], [25, 3.9]], -7, 8, .14, { ...swept, wash: [1.8, .5, 0] });
     block('hull', 2.6, 1.6, 4, 40.6, 1.7, -10, swept);
     block('slate', 1.5, 2.6, 2.4, 29.4, 4.4, -11, swept);
-    block('brass', 35, .09, .14, 38.8, -1.35, -3.52, { ...swept, cuts: 10, turn: -.0125 });
-    strip(amber, 31, .3, .1, side * 38.5, -2.35, -3.95, { path: sweep, pane: .7, cuts: 10, turn: side * .018 });
-    strip(amber, 22, .26, .1, side * 34, .42, -5.14, { path: sweep, pane: .66, cuts: 8, turn: side * -.03 });
+    block('brass', 35, .09, .14, 38.8, -1.35, -3.52, { ...swept, turn: -.0125 });
+    strip(amber, 31, .3, .1, side * 38.5, -2.35, -3.95, { path: sweep, pane: .7, turn: side * .018 });
+    strip(amber, 22, .26, .1, side * 34, .42, -5.14, { path: sweep, pane: .66, turn: side * -.03 });
+    // Paired heat vanes rise from the ends of the two occupied decks.
+    // Leave open sky between them so the split reads at 140 metres.
+    terrace('slate', [[39, .7], [43, 2.3], [51, 2.7], [59, 4.2], [67, 7.8],
+      [63, 4.2], [56, 1.8], [47, .12]], -8, 4, .14, swept);
+    terrace('ivory', [[41, 1.22], [43.3, 2.36], [51, 2.77], [59, 4.27], [66.8, 7.79],
+      [62.5, 4.96], [55.6, 2.76], [48, 1.63]], -7.78, .62, .08, swept);
+    terrace('brass', [[47, .69], [55, 2.02], [61, 3.93], [55, 1.82], [47, .49]], -7.9, .22, .025, swept);
+    terrace('ivory', [[51, -1.27], [54, -.8], [63, .05], [72, 2.87],
+      [68, .41], [61, -1.22], [55, -1.62]], -6, 2.1, .11, swept);
     for (let j = 0; j < 7; j++) {
       const x = 25 + j * 5.2;
       block('slate', .7, 3 - j * .16, .5, x, -2.75 + j * .05, -3.8, { ...swept, wash: [-4.5, .7, 0] });
     }
     for (const x of [31, 41, 51]) {
-      terrace('keel', [[x-1.8, -4.1], [x+1.8, -4], [x+1.2, -6], [x-1.2, -6]], -5.4, 5, .12, swept);
-      strip(candle, 1.6, .12, 3, side * x, -6.08, -8, { path: sweep });
+      terrace('keel', [[x-1.8, -3.4], [x+1.8, -3.4], [x+1.2, -6], [x-1.2, -6]], -5.4, 5, .12, swept);
+      strip(candle, 1.6, .12, 3, side * x, -6.03, -8, { path: sweep });
     }
 
     // Aprons beside the runway carry the couriers already home.
@@ -604,18 +652,22 @@ export function createApproach(scene) {
     block('brass', 12.7, .07, .1, 15.1, -3.32, 9.43);
     strip(amber, 11.4, .13, .1, side * 15.1, -3.72, 9.43, { pane: .95 });
     strip(candle, .1, .08, 9.6, side * 21.3, -3.24, 4.4, { pane: 1.2, aft: 1 });
+    block('steel', 1.85, .24, 2.3, 14.8, -3.19, 4.6);
+    block('bronze', .6, .39, 1.04, 14.8, -2.9, 4.6);
     courier(side * 14.8, -2.55, 4.6, .62, side * -.35);
     for (const [x, y, z, size] of [[12.4, -3, -.8, 1.2], [21.4, -3, -.8, 1.2], [5.2, 8.9, -5, .8], [17.2, 8.9, -5, .8]]) {
+      block('steel', .56, .29, .4, x, y - .2, z);
       strip(amber, .5, .16, .3, side * x, y, z);
       glow(side * x, y, z + .3, size, flame, .3);
     }
-    for (const [x, y, h] of [[21.4, 5, 3.4], [8.2, 13.6, 4], [36, 3, 2.6]]) {
-      block('steel', .26, h, .26, x, y + h * .4, -13);
-      strip([1.5, 1.35, 1.1], .3, .3, .3, side * x, y + h * .9 + .1, -13);
-      glow(side * x, y + h * .9 + .1, -12.6, .8, [1, .9, .72], .5);
+    for (const [x, base, tip] of [[21.4, 3.9, 8.16], [8.2, 12.6, 17.3], [35, 2.5, 5.44]]) {
+      block('steel', .26, tip - base, .26, x, (base + tip) / 2, -13);
+      strip([1.5, 1.35, 1.1], .3, .3, .3, side * x, tip, -13);
+      glow(side * x, tip, -12.6, .8, [1, .9, .72], .5);
     }
   }
-  box('hull', 9.6, 5, 14, 0, 5.2, -14);
+  // The underside clears the 4 m arches all the way to the rose window.
+  box('hull', 9.6, 3.5, 14, 0, 5.95, -14);
   slab('slate', [[-4.6, 6.6], [4.6, 6.6], [3.4, 8.5], [-3.4, 8.5]], -4.4, 12, .14, { wash: [6.8, .6, 0] });
 
   // The lower hull steps in toward a keel, completing the bird below deck.
@@ -643,7 +695,7 @@ export function createApproach(scene) {
   ]) add(name, new THREE.CylinderGeometry(radius, radius, height, 48), { at: [0, y, -12.4] });
   lamp(candle, new THREE.CylinderGeometry(3.06, 3.06, .05, 48, 1, true), { at: [0, -2.61, -12.4] });
   lamp(ice, new THREE.RingGeometry(1.95, 2.2, 48).rotateX(-Math.PI / 2), { at: [0, -2.51, -12.4] });
-  courier(0, -1.35, -12.3, 1, 0);
+  courier(0, -1.6, -12.3, 1, 0);
 
   // Runway. Slabs, joints and pools of light are drawn by its surface.
   box('deck', 15.7, .5, 54, 0, DECK - .25, 11, { wash: [0, 0, 1] });
@@ -681,7 +733,6 @@ export function createApproach(scene) {
       glow(x, -2.92, z, .75, flame, .3, phase);
     }
   }
-  glow(0, .2, -5, 9, flame, .09);
 
   function courier(x, y, z, scale, yaw) {
     const place = geometry => geometry.scale(scale, scale, scale).rotateY(yaw);

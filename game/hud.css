@@ -5,6 +5,9 @@
   pointer-events:none; user-select:none; -webkit-user-select:none; color:var(--paper)
 }
 #hud button {pointer-events:auto}
+/* Keep a dark keyline on both sides of the ice focus outline, even over sunlit
+   metal. The full five pixels fit between adjacent movement keys. */
+#hud button:focus-visible {outline-offset:1px; box-shadow:0 0 0 5px var(--night)}
 :root[data-backing="strong"] #hud {--plate:#020a12; --hair:#f3d9a8a8; --press:#0a2233}
 :root[data-hide~="keys"] #keys,:root[data-hide~="bearing"] #bearing,:root[data-hide~="slot"] #slot,
 :root[data-hide~="slab"] #slab,:root[data-hide~="detail"] #detail,:root:not([data-hide~="bearing"]) .range {display:none}
@@ -50,46 +53,41 @@
   position:absolute; top:2.9rem; left:-2.1rem; width:4.2rem; contain:strict; height:1.55rem; line-height:1.5rem; text-align:center;
   font-size:1.05rem; font-weight:560; color:var(--gold); border-radius:.2rem .2rem .5rem .5rem; border-top:0; font-variant-numeric:tabular-nums
 }
-#waypoint span::before {content:""; position:absolute; top:.72rem; border:.7rem solid transparent; opacity:0}
-#waypoint[data-side="left"] span::before {right:100%; margin-right:.3rem; border-right-color:var(--gold); border-left-width:0; opacity:1}
-#waypoint[data-side="right"] span::before {left:100%; margin-left:.3rem; border-left-color:var(--gold); border-right-width:0; opacity:1}
+#waypoint span::before {content:""; position:absolute; top:calc(50% - .6rem); border:.6rem solid transparent; opacity:0}
+#waypoint[data-side="left"] span::before {right:100%; margin-right:.2rem; border-right-color:var(--gold); border-left-width:0; opacity:1}
+#waypoint[data-side="right"] span::before {left:100%; margin-left:.2rem; border-left-color:var(--gold); border-right-width:0; opacity:1}
 
-/* Two sets of arcs lie on top of each other. Over a usable console the second
-   set turns into the gaps of the first, so the ring closes. */
+/* The two sets of arcs counter-rotate into a closed ring over a usable console.
+   The dark track stays wide enough to read against the bright deck and sky. */
 #reticle {position:absolute; left:50%; top:50%; width:3.4rem; height:3.4rem; margin:-1.7rem}
-#reticle svg {display:block; width:100%; height:100%; transition:transform .11s cubic-bezier(.2,1.5,.4,1)}
+#reticle svg {display:block; width:100%; height:100%; transition:transform .11s cubic-bezier(.18,.84,.32,1)}
 .ring {transform:rotate(22.5deg); transition:transform .11s ease-out; stroke-dasharray:1}
-.ring circle:first-child {stroke:var(--night); stroke-width:3.4; opacity:.6}
-.ring circle:last-child {stroke:var(--paper); stroke-width:1.3}
-.point {fill:#fff; stroke:var(--night); stroke-width:1.1; transition:transform .11s ease-out}
+.ring circle:first-child {stroke:var(--night); stroke-width:4.2; opacity:.88}
+.ring circle:last-child {stroke:var(--paper); stroke-width:1.55}
+.point {fill:#fff; stroke:var(--night); stroke-width:1.2; transition:transform .11s ease-out}
 .in-reach #reticle svg {transform:scale(1.32)}
-.in-reach .ring:nth-child(2) {transform:rotate(67.5deg)}
+.in-reach .ring:first-child {transform:rotate(0deg)}
+.in-reach .ring:nth-child(2) {transform:rotate(45deg)}
 .in-reach .ring circle:last-child {stroke:var(--gold); stroke-width:1.9}
 .in-reach .point {transform:scale(1.7); fill:var(--gold)}
 
 /* The objective's own mark, over the place itself. */
-#marker {position:absolute; left:0; top:0; width:2.3rem; height:2.3rem; margin:-1.15rem; display:grid; place-items:center; color:var(--gold); border-color:var(--gold); border-radius:.6rem; will-change:transform}
+#marker {position:absolute; left:0; top:0; width:2.3rem; height:2.3rem; margin:-1.15rem; display:grid; place-items:center; color:var(--gold); border-color:var(--gold); border-radius:.6rem; box-shadow:0 0 0 .1rem var(--night); will-change:transform}
 
 /* One event, once. The plate opens from its middle and leaves. */
 #slab {
-  grid-area:slab; justify-self:center; margin-top:.5rem; position:relative; max-width:94vw; display:flex; align-items:center; gap:1.1rem;
+  grid-area:slab; justify-self:center; margin-top:.5rem; position:relative; max-width:100%; display:flex; align-items:center; gap:1.1rem;
   padding:.55rem 2rem .6rem 1.2rem; color:var(--night); background:linear-gradient(#ffe6b4,#ffc76c);
   border-radius:1.5rem .3rem; corner-shape:bevel; box-shadow:0 0 0 .16rem var(--night),0 .9rem 2.4rem #000a;
   animation:strike .13s cubic-bezier(.1,.85,.3,1)
 }
-#slab strong {font-size:var(--signal); font-weight:680; line-height:1.05; letter-spacing:-.012em; white-space:nowrap}
-#slab::before,#slab::after {content:""; position:absolute; top:calc(50% - .08rem); width:min(16vw,15rem); height:.16rem; background:var(--gold); animation:draw .22s ease-out}
-#slab::before {right:calc(100% + .7rem); transform-origin:right}
-#slab::after {left:calc(100% + .7rem); transform-origin:left}
+#slab strong {font-size:var(--signal); font-weight:680; line-height:1.05; letter-spacing:-.012em; text-wrap:balance}
 #slab[data-tone="sealed"] {background:repeating-linear-gradient(115deg,#0000 0 .5rem,#06121e2b .5rem 1rem),linear-gradient(#ffb390,#ff8f5e)}
-#slab[data-tone="sealed"]::before,#slab[data-tone="sealed"]::after {background:repeating-linear-gradient(90deg,var(--copper) 0 .6rem,transparent .6rem 1rem)}
 #slab[data-holder="B"] {background:linear-gradient(#c4fbf8,#86e4e1)}
-#slab[data-holder="B"]::before,#slab[data-holder="B"]::after {background:var(--ice)}
 .sign {display:grid; place-items:center; width:3.3rem; height:3.3rem; flex:none; position:relative; color:var(--gold); background:var(--night); border-radius:.8rem; corner-shape:bevel}
 .sign .glyph {width:2.3rem; height:2.3rem}
 [data-tone="sealed"] .sign {color:var(--copper)}
 @keyframes strike {from {transform:scaleX(.62); opacity:0}}
-@keyframes draw {from {transform:scaleX(0)}}
 #event {position:absolute; width:1px; height:1px; margin:0; overflow:hidden; clip-path:inset(50%); white-space:nowrap}
 
 /* The shared report mark sits in the plate's dark seat. A frozen slot is behind
@@ -109,13 +107,13 @@
   display:grid; grid-template:"radio radio radio" auto "slab slab slab" auto ". . ." 1fr "mission use slot" auto/minmax(0,1fr) auto minmax(0,1fr);
   align-items:end; gap:.9rem 1.6rem
 }
-#mission {grid-area:mission; justify-self:start; max-width:min(100%,34rem); display:flex; align-items:center; gap:1rem; padding:.7rem 1.5rem .8rem .8rem; border-radius:1.2rem .3rem}
-#mark {display:grid; place-items:center; flex:none; width:4.4rem; height:4.4rem; color:var(--gold); background:linear-gradient(#17405a,#0b2436); border:1px solid var(--hair); border-radius:.9rem; corner-shape:bevel}
-#mark .glyph {width:3rem; height:3rem; stroke-width:1.3}
-#stage {font-size:1.05rem; line-height:1.25; color:var(--steel)}
-#stage b {color:var(--gold); font-weight:560}
-.range {white-space:nowrap}
-#goal {display:block; font-size:clamp(1.4rem,.75rem + 1.3vw,2.2rem); font-weight:600; line-height:1.1; margin:.04em 0 .12em; letter-spacing:-.004em}
+#mission {grid-area:mission; justify-self:start; max-width:min(100%,34rem); display:flex; align-items:center; gap:.8rem; padding:.7rem 1.1rem .75rem .75rem; border-radius:1.2rem .3rem}
+#mark {display:grid; place-items:center; flex:none; width:3.9rem; height:3.9rem; color:var(--gold); background:linear-gradient(#17405a,#0b2436); border:1px solid var(--hair); border-radius:.9rem; corner-shape:bevel}
+#mark .glyph {width:2.7rem; height:2.7rem; stroke-width:1.45}
+#stage {font-size:1.05rem; line-height:1.25; color:var(--steel); text-wrap:balance}
+#stage b {color:var(--gold); font-weight:560; white-space:nowrap}
+.range {white-space:nowrap; font-variant-numeric:tabular-nums}
+#goal {display:block; font-size:clamp(1.4rem,.75rem + 1.3vw,2.2rem); font-weight:600; line-height:1.1; margin:.06em 0 .12em; letter-spacing:-.004em; text-wrap:balance}
 #detail {display:block; font-size:1.1rem; line-height:1.3; color:#e9eae4; text-wrap:balance}
 .danger #mark {color:var(--copper); background:#241612; border-color:var(--copper)}
 .danger #stage b {color:var(--copper)}
@@ -131,8 +129,8 @@
 
 /* The pilot's own slot, never a saved one. Brass jaws hold the report, and they
    open once the slot is spent. */
-#slot {grid-area:slot; justify-self:end; display:flex; align-items:center; gap:1rem; padding:.7rem 1.5rem .7rem .8rem; border-radius:.3rem 1.2rem}
-.socket {position:relative; display:grid; place-items:center; width:4.4rem; height:4.4rem; flex:none; font-size:1.65rem; background:radial-gradient(#0a2233,#02070c); border:1px solid var(--hair); border-radius:.9rem; corner-shape:bevel; box-shadow:inset 0 .25rem .7rem #000}
+#slot {grid-area:slot; justify-self:end; display:flex; align-items:center; gap:.8rem; padding:.7rem 1.1rem .7rem .75rem; border-radius:.3rem 1.2rem}
+.socket {position:relative; display:grid; place-items:center; width:3.9rem; height:3.9rem; flex:none; font-size:1.45rem; background:radial-gradient(#0a2233,#02070c); border:1px solid var(--hair); border-radius:.9rem; corner-shape:bevel; box-shadow:inset 0 .25rem .7rem #000}
 .socket .report {font-size:1em}
 .socket::before {
   --in:23%;
@@ -142,7 +140,7 @@
 [data-status="spent"] .socket::before {--in:10%; filter:brightness(.7)}
 .reading {display:grid; line-height:1.1}
 .reading small {font-size:1.05rem; color:var(--steel)}
-.reading strong {font-size:1.85rem; font-weight:620; min-width:3.6em}
+.reading strong {font-size:1.85rem; font-weight:620; min-width:3.25em}
 
 /* Vega speaks in soft bars and Vesper through a slit, so the voice is clear without its colour. */
 .radio {--voice:var(--ice); display:flex; align-items:baseline; gap:.8em; padding:.5em 1.5em .55em 1.1em; font-size:1.2rem; line-height:1.35; color:#fff9ed}
@@ -162,20 +160,34 @@
 #radio {grid-area:radio; justify-self:center; max-width:min(100%,46rem); border-radius:.9rem .25rem}
 
 #hud.still *,#hud.still ::before,#hud.still ::after {transition:none; animation:none}
-body:has(dialog.vista[open]) :is(#bearing,.field,#marker,#reticle) {visibility:hidden}
 
 /* hud.js measures the display in rem and names the arrangement that fits, so a
    larger interface scale and a smaller window lead to the same place. */
 #pad {display:none}
 [data-fit~="mid"] #tools kbd {display:none}
-[data-fit~="mid"] #bearing {width:calc(100vw - 35rem)}
+/* A landscape notch can push the controls inward past the usual margin. */
+[data-fit~="mid"] #bearing {width:calc(100vw - max(35rem,2*var(--inset) + 30.4rem))}
+
+/* Spend the space between labels on their hit areas when keycaps are absent. */
+:is([data-fit~="pad"],[data-fit~="mid"]) #tools {
+  gap:.5rem; padding:0 .6rem;
+  button {min-width:44px; justify-content:center}
+  .has-logs::after {right:-.15rem; top:calc(50% - .95rem)}
+}
+[data-fit~="desk"][data-fit~="mid"] {
+  .field {column-gap:1rem}
+  #keys {gap:.4em; padding-inline:.65rem; font-size:1rem}
+  #mission {gap:.6rem; padding-inline:.55rem .8rem}
+  #mark {width:3.1rem; height:3.1rem}
+  #mark .glyph {width:2.1rem; height:2.1rem}
+}
 
 /* Touch, or a narrow window. */
 #hud[data-fit~="pad"] {--key:3.1rem}
 [data-fit~="pad"] :is(#tools kbd,#use kbd,#keys) {display:none}
-[data-fit~="pad"] #tools {gap:clamp(.55rem,4.2vw,1.1rem); padding:0 .9rem}
 [data-fit~="pad"] #tools button {font-size:1rem}
 [data-fit~="pad"] #use {justify-content:center; width:100%; padding:.4rem .9rem; font-size:1.1rem}
+[data-fit~="pad"] #use span {min-width:0; overflow-wrap:anywhere; text-wrap:balance}
 [data-fit~="pad"] #bottom {justify-self:end; max-width:100%}
 [data-fit~="pad"] #pad {--pad:clamp(48px,14.4vw,60px); grid-area:pad; display:grid; grid-template-columns:repeat(3,var(--pad)); gap:5px; justify-self:start}
 #pad button {padding:0; height:var(--pad); font-size:1.5rem; color:var(--paper); background:var(--press); border-color:#e6b66d8c; border-radius:.9rem; corner-shape:bevel}
@@ -197,7 +209,6 @@ body:has(dialog.vista[open]) :is(#bearing,.field,#marker,#reticle) {visibility:h
   #detail {font-size:1rem}
   #radio {font-size:1rem; padding:.4em .9em .45em .7em; gap:.6em}
   #slab {margin-top:.3rem; gap:.7rem; padding:.4rem 1.1rem .45rem .6rem; border-radius:1rem .25rem}
-  #slab::before,#slab::after {width:min(7vw,5rem)}
   .sign {width:2.5rem; height:2.5rem}
   .sign .glyph {width:1.8rem; height:1.8rem}
   .sign .report {font-size:1.25rem}
@@ -213,6 +224,9 @@ body:has(dialog.vista[open]) :is(#bearing,.field,#marker,#reticle) {visibility:h
   .field {top:calc(var(--safe) + 7.5rem); gap:.6rem .9rem; grid-template:"radio radio" auto "slab slab" auto ". ." 1fr "pad slot" auto "pad use" minmax(var(--key),auto) "mission mission" auto/auto minmax(0,1fr)}
   #slab {margin-top:1.4rem}
   #mission {justify-self:stretch}
+  /* Let the next caption line use the space below the speaker's name. */
+  #radio {display:block}
+  #radio b {margin-inline-end:.6em}
 }
 
 /* A phone on its side, a tablet, or a large interface scale. The objective moves
@@ -251,7 +265,6 @@ body:has(dialog.vista[open]) :is(#bearing,.field,#marker,#reticle) {visibility:h
   .field {row-gap:.35rem}
   .socket {width:2.3rem; height:2.3rem; font-size:.95rem}
   #slot {padding-block:.2rem}
-  #radio {flex-direction:column; gap:0}
   #use {font-size:1.05rem; padding-inline:.4rem}
   .radio b {line-height:1.15}
 }
@@ -259,7 +272,7 @@ body:has(dialog.vista[open]) :is(#bearing,.field,#marker,#reticle) {visibility:h
 /* The least room of all. The small lines give way, so speech, the record on the
    console and the reticle stay apart. */
 [data-fit~="tiny"] {
-  .insignia,#detail,.reading small span,#slab::before,#slab::after {display:none}
+  .insignia,#detail,.reading small span {display:none}
   .mast {justify-content:flex-end}
   .socket {width:2.3rem; height:2.3rem; font-size:.95rem}
   .reading strong {min-width:0}
@@ -276,6 +289,28 @@ body:has(dialog.vista[open]) :is(#bearing,.field,#marker,#reticle) {visibility:h
   #goal {font-size:1.05rem; line-height:1.12}
   #slot {gap:.45rem; padding-inline:.35rem .7rem}
 }
+/* On the narrowest phones, share one column between the prompt and the slot.
+   Even at 150%, the other column fits both the pad and “cancellation” whole. */
+[data-fit~="tiny"][data-fit~="tall"][data-fit~="slim"] {
+  #bearing {top:calc(var(--safe) + 50px)}
+  .field {
+    top:calc(var(--safe) + 50px + 3.95rem); gap:.2rem .3rem;
+    grid-template:"radio radio" minmax(0,1fr) "slab slab" auto "pad use" minmax(var(--key),auto) "mission slot" auto/minmax(0,1fr) fit-content(44%)
+  }
+  #radio {align-self:start; font-size:min(1rem,5.4vw); line-height:1.15; padding:.2em .55em}
+  #slab {gap:.4rem; padding:.2rem .6rem .2rem .3rem}
+  #slab strong {font-size:min(1.35rem,7.1vw)}
+  .sign {width:1.9rem; height:1.9rem}
+  .sign .glyph {width:1.45rem; height:1.45rem}
+  .sign .report {font-size:1rem}
+  #mission {padding:.35rem; border-radius:.65rem .25rem}
+  #goal {font-size:min(1.05rem,6vw); overflow-wrap:anywhere}
+  #slot {gap:.2rem; padding-inline:.2rem .3rem; border-radius:.25rem .6rem}
+  .socket {width:min(2.3rem,13vw); height:min(2.3rem,13vw); font-size:min(.95rem,5.35vw)}
+  .reading small {font-size:min(.9rem,6vw)}
+  .reading strong {font-size:min(1.2rem,6.7vw)}
+  #use {font-size:min(1.05rem,7vw); padding-inline:.2rem}
+}
 [data-fit~="tiny"][data-fit~="low"] {
   #waypoint b {display:none}
   .range {display:inline}
@@ -284,4 +319,25 @@ body:has(dialog.vista[open]) :is(#bearing,.field,#marker,#reticle) {visibility:h
   #mission {max-width:14.2rem; padding-inline:.55rem}
   #stage {font-size:.88rem}
   #goal {font-size:1rem}
+}
+/* In short landscape views the last row belongs to the hands. Captions grow
+   down from the scale, while the mission and event flank the sight above it. */
+[data-fit~="tiny"][data-fit~="low"][data-fit~="pad"] {
+  .field {
+    top:calc(var(--safe) + max(50px,2.7rem)); gap:4px 1vw;
+    grid-template:"radio radio radio radio radio radio" minmax(0,1fr)
+      "mission mission mission slab slab slab" auto "pad pad slot slot use use" auto/repeat(6,minmax(0,1fr))
+  }
+  #radio {display:block; font-size:min(.95rem,5.25vh); line-height:1.15; padding:.2em .55em}
+  #radio b {margin-inline-end:.5em}
+  #mission,#slab {max-width:calc(50vw - var(--inset) - 1.6rem)}
+  #mission {padding:.15rem .35rem}
+  #stage {font-size:min(.88rem,4.5vh); line-height:1.1}
+  #goal {font-size:min(1rem,5.5vh); margin:0}
+  #slab {justify-self:end; gap:.4rem; padding:.2rem .55rem .2rem .3rem}
+  #slab strong {font-size:min(1.3rem,6.8vh)}
+  #pad {--pad:clamp(44px,13.75vh,52px)}
+  #slot {justify-self:center; gap:.3rem; padding:.2rem .45rem}
+  .reading strong {font-size:1rem}
+  #use {font-size:1rem; padding-inline:.4rem}
 }

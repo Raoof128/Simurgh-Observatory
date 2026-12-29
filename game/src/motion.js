@@ -135,12 +135,13 @@ function buildGraph() {
 }
 
 // Run Dijkstra backwards from the goal, returning just the first visible bend.
-function route(start,goal) {
+function route(start,goal,player) {
   if (clear(start,goal)) return goal;
   const nodes = graph ??= buildGraph();
   for (const node of nodes) {
     node.cost = clear(node,goal) ? distance(node,goal) : Infinity;
-    node.done = false;
+    // An intermediate bend must not put Vega inside the pilot.
+    node.done = distance(node,player) < 2 * radius;
   }
   let next = null, best = Infinity;
   for (;;) {
@@ -170,8 +171,51 @@ const shoulders = [
 const positions = shoulders.concat([[.75, 0], [.65, -.38], [.35, -.68], [0, -.75]]);
 const angleDelta = a => Math.atan2(Math.sin(a), Math.cos(a));
 
+// Check both footprints at the closest point inside a pilot-relative segment.
+function crossesPilot(x, z, u, v) {
+  const dx = u - x, dz = v - z;
+  const along = -(x * dx + z * dz), length2 = dx * dx + dz * dz;
+  const cross = x * dz - z * dx;
+  return along > 0 && along < length2 && cross * cross < 4 * radius * radius * length2;
+}
+
+// The first chord stays clear even at contact since .70 * cos(pi/8)
+// exceeds the combined radii. Check the whole arc before committing
+// so a console beside the pilot cannot trap Vega in a repeated sidestep.
+const maxSpeed = 4.6, maxStepTime = .1;
+const turnCos = Math.cos(Math.PI / 8), turnSin = Math.sin(Math.PI / 8);
+function aroundPilot(p, target, player, separation, bend) {
+  const x = p.x - player.x, z = p.z - player.z;
+  const u = target.x - player.x, v = target.z - player.z;
+  if (separation < gap || !crossesPilot(x, z, u, v)) {
+    bend.turn = 0;
+    return target;
+  }
+  let s = bend.turn || (x * v < z * u ? -turnSin : turnSin);
+  for (let side = 0; side < 2; side++, s = -s) {
+    let a = x * .70 / separation, b = z * .70 / separation;
+    let px = p.x, pz = p.z;
+    for (let i = 0; i < 16; i++) {
+      const next = a * turnCos - b * s;
+      b = a * s + b * turnCos;
+      a = next;
+      const bx = player.x + a, bz = player.z + b;
+      if (sweep(px, pz, bx - px, bz - pz) < 1) break;
+      if (!i) { bend.x = bx; bend.z = bz; }
+      if (!crossesPilot(a, b, u, v) && sweep(bx, bz, target.x - bx, target.z - bz) >= 1) {
+        bend.turn = s;
+        return bend;
+      }
+      px = bx;
+      pz = bz;
+    }
+  }
+  // In a single-file aisle, leave room for one maximum step.
+  return separation < 2 * radius + maxSpeed * maxStepTime ? p : target;
+}
+
 export function createFollower(root) {
-  const p = root.position, goal = { x: 0, z: 0 }, candidate = { x: 0, z: 0 };
+  const p = root.position, goal = { x: 0, z: 0 }, candidate = { x: 0, z: 0, turn: 0 };
   const pilot = (root.userData ??= {}).pilot = { x: 0, y: 1.6, z: 0, looking: false };
   let lastX, lastZ, bearing, side = 1, waypoint, refresh = 0, lastGraph;
   let walking = 0, turnedAway = 0;
@@ -179,7 +223,7 @@ export function createFollower(root) {
   return function update(dt, player, yaw, talking, aspect = 1.78, greeting) {
     if (!(dt > 0) || !Number.isFinite(dt) || !Number.isFinite(yaw) ||
         !Number.isFinite(player?.x) || !Number.isFinite(player.z)) return 0;
-    dt = Math.min(dt, .1);
+    dt = Math.min(dt, maxStepTime);
     escapeLock(p);
     const stride = lastX == null ? 0 : Math.hypot(player.x - lastX, player.z - lastZ);
     lastX = pilot.x = player.x;
@@ -247,20 +291,21 @@ export function createFollower(root) {
     refresh -= dt;
     if (clear(p, goal)) waypoint = goal;
     else if (waypoint === goal || lastGraph !== graph || refresh <= 0 ||
-             (waypoint && distance(p, waypoint) < .02)) {
-      waypoint = route(p, goal);
+             (waypoint && (distance(p, waypoint) < .02 || distance(player, waypoint) < 2 * radius))) {
+      waypoint = route(p, goal, player);
       refresh = .28;
       lastGraph = graph;
     }
-    const d = waypoint ? distance(p, waypoint) : 0;
-    const dx = waypoint ? waypoint.x - p.x : 0, dz = waypoint ? waypoint.z - p.z : 0;
+    const step = waypoint && aroundPilot(p, waypoint, player, separation, candidate);
+    const d = step ? distance(p, step) : 0;
+    const dx = step ? step.x - p.x : 0, dz = step ? step.z - p.z : 0;
     const stop = waypoint === goal && visible ? (best === Infinity ? .75 : moving ? .001 : .035) : 0;
     let speed = 0;
-    if (d > stop && clear(p, waypoint)) {
+    if (d > stop && clear(p, step)) {
       // Include the engineer's pace. Pure easing lags by half a metre at a run.
       const pace = moving && stride < .55 ? stride / dt : 0;
-      speed = Math.min(4.6, (d - (best === Infinity && stop ? stop : 0)) / dt,
-        waypoint === goal ? d * 8 + pace : 4.6);
+      speed = Math.min(maxSpeed, (d - (best === Infinity && stop ? stop : 0)) / dt,
+        waypoint === goal ? d * 8 + pace : maxSpeed);
       p.x += dx * (speed * dt / d);
       p.z += dz * (speed * dt / d);
     }

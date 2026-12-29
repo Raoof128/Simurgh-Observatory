@@ -4,14 +4,14 @@
 #title {
   --span:min(96vw,98svh); --crown:8.5svh; --sheet:calc(var(--span)*1.755); --settle:.67; --rise:-2.4svh;
   --edge:max(4vw,20px,env(safe-area-inset-left),env(safe-area-inset-right));
-  --letter:min(16.4vw,29svh);
-  overflow:auto
+  --letter:min(15.3vw,26svh);
+  display:flex; flex-direction:column; overflow:auto
 }
 /* The painting opens close to the wings. As it dissolves the view draws back
    until the lit floor and both doors are in the picture, room and painting
    together, because the room is drawn to fit the same box. */
 .title-art,.title-view,.painting,#wings {position:absolute}
-.title-art {position:fixed; inset:0; background:#040d17; transition:opacity 2.4s ease-in-out,visibility 0s 2.4s}
+.title-art {position:fixed; inset:0; overflow:hidden; background:#040d17; transition:opacity 2.4s ease-in-out,visibility 0s 2.4s}
 .title-view {inset:0; transform-origin:50vw var(--crown); transition:transform 4.6s cubic-bezier(.45,.02,.2,1)}
 .live .title-art {opacity:0; visibility:hidden}
 .live:not(.steady) .title-view,.live.steady #wings {transform:translateY(var(--rise)) scale(var(--settle))}
@@ -28,55 +28,64 @@
 }
 /* The room is graded toward the painting, and only while the title shows. */
 body:has(#title.live:not([hidden])) #world {filter:contrast(1.12) saturate(1.2) brightness(1.06)}
-/* Shade for the small text only. The heavier one belongs to the painting,
-   whose lower half is busy, and leaves with it. */
+/* The floor is brightest just beneath the centre of the wings. Keep the
+   lettering readable there as the painting gives way to the room. */
 #title::before,.title-art::after {content:""; position:fixed; inset:0; pointer-events:none}
-#title::before {z-index:1; background:linear-gradient(#030b1499,transparent 13%),linear-gradient(transparent 66%,#030b1494 80%,#030b14d9 94%)}
+#title::before {z-index:1; background:linear-gradient(#030b1499,transparent 13%),linear-gradient(transparent 51%,#030b144d 61%,#030b1494 80%,#030b14d9 94%)}
 .title-art::after {background:linear-gradient(transparent 46%,#030b1466 60%,#030b14c7 80%)}
 .title-body {
-  position:relative; z-index:2; min-height:100%; display:grid; align-content:end; justify-content:center;
-  padding:4.5rem 0 max(4.4svh,14px,env(safe-area-inset-bottom))
+  position:relative; z-index:2; flex:1 0 auto; display:grid; align-content:end; justify-content:center;
+  padding:1rem 0 max(4.8svh,1.6rem,env(safe-area-inset-bottom))
 }
-/* The middle letter stands under the wings, whatever the letters beside it need. */
+/* The middle letter stands under the wings. A narrow brass edge follows
+   the ivory face, with the same direction of light as the launch key. */
 h1 {
   position:relative; left:calc(var(--letter)*.155); margin:0; width:max-content; white-space:nowrap;
-  font:400 var(--letter)/.86 Georgia,serif; letter-spacing:.085em; color:var(--paper)
+  font:400 var(--letter)/.86 Georgia,serif; letter-spacing:.105em; color:var(--paper);
+  text-shadow:0 -.005em #fffdf0,.003em .011em #b58b52,0 .024em .03em #01060ce6,0 .04em .14em #01060cb3
 }
-h1 span {
-  filter:drop-shadow(0 .015em .02em #01060ce6) drop-shadow(0 .03em .16em #01060cb3)
-}
-/* One line under the name, from the edge of the S to the edge of the H. */
+/* Let the controls move together onto a second line when the player's
+   text scale leaves too little space for the story beside them. */
 .title-row {
-  contain:inline-size; position:relative; left:calc(var(--letter)*.155); margin:1.6svh calc(var(--letter)*.115) 0 calc(var(--letter)*.055);
-  display:flex; align-items:center; justify-content:space-between; gap:2.4rem; text-shadow:0 1px 6px #020912
+  contain:inline-size; position:relative; left:calc(var(--letter)*.155); margin:2svh calc(var(--letter)*.135) 0 calc(var(--letter)*.055);
+  display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:1.1rem 2rem; text-shadow:0 1px 6px #020912
 }
-.title-story {min-width:0}
-.subtitle {margin:0; font:400 calc(var(--letter)*.3)/1 Georgia,serif; letter-spacing:.01em; white-space:nowrap; color:var(--gold)}
-#intro {margin:.55rem 0 0; max-width:27em; font-size:1.05rem; line-height:1.4; color:#e6eef1; text-wrap:balance}
-.title-start {position:relative; flex:none; display:flex; align-items:center; gap:1.1rem}
+.title-story {min-width:0; flex:1 1 max(17rem,var(--letter)*1.82)}
+.subtitle {margin:0; font:400 calc(var(--letter)*.3)/1 Georgia,serif; letter-spacing:.01em; color:var(--gold)}
+#intro {margin:.55rem 0 0; max-width:26em; font-size:1.1rem; line-height:1.38; color:#e6eef1; text-wrap:balance}
+.title-start {position:relative; max-width:100%; display:flex; flex-wrap:wrap; align-items:center; gap:.5rem 1.5rem}
 #enter {
-  display:flex; align-items:center; gap:.8em; min-height:4.1rem; padding:.7rem 1.9rem; white-space:nowrap;
+  display:flex; align-items:center; justify-content:center; gap:.8em; min-height:4.1rem; padding:.7rem 1.9rem; line-height:1.2;
   font-size:clamp(1.2rem,1.55vw,1.75rem); font-weight:620; letter-spacing:.005em; border-radius:1.1rem 3px
 }
+#enter:enabled {
+  box-shadow:inset 0 2px #fff7df,inset 0 -2px 2px #ae6b2980,0 0 0 1px #b5843d,0 4px 12px #0009
+}
+#enter:enabled:active {box-shadow:inset 0 3px 4px #75471766,inset 0 -1px #fff7df}
 .title-sign {width:1.25em; height:1.25em; flex:none; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round}
 .title-sign .inlay {fill:currentColor; stroke:none}
 #enter:focus-visible {outline:2px solid var(--paper); outline-offset:5px}
-#enter .title-sign {transition:transform .16s ease-out}
-#enter:enabled:hover .title-sign {transform:translateX(.25em)}
+@media(hover:hover) and (prefers-reduced-motion:no-preference) {
+  #title:not(.steady) #enter .title-sign {transition:transform .16s ease-out}
+  #title:not(.steady) #enter:enabled:hover .title-sign {transform:translateX(.25em)}
+}
 /* The main choice brightens. It never turns into a secondary button. */
 :is(#title,#cinema,#replay,#briefing) .prime:enabled:hover {background:linear-gradient(#fffaf0,#ffe1a6); color:#201608; border-color:#fff}
 #watch {
-  display:flex; white-space:nowrap; align-items:center; gap:.7em; min-height:4.1rem; padding:.5rem 0 .5rem .2rem;
+  display:flex; align-items:center; gap:.65em; min-height:3.5rem; padding:.4rem 0 .4rem .2rem;
   font-size:1.15rem; font-weight:520; color:var(--paper); background:none; border-color:transparent; box-shadow:none; text-shadow:0 1px 6px #020912
 }
 #watch .title-sign {box-sizing:content-box; padding:.62em .55em .62em .69em; width:1em; height:1em; border:1.5px solid #d9b67c; border-radius:50%}
 #watch small {font-size:.92em; margin-left:.35em; color:var(--steel); font-variant-numeric:tabular-nums}
 #watch:enabled:hover {background:none; border-color:transparent; color:var(--gold)}
 #watch:enabled:hover .title-sign {background:var(--gold); border-color:var(--gold); color:var(--night)}
-#status {position:absolute; top:100%; left:0; font-size:1.05rem; line-height:1.35; color:var(--paper); white-space:nowrap}
+#status {position:absolute; top:100%; left:0; font-size:1.05rem; line-height:1.35; color:var(--paper)}
 
 /* Small tools stay at the edge. The bars repeat what the word says. */
-.title-tools {position:absolute; z-index:3; top:var(--safe); right:var(--edge); display:flex; gap:1.6rem}
+.title-tools {
+  position:relative; z-index:3; flex:none; margin:var(--safe) var(--edge) 0;
+  display:flex; justify-content:flex-end; align-items:center; gap:1.6rem
+}
 .title-tools > * {
   display:flex; align-items:center; gap:.55em; min-height:44px; padding:0 .2em; border:0; background:none; box-shadow:none;
   font-size:1rem; font-weight:480; color:#e8eef0; text-decoration:none; text-shadow:0 1px 5px #020912
@@ -93,7 +102,7 @@ h1 span {
 [data-state=loading] #enter {opacity:1; color:var(--gold); background:#081a29; border-color:#c79a5a; box-shadow:none}
 [data-state=loading] #enter .title-sign {display:none}
 [data-state=loading] #enter::after {
-  content:""; width:1.25em; height:1.25em; background:currentColor; animation:bearing 6s linear infinite;
+  content:""; flex:none; width:1.25em; height:1.25em; background:currentColor; animation:bearing 6s linear infinite;
   clip-path:polygon(50% 0,57% 34%,83% 17%,66% 43%,100% 50%,66% 57%,83% 83%,57% 66%,50% 100%,43% 66%,17% 83%,34% 57%,0 50%,34% 43%,17% 17%,43% 34%)
 }
 @keyframes bearing {to {transform:rotate(360deg)}}
@@ -105,11 +114,11 @@ h1 span {
 }
 [data-state=unavailable] #status {position:static; max-width:19em; white-space:normal; text-wrap:pretty}
 .title-start #fixed {
-  display:flex; align-items:center; min-height:3.6rem; padding:.6rem 1.5rem; font-size:1.25rem; font-weight:620; white-space:nowrap; text-decoration:none;
+  display:flex; align-items:center; min-height:3.6rem; padding:.6rem 1.5rem; font-size:1.25rem; font-weight:620; text-align:center; text-decoration:none;
   color:#201608; background:linear-gradient(#ffeabe,#ffcd7e); border:1px solid #ffe8bb; border-radius:1rem 3px; corner-shape:bevel
 }
 
-#cinema {display:grid; grid-template-rows:minmax(0,1fr) auto; background:#02060b}
+#cinema {display:grid; grid-template:minmax(0,1fr) auto/minmax(0,1fr); overflow:auto; background:#02060b}
 #movie {width:100%; height:100%; object-fit:contain}
 /* Words and controls have their own shelf, so nothing covers the picture. */
 .cinema-deck {
@@ -124,23 +133,31 @@ h1 span {
 #skip {justify-self:end; white-space:nowrap}
 #cc {white-space:pre-line; text-align:center; text-wrap:balance; font-size:clamp(1.2rem,1.75vw,2.1rem); line-height:1.28; font-weight:480; color:#fffaf0}
 
+.steady[data-state=loading] #enter::after {animation:none}
 @media(prefers-reduced-motion:reduce) {
   [data-state=loading] #enter::after {animation:none}
-  #enter .title-sign {transition:none}
 }
+/* Keep the backing attached to the words when magnification moves them
+   higher than the fade at the foot of the picture. */
+[data-backing=strong] :is(.title-story,.title-start,.title-tools > *) {
+  background:var(--night); box-shadow:0 0 0 .45rem var(--night)
+}
+[data-backing=strong] #status {background:var(--night)}
 @media(max-width:760px) and (orientation:portrait) {
-  #title {--span:96vw; --crown:13svh; --letter:18.2vw; --settle:1; --rise:0}
-  #title::before {background:linear-gradient(#030b1499,transparent 12%),linear-gradient(transparent 48%,#030b14b8 66%,#030b14eb 78%)}
-  .title-body {justify-content:stretch; padding:clamp(24svh,100svh - 25rem,46svh) var(--edge) max(1.6svh,10px,env(safe-area-inset-bottom))}
-  h1 {left:0; letter-spacing:.03em; margin-left:-.05em}
+  #title {--span:96vw; --crown:13svh; --letter:calc((100vw - 2*var(--edge))/5.18); --settle:1; --rise:0}
+  #title::before {background:linear-gradient(#030b1499,transparent 12%),linear-gradient(transparent 48%,#030b148c 56%,#030b14b8 66%,#030b14eb 78%)}
+  .title-body {grid-template-columns:minmax(0,1fr); padding:20svh var(--edge) max(1.6svh,10px,env(safe-area-inset-bottom))}
+  h1 {left:0; letter-spacing:.065em; margin-left:-.05em}
   .title-row {contain:none; left:0; margin:1.2svh 0 0; flex-direction:column; align-items:stretch; gap:1.1rem}
+  .title-story {flex:none}
   .subtitle {font-size:10.4vw}
-  #intro {font-size:1.06rem; text-wrap:pretty}
-  .title-start {flex-direction:column; align-items:stretch; gap:.2rem}
-  #enter {justify-content:center; font-size:clamp(1.05rem,5.2vw,1.35rem); min-height:3.7rem; padding-inline:1rem}
+  #intro {font-size:1.06rem}
+  .title-start {flex-direction:column; align-items:stretch; gap:.45rem}
+  #enter {font-size:clamp(1.05rem,5.2vw,1.35rem); min-height:3.7rem; padding-inline:.75rem}
   #watch {align-self:center; min-height:3.2rem}
-  #status {position:static; min-height:1.4rem; text-align:center; white-space:normal}
-  .title-tools {left:var(--edge); justify-content:space-between}
+  #status {position:static; min-height:1.4rem; text-align:center}
+  .title-tools {gap:.65rem; justify-content:space-between}
+  .title-tools a {text-align:right}
   [data-state=unavailable] .title-start {gap:.9rem; padding:1.1rem}
   [data-state=unavailable] #status {max-width:none; text-align:left}
   .title-start #fixed {justify-content:center}
@@ -153,11 +170,14 @@ h1 span {
 /* An upright tablet has the height to give the name its own line. */
 @media(min-width:761px) and (orientation:portrait) {
   .title-row {flex-direction:column; align-items:start; gap:1.4rem}
+  .title-story {flex:none}
 }
 @media(max-height:500px) and (orientation:landscape) {
-  #title {--letter:min(15.5vw,31svh); --settle:.61; --rise:-5svh}
-  .title-body {padding-top:3rem}
-  .title-row {margin-right:calc(50% - 50vw + var(--edge) + var(--letter)*.155); gap:.9rem}
+  #title {--letter:min(15vw,25svh); --settle:.61; --rise:-5svh}
+  .title-body {grid-template-columns:minmax(0,1fr); padding-inline:var(--edge)}
+  h1 {justify-self:center}
+  .title-row {left:0; margin:1.5svh 0 0; gap:.55rem 1rem}
+  .title-story {flex-basis:15rem}
   .title-start {gap:.7rem}
   #intro {margin-top:.3rem; font-size:.94rem; line-height:1.3}
   #enter,#watch {min-height:3.1rem}
@@ -166,13 +186,23 @@ h1 span {
   #status {font-size:.95rem}
   [data-state=unavailable] .title-start {gap:1rem; padding:.7rem .8rem .7rem 1.1rem}
   .title-start #fixed {min-height:3rem; padding:.4rem 1rem; font-size:1.05rem}
-  .cinema-deck {min-height:4rem; padding-block:.4rem}
+  .cinema-deck {min-height:4rem; padding-top:.4rem; padding-bottom:max(.4rem,env(safe-area-inset-bottom))}
   #cinema button {min-height:44px; font-size:.95rem; padding:.4em .8em}
   #cc {font-size:1.1rem}
 }
 @media(max-height:500px) and (max-width:760px) and (orientation:landscape) {
-  .title-row {flex-direction:column; align-items:start; gap:.4rem}
-  .cinema-deck {gap:.7rem}
+  .title-row {gap:.4rem}
+}
+/* A narrow caption squeezed between the two controls would change the
+   height of the film with every line of dialogue. Give it two lines. */
+@media(min-width:761px) and (max-width:1100px),(max-width:760px) and (orientation:landscape) {
+  .cinema-deck {grid-template-columns:minmax(0,1fr) auto; gap:.4rem}
+  #cc {grid-column:1/-1; grid-row:1; min-height:2.56em; align-content:center}
+  .cinema-tools {flex-wrap:wrap}
+}
+@media(max-width:560px) {
+  .cinema-tools {flex-wrap:wrap}
+  #cinema button {white-space:normal; min-width:0; padding-inline:.65em}
 }
 @media(forced-colors:active) {
   .title-art,#title::before,h1 {forced-color-adjust:none}

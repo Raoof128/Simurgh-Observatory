@@ -4,6 +4,9 @@ import { CH, createMotion, present } from './mechanism.js';
 
 const TAU = Math.PI * 2;
 const { lerp, smoothstep } = THREE.MathUtils;
+// The deck prow clears the Main screen and the distant rail at standing height.
+// The larger exterior carving keeps its original proportions.
+const DECK_KEEL = 1.425, EXTERIOR_KEEL = 1.206;
 
 // Each row is a pair of joined cubics. Matching the x controls on the
 // leading and trailing edges keeps the pointed ends from folding over.
@@ -36,17 +39,22 @@ function cubic(values, t) {
 const sweep = (index, t) => -.155 - .042 * index - .115 * Math.sin(t * Math.PI) + .235 * t * t;
 
 // A point on the starboard feather. v runs from the leading to the trailing edge.
-function vane(index, t, v) {
+function vane(index, t, v, exterior = false) {
   const [span, crest, sole] = profiles[index];
   const top = cubic(crest, t), bottom = cubic(sole, t);
   const camber = (top - bottom) * (.24 * Math.sin(Math.PI * v) - .11 * v);
-  return [cubic(span, t), lerp(top, bottom, v), sweep(index, t) + camber];
+  // Move only the root control point on the lowest glass blade. The cubics
+  // still meet at the same tangent and all landing points stay in place.
+  const rise = !exterior && index === profiles.length - 1
+    ? (DECK_KEEL - EXTERIOR_KEEL) * Math.max(0, 1 - 2 * t) ** 3 : 0;
+  return [cubic(span, t), lerp(top, bottom, v) + rise, sweep(index, t) + camber];
 }
 
 // The rail climbs through each gate. Both gates turn toward the spine, so a
 // report on the rail has to cross the shutter plane to reach its receiver.
 const SLOPE = Math.atan(.57), CS = Math.cos(SLOPE), SN = Math.sin(SLOPE);
 const TOE = .66, GATE = .74;
+const OPEN_RADIUS = .306, CAM_RATE = 2.35;
 const railY = u => 1.867 + .57 * u;
 const gateY = railY(GATE) + .1;
 const RECEIVER = 1.471, WELL = .1353;
@@ -288,16 +296,16 @@ const surroundings = /* glsl */`
     float dawn = mood.x, sunward = max(dot(d, SUN), 0.);
     vec3 limb = mix(vec3(.14, .30, .80), vec3(.40, .70, 1.32), min(1., dawn * 2.));
     limb = mix(limb, vec3(2.1, 1.12, .46), dawn * sunward * sunward);
-    vec3 orbit = vec3(.003, .005, .013) + vec3(.012, .045, .10) * smoothstep(.05, -.35, d.y) * (.3 + .9 * dawn);
+    vec3 orbit = vec3(.003, .005, .013) + vec3(.012, .045, .10) * smoothstep(-.05, .35, -d.y) * (.3 + .9 * dawn);
     orbit += limb * lobe(d.y + .02, w) * keep;
     orbit += vec3(1., .55, .22) * (.12 + 1.1 * dawn) *
       (pow(sunward, mix(220., 7., soft)) * mix(13., 2.2, soft) + .34 * pow(sunward, 4.));
-    vec3 cabin = vec3(.010, .011, .016) + vec3(.105, .060, .030) * smoothstep(0., -.9, d.y);
+    vec3 cabin = vec3(.010, .011, .016) + vec3(.105, .060, .030) * smoothstep(0., .9, -d.y);
     cabin += vec3(.34, .235, .15) * smoothstep(-.42, .75, d.y + .35 * d.x);
     cabin += vec3(1.75, 1.06, .56) * keep * lobe(length(d.xy - vec2(0., .1)) - .64, w) * (.30 + .70 * smoothstep(-.75, .7, d.y));
     cabin += vec3(.95, .52, .24) * keep * lobe(abs(d.x) - .9, w + .05) * lobe(d.y, .4);
     cabin *= mix(vec3(1.), vec3(.50, .19, .12), mood.y);
-    return mix(cabin, orbit, smoothstep(.1 + w, -.1 - w, d.z));
+    return mix(cabin, orbit, smoothstep(-.1 - w, .1 + w, -d.z));
   }`;
 
 // Area of a thin line inside one pixel. Lines dim as they shrink, never crawl.
@@ -372,7 +380,7 @@ const metalPattern = /* glsl */`
       // The carved feather: a gilt shaft with barbs swept toward the tip, drawn
       // by fraction of its length and chord.
       float along = clamp(cut.x, 0., 1.), off = abs(cut.y - .36);
-      float flank = smoothstep(.02, .05, off) * smoothstep(.10, .15, cut.y) * smoothstep(.97, .92, cut.y);
+      float flank = smoothstep(.02, .05, off) * smoothstep(.10, .15, cut.y) * smoothstep(-.97, -.92, -cut.y);
       float barb = comb(along * 46. - off * 11., .24) * flank * (1. - .5 * along);
       float shaft = inked(cut.y - .36, .020 * (1. - along) + .003, max(fwidth(cut.y), 1e-5));
       diffuseColor.rgb = mix(diffuseColor.rgb * (1. - .42 * barb), leaf * 1.15, shaft * .85);
@@ -388,6 +396,7 @@ function alloy(uniforms, { exterior = false, iris = false } = {}) {
   material.onBeforeCompile = shader => {
     shader.uniforms.mood = uniforms.mood;
     shader.uniforms.aperture = uniforms.aperture;
+    if (iris) shader.uniforms.level = uniforms.level;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', /* glsl */`#include <common>
         attribute vec3 finish;
@@ -396,13 +405,32 @@ function alloy(uniforms, { exterior = false, iris = false } = {}) {
         #ifdef IRIS
           attribute vec4 blade;
           uniform vec2 aperture;
+          #ifdef USE_SHADOWMAP
+            uniform vec2 level[${CHANNELS}];
+            varying float railSpill;
+          #endif
           // Leaf, position across it, position along it, and drop of the lip.
-          vec3 leafAt(float across, float along, float drop, float open) {
-            float r = mix(open, .336, along);
-            float turn = 2.35 * (r - open) + .7 * (r - .336);
-            float a = turn + (blade.x + across) * .7853982;
-            float rise = smoothstep(0., .13, r) * (.0075 - .013 * across) + .010 * (1. - r / .336);
-            return vec3(r * cos(a), r * sin(a), rise - drop);
+          vec3 leafAt(float open, out vec3 n) {
+            float r = mix(open, .336, blade.z), v = blade.y;
+            float turn = ${CAM_RATE.toFixed(3)} * (r - open) + .7 * (r - .336);
+            float a = turn + (blade.x + v) * .7853982;
+            vec2 radius = vec2(cos(a), sin(a)), tangent = vec2(-radius.y, radius.x);
+            // A 2.5 mm crown rolls the cabin reflection over each closing leaf.
+            // It tapers to nothing at the pupil, where all eight tips must meet.
+            float t = min(r / .13, 1.), roll = t * t * (3. - 2. * t);
+            // The overlap beyond v=1 stays flat. The crown and centre lift
+            // together must fit inside the 12.9 mm half-gap at the rail.
+            float face = min(v, 1.);
+            float crown = .0075 - .013 * v + .010 * face * (1. - face);
+            float slope = -.013 + .010 * (1. - 2. * face) * step(v, 1.);
+            float rise = roll * crown + .007 * (1. - r / .336);
+            // Differentiate the swept surface here instead of sampling two
+            // neighbouring vertices, which also keeps the normals on the lip.
+            vec3 along = vec3(radius + tangent * r * ${(CAM_RATE + .7).toFixed(3)},
+              6. * t * (1. - t) * crown / .13 - .007 / .336);
+            vec3 across = vec3(tangent * r * .7853982, roll * slope);
+            n = normalize(cross(along, across) + vec3(0., 0., 1e-7));
+            return vec3(r * radius, rise - blade.w);
           }
         #endif`)
       .replace('#include <beginnormal_vertex>', /* glsl */`
@@ -413,12 +441,16 @@ function alloy(uniforms, { exterior = false, iris = false } = {}) {
         #ifdef IRIS
           float hand = position.x < 0. ? -1. : 1.;
           float open = hand < 0. ? aperture.x : aperture.y;
-          vec3 leafPoint = leafAt(blade.y, blade.z, blade.w, open);
-          vec3 leafAcross = leafAt(blade.y + .02, blade.z, blade.w, open) - leafPoint;
-          vec3 leafAlong = leafAt(blade.y, blade.z + .02, blade.w, open) - leafPoint;
-          objectNormal = cross(leafAlong, leafAcross);
-          objectNormal = normalize(objectNormal + vec3(0., 0., 1e-7));
+          vec3 leafPoint = leafAt(open, objectNormal);
           float cosToe = ${Math.cos(TOE).toFixed(6)}, sinToe = ${Math.sin(TOE).toFixed(6)} * hand;
+          #ifdef USE_SHADOWMAP
+            // Where the near strip ends at the shutter cut, in the leaf plane.
+            // The moving metal picks up its light only as it passes that point.
+            float railX = .015 / sinToe;
+            vec2 offset = leafPoint.xy - vec2(railX, .57 * abs(railX) * cosToe - .1);
+            float catchLight = 1. / (1. + 195. * dot(offset, offset));
+            railSpill = (hand < 0. ? level[2].x : level[0].x) * catchLight * catchLight;
+          #endif
           mat3 facing = mat3(cosToe, 0., sinToe, 0., 1., 0., -sinToe, 0., cosToe);
           objectNormal = facing * objectNormal;
         #endif`)
@@ -432,6 +464,9 @@ function alloy(uniforms, { exterior = false, iris = false } = {}) {
       .replace('#include <common>', `#include <common>
         varying vec3 vFinish, vRest;
         varying vec2 vPanel;
+        #if defined(IRIS) && defined(USE_SHADOWMAP)
+          varying float railSpill;
+        #endif
         ${surroundings}
         ${drafting}`)
       .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
@@ -446,6 +481,9 @@ function alloy(uniforms, { exterior = false, iris = false } = {}) {
           reflectedLight.directSpecular = mix(reflectedLight.directSpecular, own * glint, .88 * metalnessFactor) / (1. + .9 * glint);
           float wash = dot(reflectedLight.directDiffuse, weigh);
           reflectedLight.directDiffuse = mix(reflectedLight.directDiffuse, diffuseColor.rgb / max(dot(diffuseColor.rgb, weigh), .001) * wash, .6) / (1. + 1.2 * wash);
+          #if defined(IRIS) && defined(USE_SHADOWMAP)
+            reflectedLight.indirectSpecular += railSpill * mix(vec3(.038, .18, .32), vec3(.21, .064, .021), mood.y);
+          #endif
         #endif`)
       .replace('#include <lights_fragment_maps>', /* glsl */`
         #ifdef EXTERIOR
@@ -490,7 +528,7 @@ function emitters(uniforms) {
         dash = mix(dash, .62, smoothstep(.015, .04, px));
         // A report carries a brighter length of rail with it.
         float wake = runs.y * exp(-abs(strip.x - runs.x) / .055);
-        vec3 light = tint * (lit.x * mix(1., mix(.07, 1.15, dash), lit.y) + wake * 1.8);
+        vec3 light = tint * lit.x * (mix(1., mix(.07, 1.15, dash), lit.y) + wake * 1.8);
         light = mix(light, vec3(light.b * .55, light.b * .13, light.b * .045), mood.y * .86);
         gl_FragColor = vec4(light, 1.);
         #include <tonemapping_fragment>
@@ -504,21 +542,48 @@ function emitters(uniforms) {
 // is filtered on both sides by a narrow transparent margin. Refraction shifts
 // the far edge against the near one instead of paying for a transmission pass.
 function glass(uniforms) {
+  // The brass collars stay put as the shutter cam takes up each feather.
+  const hinges = profiles.map((_, index) => {
+    const [x, y] = vane(index, .036, .5);
+    return `vec2(${x.toFixed(6)}, ${y.toFixed(6)})`;
+  });
   return new THREE.ShaderMaterial({
     uniforms, transparent: true, premultipliedAlpha: true, depthWrite: false,
     side: THREE.DoubleSide, forceSinglePass: true,
     vertexShader: /* glsl */`
       attribute vec4 form;
       uniform vec2 breath;
+      #ifdef USE_SHADOWMAP
+        uniform vec2 aperture;
+        uniform vec3 mood, hold;
+        const vec2 hinge[${hinges.length}] = vec2[](${hinges.join(', ')});
+      #endif
       varying vec2 panel;
       varying vec4 edge;
       varying vec3 eye, axis, place;
       void main() {
-        vec3 p = position;
-        p.z += breath.y * uv.x * uv.x * sin(breath.x * .62 + floor(form.w) * .74);
+        vec3 p = position, n = normal;
+        float ripple = breath.y * sin(breath.x * .62 + floor(form.w) * .74);
+        #ifdef USE_SHADOWMAP
+          // The upper pinions fold first. Each wing follows only its own
+          // shutter. Both return to the surveyed perches before the flock lands.
+          bool port = form.w >= 8.;
+          float hand = port ? -1. : 1., pinion = floor(form.w) - (port ? 8. : 0.);
+          float shut = 1. - (port ? aperture.x : aperture.y) / ${OPEN_RADIUS.toFixed(3)};
+          float draw = smoothstep(0., .8, max(shut, port ? hold.y : hold.z) - .04 * pinion);
+          float free = 1. - smoothstep(3., 7., mood.z);
+          ripple *= free;
+          float angle = hand * (1.6 * ripple - (.047 - .005 * pinion) * draw * free);
+          vec2 pivot = hinge[int(pinion)] * vec2(hand, 1.);
+          float c = cos(angle), s = sin(angle);
+          mat2 turn = mat2(c, s, -s, c);
+          p.xy = pivot + turn * (p.xy - pivot);
+          n.xy = turn * n.xy;
+        #endif
+        p.z += ripple * uv.x * uv.x;
         vec4 mv = modelViewMatrix * vec4(p, 1.);
         eye = -mv.xyz;
-        axis = normalMatrix * normal;
+        axis = normalMatrix * n;
         place = (modelMatrix * vec4(p, 1.)).xyz;
         panel = uv;
         edge = form;
@@ -572,7 +637,7 @@ function glass(uniforms) {
         vec2 star = vec2(s, c) / .044;
         float px = max(length(fwidth(star)) * .7, 1e-4);
         float etch = clamp((.026 - abs(khatam(fract(star) - .5) - .3535)) / px + .5, 0., 1.);
-        etch = mix(etch, .08, smoothstep(.2, .6, px)) * smoothstep(.40, .08, t);
+        etch = mix(etch, .08, smoothstep(.2, .6, px)) * smoothstep(-.40, -.08, -t);
 
         // Lapis to ice for the whole shift. Sunrise crosses the wings from the
         // Sun's side only after dawn passes .7, so gold belongs to the ending.
@@ -705,8 +770,8 @@ function ivoryFeather(index) {
   for (let i = 0; i <= columns; i++) {
     const t = i / columns;
     sections.forEach((v, j) => {
-      const p = vane(index, t, v), k = vertices.length / 3;
-      if (j > 10) p[2] -= .4 * Math.sin(Math.PI * v) * (vane(index, t, 0)[1] - vane(index, t, 1)[1]);
+      const p = vane(index, t, v, true), k = vertices.length / 3;
+      if (j > 10) p[2] -= .4 * Math.sin(Math.PI * v) * (vane(index, t, 0, true)[1] - vane(index, t, 1, true)[1]);
       vertices.push(...p);
       uv.push(t, v);
       colors.push(...trim[j].toArray());
@@ -752,7 +817,25 @@ function stock(outline, from, to, cutFrom = false, cutTo = false) {
 }
 const box = (h, z, back, low = -h) => [[low, back], [h, back], [h, z], [low, z]];
 
-function wing(add, lamp) {
+// The outer race drives the roots of all eight iris leaves. Four porcelain
+// shoes make the rotation legible against the stationary engraved inner race.
+function driveRace() {
+  const parts = [], pitch = TAU / 8, gap = .004 / .353;
+  const profile = [[.362,.050],[.362,.059],[.359,.062],[.348,.062],[.3455,.059],[.3455,.050]];
+  for (let i = 0; i < 8; i++) {
+    const start = i * pitch + gap / 2, arc = pitch - gap;
+    for (let j = 1; j < profile.length; j++) {
+      const face = j === 3 && !(i % 2) ? ivory : j === 2 ? machined : satin;
+      parts.push([face, turned([profile[j-1], profile[j]], 10, start, arc)]);
+    }
+    for (const [skin, bolt] of screw(.3533, 0, .0623, .0045)) {
+      parts.push([skin, bolt.rotateZ((i + .5) * pitch)]);
+    }
+  }
+  return parts;
+}
+
+function wing(add, lamp, exterior) {
   const turn = geometry => geometry.rotateY(-TOE).translate(GATE, gateY, 0);
 
   // Rail: a machined channel between two brass guide wires.
@@ -763,8 +846,16 @@ function wing(add, lamp) {
     run(machined, box(.021, -.046, -.064));
     run(night, box(.030, .0112, .004));
     for (const h of [-.0385, .0385]) run(brass, circle(6, (c, s) => [h + .0040*c, .0098 + .0040*s]));
-    lamp(stock(box(.0046, .0150, .008), from, to, a, b), 0xc4f0ff, channel);
-    lamp(stock(box(.0125, .0130, .008), from, to, a, b), 0x1f86c8, channel);
+    // Both lengths of stock share the report's distance from the spine.
+    // A local UV restarts the wake at the far side of the shutter cut.
+    for (const [h, z, color] of [[.0046,.0150,0xc4f0ff],[.0125,.0130,0x1f86c8]]) {
+      const strip = stock(box(h, z, .008), from, to, a, b);
+      const { position, uv } = strip.attributes;
+      for (let i = 0; i < position.count; i++) {
+        uv.setX(i, position.getX(i) * CS + (position.getY(i) - railY(0)) * SN);
+      }
+      lamp(strip, color, channel);
+    }
   }
   for (let i = 0; i < 26; i++) {
     const u = .16 + i * .044;
@@ -788,12 +879,13 @@ function wing(add, lamp) {
   ring(satin, [[.384,-.094],[.398,-.086],[.402,-.076],[.402,.034],[.398,.042],[.392,.045]], 56);
   ring(gold, bead(.3855, .064, .0190, -62, 198, 11));
   ring(night, [[.3685,.062],[.366,.050],[.3105,.050]]);
+  // The exterior sculpture is frozen open. The deck mounts these same parts
+  // in the moving batch, clear of the fixed gold and the engraved bed.
+  if (exterior) fit(driveRace(), turn);
   const gap = .0024 / .335, plate = TAU / 8 - gap;
   for (let i = 0; i < 8; i++) {
     const from = i * TAU / 8 + gap / 2;
-    facets(satin, [[.3610,.050],[.3610,.0598],[.3592,.0616],[.3473,.0616],[.3455,.0598],[.3455,.0560]], 10, from, plate);
     facets(satin, [[.3215,.0560],[.3215,.0598],[.3199,.0614],[.3146,.0614],[.3130,.0598],[.3130,.050]], 10, from, plate);
-    fit(screw(.3533, 0, .0618), g => turn(g.rotateZ((i + .5) * TAU / 8)));
   }
   const field = turned([[.3455,.0566],[.3215,.0566]], 80), fieldUv = field.attributes.uv;
   for (let i = 0; i < fieldUv.count; i++) fieldUv.setXY(i, fieldUv.getX(i) * 88 * .024, (.5 - fieldUv.getY(i)) * .024);
@@ -805,7 +897,7 @@ function wing(add, lamp) {
   ring(brass, bead(.3060, -.082, .0060, 130, 340, 4), 56);
   ring(satin, [[.311,-.088],[.372,-.090]], 56);
   ring(gold, bead(.374, -.090, .0125, 178, 388, 5), 56);
-  // Lugs clamp the barrel behind each gap in the face.
+  // Lugs clamp the fixed barrel.
   for (let i = 0; i < 8; i++) {
     const a = TAU * i / 8 + TAU / 32;
     add(satin, turn(chamfer(.017, .040, .112, .003).translate(.4035, 0, -.021).rotateZ(a)));
@@ -817,14 +909,14 @@ function wing(add, lamp) {
   facets(satin, [[.414,-.038],[.442,-.038],[.448,-.032],[.448,.032],[.442,.038],[.414,.038],[.414,-.038]], 48, -arc/2, arc);
   add(brass, turn(turned(bead(.4458, .0358, .0024, -60, 150, 3), 48, -arc/2, arc)));
   for (const side of [-1, 1]) {
-    const boss = (skin, r, d, z) => add(skin, turn(new THREE.CylinderGeometry(r, r, d, 28)
-      .rotateX(Math.PI/2).translate(side*.431, 0, z)));
-    boss(satin, .046, .150, -.004);
-    boss(brass, .0466, .0028, .0640);
-    boss(night, .0375, .0020, .0716);
-    boss(satin, .0340, .0100, .0730);
-    add(brass, turn(new THREE.RingGeometry(.0215, .0238, 28).translate(side*.431, 0, .0784)));
-    boss(night, .0090, .0010, .0782);
+    // A stepped bearing with a recessed hex drive and a proud brass bevel.
+    const boss = (skin, profile, n = 24) => add(skin, turn(turned(profile, n).translate(side*.431, 0, 0)));
+    boss(satin, [[.001,-.079],[.046,-.079],[.046,.064]]);
+    boss(brass, [[.046,.064],[.041,.069],[.038,.069]]);
+    boss(night, [[.038,.069],[.038,.065],[.030,.065]]);
+    boss(machined, [[.030,.065],[.030,.074],[.025,.079],[.013,.079]]);
+    boss(satin, [[.016,.0788],[.011,.0788],[.011,.073]], 6);
+    add(night, turn(new THREE.CircleGeometry(.012, 6).translate(side*.431, 0, .073)));
   }
   add(satin, chamfer(.150, .058, .29, .006).translate(GATE, 1.914, -.055));
   add(night, chamfer(.146, .004, .284, .001).translate(GATE, 1.9445, -.055));
@@ -894,7 +986,7 @@ function wing(add, lamp) {
     const socket = (skin, from, to, point, bulge, grow) => add(skin, loft(Array.from({ length: 4 }, (_, i) =>
       circle(14, (c, s) => {
         const v = .5 - .5 * c * grow, lip = Math.max(0, 1 - c*c);
-        const p = vane(index, lerp(from, to + point * lip, i / 3), v);
+        const p = vane(index, lerp(from, to + point * lip, i / 3), v, exterior);
         return [p[0], p[1], p[2] + s * bulge * (1 - .25 * i / 3)];
       })), true));
     socket(satin, .0, .036, .030, .018, 1.16);
@@ -902,9 +994,10 @@ function wing(add, lamp) {
   }
 }
 
-function spine(add, lamp) {
-  add(satin, slab([[0,1.225],[-.170,1.83],[-.128,2.215],[.128,2.215],[.170,1.83]], -.155, .19, .010));
-  add(satin, slab([[0,1.30],[-.143,1.84],[-.108,2.192],[.108,2.192],[.143,1.84]], -.176, .020, .004));
+function spine(add, lamp, tip) {
+  const rise = tip - EXTERIOR_KEEL;
+  add(satin, slab([[0,1.225 + rise],[-.170,1.83],[-.128,2.215],[.128,2.215],[.170,1.83]], -.155, .19, .010));
+  add(satin, slab([[0,1.30 + rise],[-.143,1.84],[-.108,2.192],[.108,2.192],[.143,1.84]], -.176, .020, .004));
   // Service side: a recessed cover, four fasteners and one row of vents.
   const rear = (skin, geometry) => add(skin, geometry.rotateY(Math.PI).translate(0, 0, -.1808));
   rear(night, hairline(square(.186, .290), square(.182, .286)).translate(0, 2.01, 0));
@@ -920,7 +1013,7 @@ function spine(add, lamp) {
     geometry.computeVertexNormals();
     add(skin, geometry);
   };
-  const keel = [0,1.206,.030], ridge = [0,1.822,.196];
+  const keel = [0,tip,.030], ridge = [0,1.822,.196];
   for (const s of [-1, 1]) {
     const edge = [s*.142,1.845,.048], turnBy = points => s < 0 ? points : points.reverse();
     facet(satin, turnBy([keel, ridge, edge]));
@@ -928,12 +1021,23 @@ function spine(add, lamp) {
       const p = [0,1,2].map(i => keel[i]*a + ridge[i]*b + edge[i]*c);
       return [p[0] + s*lift*.75, p[1], p[2] + lift*.65];
     };
-    const field = (skin, k, lift) => facet(skin, turnBy([inset(1-2*k-.06, k+.03, k+.03, lift),
-      inset(k, 1-2*k, k, lift), inset(k, k, 1-2*k, lift)]));
-    field(night, .092, .0012);
-    field(lapis, .102, .0018);
+    // A folded porcelain cheek stands off the keel on a dark gasket. Its
+    // ridge catches the cabin light even with the centre rail parked.
+    const field = (k, lift) => [inset(1-2*k-.06, k+.03, k+.03, lift),
+      inset(k, 1-2*k, k, lift), inset(k, k, 1-2*k, lift)];
+    facet(night, turnBy(field(.074, .0012)));
+    facet(lapis, turnBy(field(.092, .0018)));
+    const foot = field(.126, .0019), cap = field(.147, .009);
+    for (let i = 0; i < 3; i++) {
+      const j = (i + 1) % 3;
+      facet(i === 0 ? brass : machined, turnBy([foot[i], foot[j], cap[j], cap[i]]));
+    }
+    const crest = inset(.26, .42, .32, .021);
+    facet(ivory, turnBy([cap[0], cap[1], crest]));
+    facet(ivory, turnBy([cap[1], cap[2], crest]));
+    facet(ivory, turnBy([cap[2], cap[0], crest]));
     facet(satin, turnBy([edge, ridge, [0,1.845,.2], [s*.146,1.845,.06]]));
-    facet(satin, turnBy([keel, edge, [s*.150,1.85,-.10], [0,1.206,-.02]]));
+    facet(satin, turnBy([keel, edge, [s*.150,1.85,-.10], [0,tip,-.02]]));
   }
   add(brass, loft([[...keel, .0022], [...ridge, .0042]].map(([x, y, z, r]) => circle(8, (c, q) => [x + c*r, y, z + q*r])), true));
 
@@ -955,8 +1059,12 @@ function spine(add, lamp) {
   }
   add(night, new THREE.PlaneGeometry(.1060, .1200).translate(0, 2.133, .1590));
   add(night, new THREE.PlaneGeometry(.0440, .2000).translate(0, 1.966, .1590));
-  lamp(new THREE.BoxGeometry(.196, .006, .003).rotateZ(Math.PI/2).translate(0, 1.966, .1640), 0xc4f0ff, 4);
-  lamp(new THREE.BoxGeometry(.196, .016, .003).rotateZ(Math.PI/2).translate(0, 1.966, .1630), 0x1f86c8, 4);
+  for (const [w, z, color] of [[.006,.1640,0xc4f0ff],[.016,.1630,0x1f86c8]]) {
+    const strip = new THREE.BoxGeometry(w, .196, .003).translate(0, 1.966, z);
+    const { position, uv } = strip.attributes;
+    for (let i = 0; i < position.count; i++) uv.setX(i, position.getY(i) - 1.868);
+    lamp(strip, color, 4);
+  }
   // Finial over the crown.
   add(satin, slab([[-.128,2.218],[-.070,2.238],[-.030,2.243],[0,2.292],[.030,2.243],[.070,2.238],[.128,2.218]], -.030, .125, .006));
   add(brass, new THREE.PlaneGeometry(.250, .0024).translate(0, 2.2290, .1014));
@@ -990,7 +1098,8 @@ function dais(add, lamp) {
   disc(satin, .21, .044, .426);
   // A narrow shaft ties the levitating keel to the concentric emitters.
   lamp(new THREE.CylinderGeometry(.007,.025,.185,12).translate(0, .539, 0), 0x6fdcff, 5);
-  lamp(new THREE.CylinderGeometry(.0022,.005,.575,8).translate(0, .915, 0), 0x3f9fce, 5);
+  const base = .6275;
+  lamp(new THREE.CylinderGeometry(.0022,.005,DECK_KEEL - base,8).translate(0, (DECK_KEEL + base) / 2, 0), 0x3f9fce, 5);
 }
 
 // Eight leaves per gate, posed in the vertex shader from one number each. The
@@ -1028,6 +1137,7 @@ function shutters() {
 // while a transition runs.
 function movers(material) {
   const shapes = {
+    race: driveRace(),
     report: [
       [ivory, new THREE.CapsuleGeometry(.0345, .078, 7, 22).rotateZ(Math.PI/2)],
       ...[-.0365, .0365].map(x => [brass, new THREE.CylinderGeometry(.0354, .0354, .0050, 24, 1, true).rotateZ(Math.PI/2).translate(x, 0, 0)]),
@@ -1093,7 +1203,7 @@ export function createInstrument(scene, { exterior = false } = {}) {
   const runner = Array.from({ length: CHANNELS }, () => new THREE.Vector3());
   const uniforms = {
     mood: { value: new THREE.Vector3(.5, 0, 0) },
-    aperture: { value: new THREE.Vector2(.306, .306) },
+    aperture: { value: new THREE.Vector2(OPEN_RADIUS, OPEN_RADIUS) },
     breath: { value: new THREE.Vector2() },
     level: { value: level }, runner: { value: runner },
     hold: { value: new THREE.Vector3() },
@@ -1112,7 +1222,7 @@ export function createInstrument(scene, { exterior = false } = {}) {
     list.push(plain);
   };
   const half = [], halfLight = [];
-  wing(gather(half), beam(halfLight));
+  wing(gather(half), beam(halfLight), exterior);
   if (exterior) for (let i = 0; i < profiles.length; i++) half.push(ivoryFeather(i));
   for (const part of half) metal.push(mirrored(part), part);
   for (const part of halfLight) {
@@ -1120,7 +1230,7 @@ export function createInstrument(scene, { exterior = false } = {}) {
     port.attributes.channel.array.fill(part.attributes.channel.getX(0) + 2);
     light.push(port, part);
   }
-  spine(gather(metal), beam(light));
+  spine(gather(metal), beam(light), exterior ? EXTERIOR_KEEL : DECK_KEEL);
   if (!exterior) dais(gather(metal), beam(light));
   for (const x of [-GATE, GATE]) for (const [key, side] of [['A', -1], ['B', 1]]) {
     const at = geometry => geometry.translate(x + side*.1120, 1.9, .1171);
@@ -1149,6 +1259,8 @@ export function createInstrument(scene, { exterior = false } = {}) {
     panes.push(mirrored(pane), pane);
   }
   const feathers = new THREE.Mesh(collect(panes), glass(uniforms));
+  feathers.geometry.computeBoundingSphere();
+  feathers.geometry.boundingSphere.radius += .10; // Include the sweep of the longest tip.
   const leaves = new THREE.Mesh(shutters(), alloy(uniforms, { iris: true }));
   root.add(leaves, feathers);
   const { batch, make } = movers(alloy(uniforms));
@@ -1157,6 +1269,7 @@ export function createInstrument(scene, { exterior = false } = {}) {
   // Hosts: port wing, starboard wing, then the spine with its single inbox.
   const hosts = [-1, 1, 0].map(sign => ({
     sign, motion: createMotion(),
+    race: sign ? make('race') : null,
     reports: [...(sign ? 'ABC' : 'AB')].map(key => [make('report'), make('tag' + key)]),
     latch: make('latch'), stamps: ['A', 'B'].map(key => make('stamp' + key)),
     lids: sign ? [0,1,2].map(() => make('lid')) : [make('lid')],
@@ -1173,25 +1286,41 @@ export function createInstrument(scene, { exterior = false } = {}) {
     batch.setMatrixAt(id, matrix.compose(at.set(x, y, z), spin, scale.setScalar(size)));
   }
 
-  function poseWing({ sign, reports, latch, stamps, lids, bead }, value) {
+  // Level the plate outside the rim before pressing it flush into the well.
+  // Driving both strokes from the recorded drop also reverses them on rewind.
+  function press(id, drop, x, y, bed, tilt, size) {
+    const feed = 1 - smoothstep(drop, .04, .52);
+    const stroke = 1 - smoothstep(drop, .48, .94);
+    const height = .080 * feed * size;
+    put(id, x - height * Math.sin(tilt), y + height * Math.cos(tilt),
+      bed + size * (.0052 + .104 * stroke + .037 * feed), tilt, -.64 * feed, size * smoothstep(drop, 0, .35));
+  }
+
+  function poseWing({ sign, reports, latch, stamps, lids, bead, race, host }, value) {
     const tilt = sign * SLOPE, port = sign < 0 ? 0 : 1;
-    const rail = (id, u, a, h, z, rz = 0, rx = 0, size = 1) =>
-      put(id, sign * (u + a*CS - h*SN), railY(u) + a*SN + h*CS, z, tilt + sign*rz, rx, size);
-    uniforms.aperture.value.setComponent(port, lerp(0, .306, value[CH.gate]));
+    const aperture = OPEN_RADIUS * value[CH.gate];
+    uniforms.aperture.value.setComponent(port, aperture);
+    // Match leafAt at the fixed outer radius. Both shutters turn in their
+    // local front plane, then toe in toward the spine.
+    const phase = sign < 0 ? TAU / 8 : 0; // Mirror the porcelain shoes at rest.
+    angles.set(0, -sign * TOE, phase + CAM_RATE * (OPEN_RADIUS - aperture), 'YXZ');
+    batch.setMatrixAt(race, matrix.compose(at.set(sign * GATE, gateY, 0), spin.setFromEuler(angles), scale.setScalar(1)));
     // The port wing is a mirror image, so its latch turns over with it.
     const open = 1.62 * (1 - value[CH.latch]);
     const flip = sign < 0 ? Math.PI : 0;
-    angles.set(0, flip, 0);
     batch.setMatrixAt(latch, matrix.compose(at.set(sign * (.5 - .095*SN), railY(.5) + .095*CS, .075),
       spin.setFromEuler(angles.set(0, flip, SLOPE + open, 'YXZ')), scale.setScalar(1)));
     put(bead, sign * GATE + value[CH.counter] * .064, 1.9, lerp(.104, .124, value[CH.shown]));
+    // A rewind must conceal the snapshot on its first frame. Even an open,
+    // unstamped well would disclose a final Empty result on a pending lane.
+    const pending = host.mode === 'evidence' && host.receipt === 'Pending';
     for (let i = 0; i < 3; i++) {
       // Wells read A, B, C from left to right on both wings.
-      const a = sign * (i - 1) * WELL, lift = value[CH.lids + i];
-      rail(lids[i], RECEIVER, a, .0725, .066, 0, -2.55 * lift);
+      const a = sign * (i - 1) * WELL, lift = pending ? 0 : value[CH.lids + i];
+      const x = sign * (RECEIVER + a*CS), y = railY(RECEIVER) + a*SN;
+      put(lids[i], x - sign * .0725*SN, y + .0725*CS, .066, tilt, -2.55 * lift);
       if (i > 1) continue;
-      const drop = value[CH.stamps + i], up = 1 - drop;
-      rail(stamps[i], RECEIVER, a, .17 * up, .030 + .13 * up, 0, -.7 * up, smoothstep(drop, 0, .35));
+      press(stamps[i], pending ? 0 : value[CH.stamps + i], x, y, .0138, tilt, 1);
     }
     const run = runner[port ? 0 : 2];
     run.set(0, 0, 0);
@@ -1199,14 +1328,18 @@ export function createInstrument(scene, { exterior = false } = {}) {
       const s = value[CH.travel + i], clear = value[CH.clear + i];
       const u = s < 1 ? lerp(.13, DETENT, s) : s < 2 ? lerp(DETENT, MOUTH, s - 1) : lerp(MOUTH, 1.35, s - 2);
       const size = smoothstep(s, .02, .22) * (1 - smoothstep(s, 2.5, 2.95));
-      const lift = smoothstep(clear, 0, .45), swing = smoothstep(clear, .3, 1);
-      const x = sign * lerp(u - .05*SN*lift, POCKET[0], swing), y = lerp(railY(u) + .06*lift, POCKET[1], swing);
-      const z = .075 + .075 * lift * (1 - swing) + .012 * swing;
+      // Lift clear of the detent, arc over the latch, then lower into the
+      // pocket. One recorded coordinate drives the reverse stroke as well.
+      const lift = smoothstep(clear, 0, .30), swing = smoothstep(clear, .24, .78);
+      const seat = smoothstep(clear, .70, 1);
+      const x = sign * lerp(u, POCKET[0], swing);
+      const y = lerp(railY(u), POCKET[1], swing) + .21 * swing * (1 - swing);
+      const z = .075 + .084 * lift - .072 * seat;
       put(reports[i][0], x, y, z, sign * lerp(SLOPE, TILT, swing), 0, size);
-      put(reports[i][1], x, y, z + .0355, 0, 0, size);
-      if (size > .1 && !clear) {
+      put(reports[i][1], x, y, z + .0355 * size, 0, 0, size);
+      if (size > .1 && lift < 1) {
         run.x = u / CS;
-        run.y = size;
+        run.y = size * (1 - lift);
       }
     }
     // Light stops at a shut gate, so a closed path is dark on its far side.
@@ -1223,16 +1356,17 @@ export function createInstrument(scene, { exterior = false } = {}) {
     const open = .74 * (1 - value[CH.latch]);
     put(latch, -.078, 1.846, .198, Math.PI/2 + open, 0, small * active);
     put(bar, .054, 2.026, .176, lerp(Math.PI, Math.PI/2, value[CH.gate]), 0, active);
+    const run = runner[4].set(0, 0, 0);
     for (let i = 0; i < 2; i++) {
-      const drop = value[CH.stamps + i], up = 1 - drop;
-      put(stamps[i], 0, 2.133 + .15*up, .170 + .11*up, 0, -.7*up, .86 * smoothstep(drop, 0, .35));
+      press(stamps[i], value[CH.stamps + i], 0, 2.133, .159, 0, .86);
       const s = value[CH.travel + i], clear = value[CH.clear + i];
       const y = s < 1 ? lerp(1.85, 1.922, s) : s < 2 ? lerp(1.922, 2.045, s - 1) : lerp(2.045, 2.13, s - 2);
       const size = small * smoothstep(s, .1, .8) * (1 - smoothstep(s, 2.4, 2.9));
       const lift = smoothstep(clear, 0, .45), swing = smoothstep(clear, .3, 1);
       const x = .163 * swing, z = .205 + .06 * lift * (1 - swing) - .058 * swing;
       put(reports[i][0], x, lerp(y, 1.768, swing), z, Math.PI/2 - 1.0 * swing, 0, size);
-      put(reports[i][1], x, lerp(y, 1.768, swing), z + .0355*small, 0, 0, size);
+      put(reports[i][1], x, lerp(y, 1.768, swing), z + .0355 * size, 0, 0, size);
+      if (size > .1 && !clear) run.set(y - 1.868, size * active, 0);
     }
     level[4].set(active * value[CH.glow] * .95 + .05, value[CH.dash]);
   }

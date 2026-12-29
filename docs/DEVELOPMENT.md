@@ -30,6 +30,56 @@ Test before rebuilding. The suite compares the checked-in bundle and its licence
 
 The game source uses ES modules. The fixed-view model also supports CommonJS tests and loads as a classic script in the browser. Keep the module declaration scoped to `game/src`. Both editions depend on files in `plan`. Keep the directory intact when distributing the game.
 
+## Rebuilding the star key
+
+The standard build uses the checked-in [sector mesh](../game/src/detent-mesh.js). To change its geometry, install Marmor 0.8.0 and edit the [bezel profile](../tools/atelier/detent.marmor). Run these commands from the repository root.
+
+```sh
+npm ci --prefix tools/atelier --ignore-scripts
+npm --prefix tools/atelier run bake
+node --test tests/key-bezel.test.cjs
+npm run build
+npm test
+```
+
+The export validates two local GLBs. [The key assembly](../game/src/key-bezel.js) repeats a 30° sector twelve times, using the same angular samples at each seam. A second [45° sector](../game/src/compass-mesh.js) forms the eight flutes under the cockpit compass. Both consoles add the brass to their existing geometry batches. The game reads no external models.
+
+## Rebuilding the lunar surfaces
+
+The normal build uses the checked-in data. To change the source grids, put the four linked files from [Credits](../THIRD_PARTY.md#earth-imagery) together in a local directory. Keep the original filenames. The Earth files are the 1280 × 640 preview JPEGs. The Moon uses the 2048 × 1024 colour JPEG and 5760 × 2880 unsigned TIFF. Both tools check the file digests before decoding. Use ImageMagick 7 with `magick` on the path.
+
+```sh
+node tools/moon/bake.mjs /path/to/grids
+node tools/moon/home.mjs /path/to/grids
+```
+
+Regenerate the [lunar lighting](../game/src/lunar-bake.js) after editing the static hardware, terrain or sun direction. This only needs the two npm installations. The tool traces 32 rays per corner of each box face. If the order or transforms change, the renderer skips the affected batch of corner shading until the next bake.
+
+The same command projects sunlight and contact under the fixed hardware. The game combines these masks with the shadows of individual stones. If a layout changes or a run of pixels is incomplete, it projects the hardware again at load time. The test compares every channel against a fresh projection, including the deck normals.
+
+The map uses the [outpost dimensions](../game/src/lunar-site.js) and an elevation trace from the landing rose. The bake samples 113 directions across the north wall. The test casts rays on both sides of each recorded height to check the drawing against the terrain.
+
+The [visibility calculation](../tools/atelier/visibility.mjs) also checks the entire area a pilot can reach on foot. It skips triangles buried under the deck, facing away from every possible eye position or hidden behind a ridge. It tests a three-metre ceiling so it has room above the eye and the survey lens. The renderer keeps all the original triangles for ray queries and cameras beyond the deck. Rebuild the bake if you change the terrain grid, deck or lighting direction.
+
+```sh
+npm ci --prefix tools/atelier --ignore-scripts
+npm --prefix tools/atelier run shade
+node --test tests/lunar-bake.test.cjs tests/moon-relief.test.cjs tests/survey.test.cjs
+npm run build
+npm test
+```
+
+## Reproducing the rover switch
+
+With the atelier dependencies installed, run the [click generator](../tools/atelier/rover-switch.mjs) without arguments to check its 2,908 samples in memory. The following commands also create two listening copies in a fresh directory. The generator and encoder refuse to overwrite an existing output. The original MP3 was encoded with FFmpeg 9.1.
+
+```sh
+out=$(mktemp -d)
+node tools/atelier/rover-switch.mjs "$out/rover.wav"
+ffmpeg -nostdin -n -threads 1 -i "$out/rover.wav" -map_metadata -1 -c:a libmp3lame -b:a 128k -ar 48000 -ac 1 -threads 1 "$out/rover.mp3"
+cmp "$out/rover.mp3" game/assets/detent.mp3
+```
+
 ## Browser tests
 
 Use Python 3.10 or newer in an isolated environment. The examples below use a POSIX shell. On Windows, create the environment with `py -m venv .venv` and activate it in Command Prompt with `.venv\Scripts\activate.bat`. Browser installation is a development step. Gameplay and the campaign checks use local files.

@@ -1,0 +1,64 @@
+/* The lens borrows the live deck. Its controls never enter the picture. */
+#panel[data-view="survey"] {
+  overflow:hidden; background:none; container-type:inline-size;
+  header {
+    position:absolute; inset:0 0 auto; min-height:0; gap:.6rem; padding-bottom:1rem;
+    border:0; background:linear-gradient(#010812ed, #010812ab 55%, transparent);
+    pointer-events:none; color:var(--paper); text-shadow:0 1px 4px black
+  }
+  #heading,#place {
+    position:static; clip-path:none; width:auto; height:auto; margin:0;
+    font-size:1.15rem; font-weight:500; outline:none
+  }
+  #place {display:flex; flex:none; color:var(--gold)}
+  #place svg {width:1.7rem; height:1.7rem}
+  #views,#comms {display:none}
+  #close {margin-left:auto; pointer-events:auto; padding:0 .32rem}
+  #content {max-width:none; padding:0; color:var(--white)}
+  .viewfinder {position:absolute; inset:0; cursor:grab; touch-action:none; user-select:none}
+  .viewfinder:active {cursor:grabbing}
+  .lens-strip {
+    display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap-reverse;
+    gap:.65rem; position:absolute; inset:auto 0 0; pointer-events:none;
+    padding:2rem var(--inset) max(1rem,env(safe-area-inset-bottom));
+    background:linear-gradient(transparent,#010812bf 36%,#010812f5)
+  }
+  .lens-strip span {font-size:var(--note); text-shadow:0 1px 4px black; text-wrap:balance}
+  .lens-strip div {
+    display:flex; justify-content:center; align-items:stretch; flex-wrap:wrap; gap:6px;
+    pointer-events:auto
+  }
+  .lens-strip button {min-width:44px; padding:.4em .8em; line-height:1.2}
+  .lens-strip button:is(:first-child,:nth-child(3)) {font-size:1.35rem; padding:0 .35em}
+  .lens-strip button:nth-child(2) {font-variant-numeric:tabular-nums; min-width:4.3em}
+  .lens-strip [aria-pressed="true"] {background:#153647; color:var(--ice); border-color:var(--ice); text-decoration:underline}
+  &[data-clear] {
+    header,.lens-strip {visibility:hidden}
+    /* Keep a focus target in the modal for H, Tab, P and Escape. */
+    #heading {position:absolute; visibility:visible; clip-path:inset(50%)}
+    .viewfinder:not(:active) {cursor:none}
+  }
+}
+@container (width < 50rem) {
+  #panel[data-view="survey"] .lens-strip {justify-content:center; text-align:center}
+}
+@container (width < 27rem) {
+  #panel[data-view="survey"] {
+    #close kbd {display:none}
+    .lens-strip {padding-inline:max(10px,env(safe-area-inset-left),env(safe-area-inset-right))}
+    .lens-strip button {padding-inline:.4em}
+  }
+}
+@container (width < 19rem) {
+  #panel[data-view="survey"] {
+    #place {display:none}
+    .lens-strip div {max-width:11rem}
+    .lens-strip button {padding-block:.25em}
+  }
+}
+@media (max-height:26rem) {
+  #panel[data-view="survey"] .lens-strip {padding-bottom:max(6px,env(safe-area-inset-bottom)); gap:6px}
+}
+@media (forced-colors:active) {
+  #panel[data-view="survey"] :is(header,.lens-strip) {background:Canvas; color:CanvasText; text-shadow:none}
+}

@@ -61,15 +61,18 @@ export function createPreferences({
   storage = () => globalThis.localStorage,
   contrast = globalThis.matchMedia?.('(prefers-contrast: more)').matches,
 } = {}) {
-  const prefs = { scale: 1, backing: contrast ? 'strong' : 'soft', hide: [], ...recall(storage) };
+  // Saving sound or size must not turn a device contrast default into a permanent override.
+  const choices = recall(storage);
+  const prefs = { scale: 1, backing: contrast ? 'strong' : 'soft', hide: [], ...choices };
   dress(root, prefs);
   return {
     ...prefs,
     get: key => prefs[key],
     set(change) {
-      Object.assign(prefs, clean(change));
+      Object.assign(choices, clean(change));
+      Object.assign(prefs, choices);
       dress(root, prefs);
-      keep(storage, prefs);
+      keep(storage, choices);
     },
   };
 }
@@ -135,6 +138,7 @@ const keys = [
   [['V'], 'Turn to your objective'],
   [['M'], 'Open or close the map'],
   [['L'], 'Open or close the log'],
+  [['P'], 'Open or close the survey lens on foot'],
   [['Esc'], 'Pause, or close a screen'],
   [['←', '→'], 'Step through the gate records'],
 ];
@@ -199,15 +203,21 @@ function preview(parent, room) {
     // the room is drawn once more and copied in the same turn.
     room() {
       room.draw();
-      if (room.canvas.width && room.canvas.height) {
-        plate.getContext('2d').drawImage(room.canvas, ...cover(room.canvas, plate), 0, 0, plate.width, plate.height);
+      if (!room.canvas.width || !room.canvas.height) return;
+      try {
+        const context = plate.getContext('2d');
+        context?.drawImage(room.canvas, ...cover(room.canvas, plate), 0, 0, plate.width, plate.height);
+        plate.hidden = !context;
+      } catch {
+        // Even if the browser denies the snapshot, the live text sample still works.
+        plate.hidden = true;
       }
     },
     refresh: () => sample(source, copy),
   };
 }
 
-export function renderSettings(content, { prefs, audio, sound, resume, restart, detail, motion, room }) {
+export function renderSettings(content, { prefs, audio, sound, resume, restart, detail, motion, room, survey }) {
   const screen = part('div', 'folio settings', '', content);
   const { words, actions } = lead(screen, {
     title: 'Shift paused', detail: 'Your progress lasts until you restart or reload.',
@@ -215,6 +225,7 @@ export function renderSettings(content, { prefs, audio, sound, resume, restart, 
   // It stands with the title, so it is in view at every size without a scroll.
   part('p', 'fine', 'Fictional incident. Vega and Vesper use scripted dialogue and synthetic voices. Replay their messages in the Log under Radio history.', words);
   press(actions, 'prime', resume, 'Resume');
+  if (survey) press(actions, '', survey, 'Survey lens').setAttribute('aria-keyshortcuts', 'P');
   press(actions, '', restart, 'Restart…');
 
   const board = part('div', 'board', '', screen);
@@ -227,7 +238,7 @@ export function renderSettings(content, { prefs, audio, sound, resume, restart, 
 
   const view = {};
   const look = group(left, 'Picture');
-  explain(look.set, 'Low draws fewer pixels, with no sun shadows.',
+  explain(look.set, 'Low draws fewer pixels and skips live sun shadows.',
     lever(look.top, 'Detail', false, ['High', 'Low'], () => !detail.low(), () => {
       detail.toggle();
       prefs.set({ detail: detail.low() ? 'low' : 'high' });

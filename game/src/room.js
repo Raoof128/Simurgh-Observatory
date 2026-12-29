@@ -107,7 +107,7 @@ function hallMaterial(uniforms) {
         // and the ceiling star gains one lamp a second, from the window round.
         float welcome(vec3 p) {
           if (homing <= 0. || p.y < 5.3) return 0.;
-          float crown = step(p.z, -6.44) * step(5.3, p.y) * (1. - step(3.6, abs(p.x)));
+          float crown = step(p.z, -6.44) * (1. - step(3.6, abs(p.x)));
           float star = step(length(p.xz + vec2(0., 1.)), 2.0) * step(6., p.y);
           float turn = fract(atan(p.x, -1. - p.z) / 6.2831853 + .03125);
           float due = mix(1.5 * abs(p.x), floor(turn * 16.), star);
@@ -138,10 +138,12 @@ function hallMaterial(uniforms) {
         lamps += (.15 + .4 * arrived) * max(dot(way.yz, over), 0.) / (.05 + dot(over, over)) * step(vPlace.z, -6.44) *
                  step(5.3, at.y) * (1. - smoothstep(2.9, 4.6, at.x));
         lamps += .16 * arrived * step(6., at.y) * step(vPlace.z, 1.5) * step(-3.2, vPlace.z);
-        vec3 glass = vec3(-.42 * vPlace.x, 2.1 - vPlace.y, -8.9 - vPlace.z);
+        // The bright patch of sky sits to port. Keep the aperture broad,
+        // but let its reflection pick out the opposite edges of the vault.
+        vec3 glass = vec3(-1.3 - .42 * vPlace.x, 2.1 - vPlace.y, -8.9 - vPlace.z);
         float span = dot(glass, glass);
         vec3 fill = vec3(1., .43, .1) * lamps * service * 3.;
-        fill += skylight * max(dot(way, glass), 0.) / sqrt(span) * 30. / (14. + span);
+        fill += skylight * max(dot(way, glass), 0.) * inversesqrt(span) * (30. / (14. + span));
         fill += bounce * (.5 - .5 * way.y) * (1. - smoothstep(-2., 6., vPlace.z));
         float threshold = vPlace.z + 3.72;
         fill += vec3(1.1, .07, .012) * siren * smoothstep(-.1, .5, -way.z * sign(threshold)) / (1. + 3. * threshold * threshold);
@@ -522,6 +524,24 @@ export function createRoom(scene) {
     for (const s of [-1, 1]) front.strap(gold, polygon(4, .1, s * 3.16, 0), true, lift, .024, .03);
   }
 
+  // Recess the diffuser behind a folded lip. The glass sits 35 mm proud of
+  // the panel, at the light position used by the floor reflection.
+  function footlight(batch, place, halfWidth, halfHeight) {
+    const rim = (extra, depth) => {
+      const w = halfWidth + extra, h = halfHeight + extra;
+      return [place(-w, -h, depth), place(w, -h, depth), place(w, h, depth), place(-w, h, depth)];
+    };
+    const base = rim(.033, 0), lip = rim(.014, .046), glass = rim(0, .035);
+    // Use the panel normal even on the short, steep ends of the hood.
+    const origin = place(0, 0, 0), axis = place(0, 0, 1).map((v, i) => v - origin[i]);
+    for (let i = 0; i < 4; i++) {
+      const j = (i + 1) % 4;
+      batch.face(bronze, base[i], base[j], lip[j], lip[i], axis, [.45, .45, 1, 1]);
+      batch.face(gold, lip[i], lip[j], glass[j], glass[i], axis, [1, 1, .55, .55]);
+    }
+    batch.face(amber, ...glass, axis);
+  }
+
   function sill() {
     front.box(slate, -7.5, 7.5, 0, .284, -8.1, -7.57, 'bk');
     front.box(steel, -7.5, 7.5, .262, .312, -8.12, -7.545, 'k');
@@ -529,8 +549,7 @@ export function createRoom(scene) {
     for (let i = -6; i <= 6; i++) {
       const x = i * 1.18;
       front.box(graphite, x - .55, x + .55, .055, .235, -7.57, -7.525, 'kb');
-      front.box(bronze, x - .16, x + .16, .1, .18, -7.525, -7.5, 'k');
-      front.box(amber, x - .132, x + .132, .122, .158, -7.5, -7.485, 'k');
+      footlight(front, (u, v, d) => [x + u, .14 + v, -7.525 + d], .12, .022);
     }
     // Thin rails leave the horizon visible from standing eye height.
     for (const [height, radius, m, sides] of [[.99, .038, gold, 20], [.923, .016, bronze, 8], [.48, .017, steel, 8]]) {
@@ -687,20 +706,43 @@ export function createRoom(scene) {
     bow.strip(recess, near.slice(0, 26), far.slice(0, 26), .5);
   }
 
-  // Coffered web between two ribs, with a purlin that hides the cove lamps.
+  // Long octagonal coffers echo the crown. The narrower end points toward
+  // the glass, with a steel return facing the window at the other end.
+  const blueEnamel = paint(0x102b49, .26, .38);
   function vault(batch, from, to, columns, rows) {
+    const down = [0, -1, 0];
     for (const [l, r] of columns) for (let j = 0; j < rows; j++) {
-      const n = from + (to - from) * j / rows, f = from + (to - from) * (j + 1) / rows;
-      const corner = (x, z, up = 0) => [x, web(x) + up, z];
-      const ring = (inset, up) => [corner(l + inset, n + inset, up), corner(r - inset, n + inset, up),
-        corner(r - inset, f - inset, up), corner(l + inset, f - inset, up)];
-      const steps = [[ring(0, 0), ring(.1, 0), graphite, 1], [ring(.1, 0), ring(.114, .004), gold, .8],
-        [ring(.114, .004), ring(.15, .06), slate, .8], [ring(.15, .06), ring(.24, .06), graphite, .7],
-        [ring(.24, .06), ring(.27, .11), slate, .5]];
-      for (const [outer, inner, m, shade] of steps) {
-        for (let k = 0; k < 4; k++) batch.face(m, outer[k], outer[(k + 1) % 4], inner[(k + 1) % 4], inner[k], [0, -1, 0], shade);
+      const start = from + (to - from) * j / rows, end = from + (to - from) * (j + 1) / rows;
+      function ring(inset, up) {
+        const corner = (x, z) => [x, web(x) + up, z];
+        const a = l + inset, b = r - inset, u = start + inset, v = end - inset;
+        // A parallel inset shortens each 45 degree cut. The outer row is
+        // square so its eight vertices meet the adjacent webs without gaps.
+        const trim = (2 - Math.SQRT2) * inset;
+        const tip = inset ? .56 - trim : 0, heel = inset ? .32 - trim : 0;
+        const tipX = inset ? tip : .4, heelX = inset ? heel : .4;
+        return [
+          corner(a, u + tip), corner(a + tipX, u), corner(b - tipX, u), corner(b, u + tip),
+          corner(b, v - heel), corner(b - heelX, v), corner(a + heelX, v), corner(a, v - heel),
+        ];
       }
-      batch.face(slate, ...ring(.27, .11), [0, -1, 0], .8);
+      let outer = ring(0, -.036);
+      for (const [inset, up, m, low, high] of [
+        [.092, -.036, graphite, .68, 1], [.114, -.03, gold, 1, .84],
+        [.216, .088, steel, .9, .4], [.24, .122, recess, .6, .22],
+      ]) {
+        const inner = ring(inset, up);
+        for (let k = 0; k < 8; k++) {
+          const next = (k + 1) % 8;
+          batch.face(m, outer[k], outer[next], inner[next], inner[k], down, [low, low, high, high]);
+        }
+        outer = inner;
+      }
+      // Shade the two folded sides into the reveal, leaving the centre clear.
+      const [a, b, c, d, e, f, g, h] = outer;
+      batch.face(blueEnamel, a, b, g, h, down, [.28, .43, .86, .42]);
+      batch.face(blueEnamel, b, c, f, g, down, [.43, .43, .86, .86]);
+      batch.face(blueEnamel, c, d, e, f, down, [.43, .28, .42, .86]);
     }
     const y = web(5.85);
     batch.box(graphite, 5.74, 5.98, y - .2, y + .12, from, to, 'tfk');
@@ -843,19 +885,39 @@ export function createRoom(scene) {
     const a = 1.98, b = 3.66;
     stern.face(recess, [8.4, 0, a], [8.4, 0, b], [8.4, 3.2, b], [8.4, 3.2, a], [-1, 0, 0]);
     stern.face(slate, [7.98, 0, b], [8.4, 0, b], [8.4, 3.2, b], [7.98, 3.2, b], [0, 0, -1], [1, .4, .4, 1]);
-    stern.box(graphite, 7.93, 8.4, 0, .3, a, b, 'rb');
-    stern.box(gold, 7.922, 7.93, .262, .278, a, b, 'r');
-    [[2.2, .07, steel], [2.4, .05, bronze], [2.55, .05, bronze], [3.38, .085, steel]].forEach(([z, r, m]) => {
-      stern.rod(m, [8.2, .3, z], [8.2, 3.2, z], r, 10);
-      for (const y of [.5, 1.5, 2.5]) stern.rod(gold, [8.2, y, z], [8.2, y + .035, z], r + .014, 10, true);
-    });
+    stern.box(graphite, 7.965, 8.4, 0, .4, a, b, 'rb');
+    stern.box(gold, 7.957, 7.965, .365, .377, a, b, 'r');
+    footlight(stern, (u, v, d) => [7.965 - d, .29 + v, 2.82 + u], .24, .024);
+
+    // The copper pair shares a saddle. Heavier risers have individual
+    // collars bedded into the same wall rails, clear of the louvre blades.
+    const enamel = paint(0xb7b4a4, .18, .42);
+    const risers = [[2.2, .07], [3.38, .085]];
+    for (const [z, r] of risers) stern.rod(steel, [8.2, .4, z], [8.2, 3.2, z], r, 10);
+    for (const z of [2.4, 2.55]) stern.rod(bronze, [8.2, .4, z], [8.2, 3.2, z], .05, 10);
+    for (const y of [.68, 2.72]) {
+      stern.box(graphite, 8.23, 8.4, y - .065, y + .065, 2.065, 2.68, 'r');
+      stern.box(graphite, 8.25, 8.4, y - .065, y + .065, 3.24, 3.54, 'r');
+      for (const [z, r] of risers) {
+        stern.rod(bronze, [8.2, y - .03, z], [8.2, y + .03, z], r + .015, 10, true);
+      }
+      for (const z of [2.325, 2.625]) {
+        stern.box(steel, 8.155, 8.23, y - .037, y + .037, z - .016, z + .016, 'lr');
+        stern.rod(gold, [8.115, y, z], [8.1, y, z], .014, 6, true);
+      }
+      stern.box(enamel, 8.11, 8.155, y - .038, y + .038, 2.3, 2.65);
+    }
     for (let i = 0; i < 13; i++) {
       const y = .62 + i * .17;
-      stern.face(slate, [8.1, y, 2.72], [8.1, y, 3.2], [8.3, y + .13, 3.2], [8.3, y + .13, 2.72], [-1, 1, 0], [.9, .9, .15, .15]);
+      // Fold each blade back to a knife edge so it reads from below, too.
+      const l = [8.1, y, 2.72], r = [8.1, y, 3.2];
+      const lowL = [8.1, y - .021, 2.72], lowR = [8.1, y - .021, 3.2];
+      const backL = [8.3, y + .13, 2.72], backR = [8.3, y + .13, 3.2];
+      stern.face(graphite, l, r, backR, backL, [-1, 1, 0], [.9, .9, .15, .15]);
+      stern.face(steel, l, r, lowR, lowL, [-1, 0, 0]);
+      stern.face(slate, lowL, lowR, backR, backL, [0, -1, 0], [.65, .65, .15, .15]);
     }
-    for (const z of [2.7, 3.22]) stern.box(steel, 8.06, 8.32, .5, 2.86, z - .02, z + .02, 'rb');
-    stern.box(bronze, 7.915, 7.93, .1, .2, 2.5, 3.14, 'r');
-    stern.box(amber, 7.905, 7.916, .13, .17, 2.58, 3.06, 'r');
+    for (const z of [2.7, 3.22]) stern.box(steel, 8.06, 8.4, .53, 2.86, z - .02, z + .02, 'r');
   }
 
   // The hangar threshold stays open across the entire nine metre span.
@@ -967,13 +1029,13 @@ export function createRoom(scene) {
   mainRib(bow, -3.72, true);
   tunnel();
   gallery(bow, -7.3, -3.99, 10, -5.45);
-  vault(bow, -6.45, -3.99, [[0, 1.95], [1.95, 3.9], [3.9, 5.85]], 2);
+  vault(bow, -6.45, -3.99, [[0, 1.95], [1.95, 3.9], [3.9, 5.85]], 1);
   mainRib(stern, 1.72, false);
   exhibitsBay();
   gallery(stern, -3.45, 1.45, 15, -1);
-  vault(stern, -3.45, 1.45, [[2.3, 4.05], [4.05, 5.85]], 4);
+  vault(stern, -3.45, 1.45, [[2.3, 4.05], [4.05, 5.85]], 2);
   gallery(stern, 1.99, 3.7, 5, 2.86);
-  vault(stern, 1.99, 3.84, [[0, 1.95], [1.95, 3.9], [3.9, 5.85]], 1);
+  vault(stern, 1.99, 3.84, [[0, 2.925], [2.925, 5.85]], 1);
   serviceBay();
   threshold();
   shamsa();

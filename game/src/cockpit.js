@@ -1,5 +1,8 @@
 import * as THREE from 'three';
+import { compassSeat } from './key-bezel.js';
 import { MARKERS } from './approach.js';
+import { lunarSunDirection } from './lunar-light.js';
+import { sunAt } from './sky.js';
 
 const { clamp, lerp, smoothstep } = THREE.MathUtils;
 const TAU = Math.PI * 2;
@@ -61,6 +64,22 @@ function offset(path, distance) {
   });
 }
 const depth = (path, z) => path.map((p, i) => new THREE.Vector3(...sight(p.x, p.y, typeof z === 'function' ? z(i / (path.length - 1)) : z)));
+
+export function flightFov(aspect) {
+  return clamp(64 + (1.2 - aspect) * 35, 64, 95);
+}
+
+// The camera stays in its seat. A wide viewport sees at most tan(32°)
+// vertically. Narrower screens see farther down but never reach .75 of
+// the eye distance horizontally. Give both limits a margin for rounding.
+// Each bit is one convex region outside every possible view. A triangle
+// is safe to omit only when all three vertices share a bit.
+function outsideCabin(x, y, depth) {
+  if (depth <= 0 || Math.abs(y) <= .63 * depth) return 0;
+  const side = y > 0 ? 1 : 2;
+  const end = Math.abs(y) > 1.10 * depth ? side : 0;
+  return Math.abs(x) > .76 * depth ? end | (side << (x > 0 ? 2 : 4)) : end;
+}
 
 // Collect the cabin into one geometry. The eye never leaves the seat, so
 // faces that turn away from it through the whole travel of the wheel are
@@ -139,6 +158,7 @@ function workshop() {
       position: new Float32Array(vertices * 3), normal: new Float32Array(vertices * 3), uv: new Float32Array(vertices * 2),
       color: new Float32Array(vertices * 3), finish: new Float32Array(vertices * 4), rig: new Float32Array(vertices * 4),
     };
+    const outside = new Uint8Array(vertices);
     const index = [], colour = new THREE.Color();
     let base = 0;
     for (const { skin, geometry, rig, port, shade, seam, axis } of list) {
@@ -152,6 +172,7 @@ function workshop() {
         out.normal[k3] = normal.getX(i) * flip; out.normal[k3 + 1] = normal.getY(i); out.normal[k3 + 2] = normal.getZ(i);
         // One continuous hide runs across adjacent panels, laid out along the
         // sight lines so that no surface shows a stretched grain.
+        if (rig === STILL) outside[k] = outsideCabin(x * flip, y, EYE - z);
         const grain = EYE / (EYE - z) / 95;
         out.uv[k2] = axis ? (x - axis[0]) / 20 : x * flip * grain;
         out.uv[k2 + 1] = axis ? (y - axis[1]) / 20 : y * grain;
@@ -162,6 +183,7 @@ function workshop() {
       const order = geometry.index.array;
       for (let i = 0; i < order.length; i += 3) {
         const a = base + order[i], b = base + order[i + (port ? 2 : 1)], c = base + order[i + (port ? 1 : 2)];
+        if (outside[a] & outside[b] & outside[c]) continue;
         if (seen(out, a, b, c)) index.push(a, b, c);
       }
       base += position.count;
@@ -270,8 +292,8 @@ const rigging = /* glsl */`
     return vec2(c * p.x - s * p.y, s * p.x + c * p.y);
   }`;
 
-// The dials light the leather around them and the sunrise is mirrored in
-// every polished edge. View space is fixed to the seat, so both are constant.
+// The dials light the leather around them. The outside world rolls across the
+// polished edges, while the reflection of the console stays with the seat.
 function upholstery(uniforms) {
   const material = new THREE.MeshStandardMaterial({ vertexColors: true, envMapIntensity: .55 });
   material.defines.USE_UV = '';
@@ -293,6 +315,8 @@ function upholstery(uniforms) {
       .replace('#include <common>', /* glsl */`#include <common>
         uniform sampler2D hide;
         uniform vec3 lampColour;
+        uniform vec3 sunDirection, rimTint, beaconTint;
+        uniform vec4 skyline;
         uniform vec4 beacon;
         varying vec4 vFinish;
         varying vec4 vPlace;
@@ -301,17 +325,20 @@ function upholstery(uniforms) {
         float room(vec3 d) {
           return max(.35, 1.04 + .02 * d.x + .706 * d.y + .439 * d.z + .297 * d.y * d.y - .48 * d.x * d.x);
         }
-        // What polished parts see: a dark cabin behind the seat, and ahead a
-        // black sky over the limb, warm to port where the Sun is.
+        // As in the sky shader, take a direction through the rotating seat
+        // without translating it. Keep the aperture itself in view space.
         vec3 sunrise(vec3 r, float rough) {
-          float ahead = smoothstep(.15, -.35, r.z);
-          float west = smoothstep(.35, -.75, r.x);
-          float lobe = exp((dot(r, vec3(-.482, .115, -.868)) - 1.) * mix(150., 10., rough));
-          float limb = exp(-abs(r.y - .06) * mix(26., 7., rough));
-          float open = smoothstep(-.12, .5, r.y);
-          float passing = exp((dot(vec3(abs(r.x), r.y, r.z), beacon.xyz) - 1.) * mix(90., 12., rough)) * beacon.w;
-          return vec3(4.2, 1.75, .55) * lobe * mix(2.2, .8, rough) + vec3(4.6, 2.2, .6) * passing +
-            ahead * (limb * mix(vec3(.1, .3, .78), vec3(1.15, .5, .19), west) + open * mix(vec3(.05, .08, .15), vec3(.3, .17, .1), west));
+          vec3 d = r * mat3(viewMatrix);
+          float elevation = dot(skyline, vec4(d, 1.));
+          float ahead = clamp(.3 - 2. * r.z, 0., 1.);
+          float west = clamp(.32 - .91 * d.x, 0., 1.);
+          float lobe = exp((dot(d, sunDirection) - 1.) * mix(150., 10., rough));
+          float limb = exp(-abs(elevation) * mix(28., 7., rough));
+          float sky = clamp(.07 + .35 * elevation, 0., .22);
+          float passing = exp((dot(vec3(abs(d.x), d.y, d.z), beacon.xyz) - 1.) * mix(90., 12., rough)) * beacon.w;
+          vec3 panel = lampColour * max(0., .16 - abs(r.y + .36));
+          return rimTint * lobe * mix(9., 3.4, rough) + beaconTint * (4.6 * passing) +
+            mix(panel, (limb + sky) * mix(vec3(.1, .3, .78), rimTint, west), ahead);
         }`)
       .replace('#include <color_fragment>', /* glsl */`#include <color_fragment>
         float kind = floor(vFinish.z + .5);
@@ -395,7 +422,7 @@ function upholstery(uniforms) {
         float graze = pow(1. - clamp(dot(normal, toEye), 0., 1.), 5.);
         totalEmissiveRadiance += sunrise(bounce, roughnessFactor) * (tint + (1. - tint) * graze * (1. - roughnessFactor) * .32);
         float throat = step(.9, vFinish.y);
-        totalEmissiveRadiance += throat * vec3(.05, .026, .009) * smoothstep(16., 0., vPlace.z);
+        totalEmissiveRadiance += throat * vec3(.05, .026, .009) * (1. - smoothstep(0., 16., vPlace.z));
         if (vPlace.w == 0. && vPlace.z < 30. && throat == 0.) {
           vec2 p = vec2(abs(vPlace.x), vPlace.y);
           float light = exp(-max(0., length(vPlace.xy - vec2(0., -206.)) - 64.) * .1) * .8;
@@ -430,16 +457,41 @@ function rose(shop, skin, radius, height, place, rig) {
 
 // Lip and arch frame the view of the runway. Nothing may rise above the lip
 // or stand inboard of the arch.
-const lip = [[0,-109],[180,-114],[352,-126],[534,-155],[690,-182],[860,-225],[1170,-310],[1890,-360]];
+// Matched stations let the shield follow the three round instrument housings
+// without pinching the strip of leather between their crests.
+const lip = [[0,-104],[34,-109],[78,-125],[112,-122],[151,-119],[208,-130],[292,-142],[350,-147],[397,-149],[448,-150],[560,-159],[660,-176],[770,-201],[900,-235],[1170,-310],[1890,-360]];
 const arch = [[514,-173],[588,-163],[636,-139],[689,-74],[749,78],[813,294],[880,558],[985,1010]];
-const browTop = [[0,-127],[150,-134],[267,-150],[345,-170],[395,-195],[448,-232],[560,-250],[660,-266],[770,-300],[900,-362],[1300,-560]];
-const browFoot = [[0,-140],[150,-147],[262,-163],[338,-184],[388,-210],[442,-247],[545,-264],[628,-282],[700,-324],[775,-412],[1010,-800]];
+const browTop = [[0,-118],[34,-124],[78,-142],[112,-139],[151,-136],[208,-148],[292,-159],[350,-174],[395,-195],[448,-232],[560,-250],[660,-266],[770,-300],[900,-362],[1070,-442],[1300,-560]];
+const browFoot = [[0,-130],[34,-137],[78,-155],[112,-152],[151,-149],[208,-161],[292,-173],[344,-188],[388,-210],[442,-247],[545,-264],[628,-282],[700,-324],[775,-412],[880,-565],[1010,-800]];
 const knee = [[0,-297],[70,-298],[200,-300],[252,-306],[330,-356],[420,-372],[490,-402],[560,-472],[640,-600],[800,-960]];
 const quarter = [[1062,1010],[954,558],[884,294],[816,78],[766,-46],[750,-96],[757,-138],[788,-176],[846,-201],[930,-219],[1170,-292],[1890,-345]];
 
+function demister({ sheet, polygon, lathe }) {
+  // A bridge clamps the shielding down between the flight instruments and
+  // the air outlet. Its flared foot seats against the padded edge below.
+  const inner = curve([[388,-153],[398,-179],[407,-208]], 6);
+  const outer = curve([[410,-155],[423,-184],[444,-226]], 6);
+  sheet('roll', inner, outer, [[0,-25],[.12,-9],[.84,-7],[1,-26]]);
+  sheet('bronze', inner, outer, [[.13,-8],[.2,-4],[.82,-4],[.88,-8]]);
+  sheet('lapis', inner, outer, [[.22,-4],[.36,-1],[.7,-1],[.8,-4]]);
+  lathe('gilt', 418, -199, 0, [[8,-2],[7,3],[5,3],[4,1],[0,1]], { sides: 12 });
+
+  // Two folded vanes share a shadowed throat. Their upper edges catch the
+  // same approaching pairs of lamps as the shield, even on low settings.
+  const throat = [[438,-181],[454,-176],[641,-205],[662,-221],[650,-239],[633,-240],[468,-213],[453,-207]];
+  polygon('bronze', throat, -16);
+  polygon('black', [[442,-182],[455,-178],[640,-207],[659,-221],[649,-236],[633,-237],[469,-211],[455,-205]], -14);
+  for (const [dy, left, right, tip] of [[0, 443, 649, 659], [-11, 449, 657, 651]]) {
+    const back = curve([[left, -185 + dy], [535, -197 + dy], [right, -214 + dy]], 4);
+    const front = curve([[left + 4, -192 + dy], [535, -204 + dy], [tip, -222 + dy]], 4);
+    sheet('deck', back, front, [[0,-13],[.56,-6],[.8,-5],[1,-12]]);
+    sheet('bronze', back, front, [[.55,-5],[.76,-4]]);
+  }
+}
+
 function cabin(shop) {
   const { sheet, bead, polygon, plaque, lathe, grid } = shop;
-  const edge = half(lip, 72), top = half(browTop, 72), foot = half(browFoot, 72), well = half(knee, 60);
+  const edge = half(lip, 75), top = half(browTop, 75), foot = half(browFoot, 75), well = half(knee, 60);
 
   // Glareshield: a rolled lip, then a polished inlay running up to the hide.
   const inlay = edge.map((p, i) => p.clone().lerp(top[i], .34)), sill = edge.map((p, i) => p.clone().lerp(top[i], .86));
@@ -447,20 +499,19 @@ function cabin(shop) {
   sheet('deck', inlay, sill, [[0, -106], [1, -20]]);
   sheet('roll', sill, top, [[0, -20], [.4, -8], [1, -10]]);
   bead('gilt', depth(edge, -122), 2.6);
-  bead('bronze', depth(inlay, -105), 1.7);
-  bead('bronze', depth(sill, -18), 1.3);
-  const strap = [[402,-140],[418,-142],[424,-226],[452,-231]];
-  sheet('graphite', curve([strap[0], strap[2]], 4), curve([strap[1], strap[3]], 4), [[0, -40], [.12, -26], [.88, -26], [1, -40]]);
+  bead('bronze', depth(inlay, -105), 1.7, { sides: 5 });
+  bead('bronze', depth(sill, -18), 1.3, { sides: 5 });
+  demister(shop);
 
   // The hide runs across the whole dash between piped edges.
   sheet('ivory', top, foot, [[0, -8], [.1, 2], [.3, 8], [.6, 10], [.85, 6], [1, -2]]);
   bead('gilt', depth(top, -4), 1.9);
   bead('gilt', depth(foot, 3), 2.3);
   sheet('black', foot, offset(foot, 7), [[0, 0], [1, 0]]);
-  bead('bronze', depth(offset(foot, 8), 1), 1.4);
+  bead('bronze', depth(offset(foot, 8), 1), 1.4, { sides: 5 });
   polygon('fascia', [...foot, ...well.slice().reverse()], -.5);
   sheet('roll', offset(well, -5), offset(well, 5), [[0, 0], [.3, 7], [.7, 6], [1, -6]]);
-  bead('bronze', depth(offset(well, -7), 1), 1);
+  bead('bronze', depth(offset(well, -7), 1), 1, { sides: 5 });
   polygon('well', [...well, new THREE.Vector3(800, -1400), new THREE.Vector3(0, -1400)], -46);
   for (const x of [96, 142, 188]) plaque('black', [[x, -318], [x + 30, -319], [x + 34, -900], [x + 2, -900]], -30, 8, 2);
 
@@ -481,13 +532,15 @@ function cabin(shop) {
   bead('bronze', depth(offset(side, 18), -30), 2.6);
   const gusset = [...offset(post, 11).slice(9, 21), new THREE.Vector3(683, -128), new THREE.Vector3(677, -171), new THREE.Vector3(628, -162)];
   plaque('lapis', gusset, -26, 5, 2);
-  bead('gold', depth(gusset, -25), 1.9, { closed: true, steps: 96 });
+  bead('gold', depth(gusset, -25), 1.9, { closed: true, steps: 45, sides: 6 });
+  lathe('bronze', 664, -148, -25, [[13,-2],[12,4],[8,5],[7,1],[0,1]], { sides: 24 });
+  lathe('gilt', 664, -148, -24, [[7,0],[6,5],[0,5]], { sides: 6 });
 
   // Fascia modules, screws and the lower lapis panels.
   const plate = (x0, x1, y0, y1, r = 9) => [[x0+r,y0],[x1-r,y0],[x1,y0+r],[x1,y1-r],[x1-r,y1],[x0+r,y1],[x0,y1-r],[x0,y0+r]];
   bead('black', plate(81, 217, -286, -157).map(([x, y]) => [x, y, .4]), 1.5, { closed: true, steps: 64, sides: 5 });
   bead('bronze', [[74, -290, .4], [222, -291, .4], [330, -290, .4]], .8, { sides: 5 });
-  for (const [x, y] of [[70,-160],[70,-262],[92,-167],[206,-172],[92,-275],[206,-275],[326,-262],[470,-272],[646,-300]]) screw(x, y);
+  for (const [x, y] of [[70,-174],[70,-262],[92,-173],[206,-177],[92,-275],[206,-275],[326,-262],[470,-272],[646,-300]]) screw(x, y);
   function screw(x, y) {
     lathe('bronze', x, y, 0, [[5, 0], [4.6, 1.8], [3.4, 2.2], [3.1, 1.2], [0, 1.2]], { sides: 14 });
   }
@@ -803,11 +856,12 @@ function wheel(shop) {
     shop.add(skin, geometry, { rig: WHEEL });
   }
 
-  const boss = EYE * (1 - YOKE), centre = { rig: WHEEL, twin: false, sides: 64 };
+  const boss = EYE * (1 - YOKE), centre = { rig: WHEEL, twin: false, sides: 48 };
   shop.lathe('lapis', 0, HUB, boss, [[43, -14], [42, 3], [39, 8], [37, 9]], centre);
   shop.lathe('gilt', 0, HUB, boss, [[37.6, 8], [37, 12], [34.4, 13.6], [31.6, 12.4], [31, 9.6]], centre);
   shop.lathe('bronze', 0, HUB, boss, [[31, 9.6], [29.6, 11], [28.6, 9.4]], centre);
-  shop.lathe('graphite', 0, HUB, boss, [[28.6, 9.4], [0, 9.6]], centre);
+  const seatY = HUB * YOKE;
+  shop.add('lapis', compassSeat().translate(0, seatY, boss), { ...centre, axis: [0, seatY] });
   rose(shop, 'gilt', 25, 6.5, (x, y, h) => sight(0, HUB, boss).map((v, i) => v + [x, y, 10 + h][i]), WHEEL);
   const column = [[30, -40], [25, -110], [34, -260], [40, -900]].map(([x, y]) => new THREE.Vector3(x, y));
   const spine = column.map(p => new THREE.Vector3(0, p.y));
@@ -991,7 +1045,7 @@ function illuminated(uniforms) {
 }
 
 // Shallow domes over every dial, catching the canopy and the sunrise.
-function glazing() {
+function glazing({ beacon, beaconTint, skyline, rimTint, sunDirection }) {
   const position = [], face = [], index = [];
   for (const [x, y, r] of [[0,-206,62],[-149,-214,49],[149,-214,49],[-293,-226,25.6],[293,-226,25.6]]) {
     const hub = position.length / 3;
@@ -1009,42 +1063,71 @@ function glazing() {
   geometry.setAttribute('face', new THREE.Float32BufferAttribute(face, 2));
   geometry.setIndex(index);
   return new THREE.Mesh(geometry, new THREE.ShaderMaterial({
+    uniforms: { beacon, beaconTint, skyline, rimTint, sunDirection },
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
     vertexShader: /* glsl */`
       attribute vec2 face;
-      varying vec2 vFace;
+      uniform vec4 skyline;
+      uniform vec3 sunDirection;
+      varying vec4 vFace;
       void main() {
-        vFace = face;
+        // The curved glass compresses the view into its upper crescent.
+        // Offset the bearing for each dial instead of repeating the same sky.
+        vec3 ray = normalize(vec3(.65 * face.x + position.x / ${EYE.toFixed(1)}, .8 * (face.y - .55), -1.));
+        vec3 d = ray * mat3(viewMatrix);
+        vFace = vec4(face, dot(skyline, vec4(d, 1.)), dot(d, sunDirection));
         gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.);
       }`,
     fragmentShader: /* glsl */`
-      varying vec2 vFace;
+      uniform vec4 beacon;
+      uniform vec3 rimTint, beaconTint;
+      varying vec4 vFace;
       void main() {
-        float r = length(vFace);
-        // The windscreen, bent by the dome, sits high in the glass.
-        float pane = smoothstep(.93, .86, r) * smoothstep(.02, .10, length((vFace - vec2(.05, -.42)) * vec2(.8, 1.)) - .92);
-        float west = smoothstep(.5, -.8, vFace.x);
-        vec3 light = mix(vec3(.05, .11, .2), vec3(.42, .22, .08), west) * pane * .55;
-        light += mix(vec3(.05, .12, .24), vec3(.5, .24, .07), west) * smoothstep(.86, 1., r) * .5;
+        float r = length(vFace.xy);
+        float pane = (1. - smoothstep(.86, .93, r)) * smoothstep(.53, .63, vFace.y + .32 * vFace.x * vFace.x);
+        float limb = max(0., 1. - 17. * abs(vFace.z));
+        float sunward = clamp(4. * vFace.w - 3., 0., 1.);
+        float rim = smoothstep(.86, 1., r);
+        vec3 light = mix(vec3(.05, .12, .24), .48 * rimTint, sunward) * (pane * (.29 + .42 * limb) + rim * .5);
+        // The paired runway reflections travel apart on the upper bevel.
+        // Keep them outside the dial scale and tied to the cabin light clock.
+        float separation = .57 + .5 * beacon.z;
+        float glint = 1. - smoothstep(.015, .14, abs(abs(vFace.x) - separation));
+        light += beaconTint * .46 * glint * rim * step(.3, vFace.y) * beacon.w;
         gl_FragColor = vec4(light, 1.);
       }`,
   }));
 }
 
-export function createCockpit(camera) {
+export function createCockpit(camera, lunar = false) {
   const group = new THREE.Group();
   group.name = 'Replay trainer cockpit';
   group.scale.setScalar(.001);
   group.position.z = -EYE / 1000;
   const turns = new Float32Array(6), lampColour = new THREE.Color(), beacon = new THREE.Vector4(0, 0, -1, 0);
-  const uniforms = { turns: { value: turns }, lampColour: { value: lampColour }, beacon: { value: beacon }, hide: { value: hideMap() } };
+  // Earth's tangent plane in direction space matches sky.js. On the Moon
+  // use the mean elevation of the crater rim from the environment probe.
+  const skyline = lunar ? new THREE.Vector4(0, 1, 0, -.09) : new THREE.Vector4(0, .90166, .43244, .33909);
+  const ice = new THREE.Color(.32, .76, 1), amber = new THREE.Color(1, .5, .15);
+  const uniforms = {
+    turns: { value: turns }, lampColour: { value: lampColour }, hide: { value: hideMap() },
+    beacon: { value: beacon }, beaconTint: { value: amber }, skyline: { value: skyline },
+    sunDirection: { value: lunar ? lunarSunDirection : sunAt(.5) },
+    rimTint: { value: lunar ? new THREE.Color(.8, .86, .96) : new THREE.Color(1, .46, .16) },
+  };
+  // Centres of the twin bars in lunar-approach.js. The first gate is raised
+  // above the other eight and marks the start of the amber braking deck.
+  const markers = lunar ? { x: 6.49, y: -1.38, first: 43.34, pitch: 10, pairs: 9 } : { ...MARKERS, y: -2.96 };
+  // The outer rail lamp sits in the brighter threshold's reflection and the
+  // innermost lies beyond the stop. Only the four between them pass the eye.
+  const rail = { x: 6.58, first: 13.03, pitch: 7.03, pairs: 4 };
   const shop = workshop();
   cabin(shop);
   wheel(shop);
   pilot(shop);
   const body = new THREE.Mesh(shop.finish(), upholstery(uniforms));
   body.name = 'Cabin, wheel and pilot';
-  const lit = illuminated(uniforms), glass = glazing();
+  const lit = illuminated(uniforms), glass = glazing(uniforms);
   lit.name = 'Dials and lamps';
   glass.name = 'Dial glass';
   group.add(body, lit, glass);
@@ -1063,14 +1146,25 @@ export function createCockpit(camera) {
     turns[CARD] = .38 * roll;
     turns[BRAKE] = brake;
     turns[LOAD] = 2.09 - .78 * Math.abs(roll) + (active ? .024 * Math.sin(time * 4) : 0);
-    // Each pair of approach lights draws one glint along the brightwork as it
-    // goes by, fading out before the next pair takes over.
-    const lead = (camera.position.z - MARKERS.first) / MARKERS.pitch, pair = Math.floor(lead);
-    const ahead = (lead - pair - .5) * MARKERS.pitch, near = Math.sin(Math.PI * (lead - pair));
-    beacon.set(MARKERS.x, -1.1, -ahead - 1.5, 0).normalize();
-    beacon.w = time && pair >= 0 && pair < MARKERS.pairs ? near * near : 0;
     if (active) lampColour.setRGB(1, .66, .2);
     else lampColour.setRGB(.34, .1, .015);
+
+    // Fade between passing pairs. On the braking deck the smaller amber
+    // lamps climb the same 1:10 slope as the rail in lunar-approach.js.
+    const { y, z } = camera.position;
+    const onRail = lunar && z < markers.first - markers.pitch * .5;
+    const row = onRail ? rail : markers;
+    const lead = (z - row.first) / row.pitch, pair = Math.round(lead);
+    if (!time || pair < 0 || pair >= row.pairs) {
+      beacon.set(0, 0, -1, 0);
+      return;
+    }
+    const near = Math.cos(Math.PI * (lead - pair)), at = row.first + pair * row.pitch;
+    const threshold = lunar && !onRail && pair === 0;
+    uniforms.beaconTint.value = lunar && !onRail && !threshold ? ice : amber;
+    const height = onRail ? 2.317 - .1 * (at - 6) : threshold ? .45 : row.y;
+    beacon.set(threshold ? 6.275 : row.x, height - y, at - z, 0).normalize();
+    beacon.w = near * near * (onRail ? .2 : 1);
   }
   update(0, 0, false);
   return { update };

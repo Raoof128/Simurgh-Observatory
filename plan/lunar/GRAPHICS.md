@@ -2,9 +2,25 @@
 
 On final approach, follow the bright runway across the crater field. The low sun leaves one side of each ridge in shadow. After landing, walk sideways along the rails. Behind the windows, the ends of the server racks come into view at different angles. At the core, the red light on the floor goes out with Vesper.
 
-The two spoken graphics references contain 22 mentions. The list below groups the two descriptions of bloom together and counts planar reflection and volumetric fog once each. The times are approximate. Golden hour and sundown describe the lighting in the first example.
+## From the station window to the core
+
+From the Observatory, look for the [crescent Moon](../../game/src/moon-window.js) above the right wing. A broken line of crater rims catches the sunlight along the boundary between night and day. From the cockpit, the first landmark on the ground is a [crown of twelve radiators](../../game/src/lunar-crown.js). Six vanes sweep up on either side of the dock. The same outline frames Vesper on the deck.
+
+The Observatory uses nine place marks. Three more guide the pilot on the Moon. Look for the relay mast, the witness key and the battery on the [map](../../game/src/lunar-chart.js), on the [hardware](../../game/src/lunar-habitat.js) and in the [controls](../../game/src/lunar-tasks.js). Four vanes go dark at each step. When the last bank goes out, the closed iris reveals an eight-pointed star. The crew’s air supply stays on local power.
+
+## Lighting the landing site
+
+The sun sits about 14° above the horizon. A low ridge on the left keeps its disc visible from the arrival pad. Earth sits over the other ridge. Its apparent size is exaggerated and its position shifts inward in portrait mode. The landing site and the weather over Earth are invented.
+
+Two 41 × 41 [lunar elevation samples](../../game/src/lunar-relief.js) supply the broken shoulders of the basin. The approach compresses the terraces along the runway. On foot the same profiles rise behind the dish and the pressure shelters. Angled texture projections keep the dust grains from stretching into vertical lines on steep faces. The nearest basalt blocks have their own silhouettes and contact shadows.
+
+Press **P** on foot to inspect the result. Look up at the seams where eight ribs meet over a pressure drum. Follow the feed lines over the white jackets to the access hatch. Turn back to the main building to see the shutters, lock and removable battery. The [survey camera](../../game/src/survey.js) rotates at the pilot’s eye and leaves the scene clock alone.
+
+The approach and deck each generate a [reflection map](../../game/src/lunar-environment.js) once on supported hardware. Brushed panels spread the reflection of the gallery lights across a broad band. Polished edges pick out a thin line. The map omits the task lamps and Vesper’s eye so their reflections can disappear when the power goes. The direct rendering path reuses the station environment when floating-point colour targets are unavailable.
 
 ## What made it into the game
+
+The two spoken graphics references contain 22 mentions. The list below groups the two descriptions of bloom together and counts planar reflection and volumetric fog once each. The times are approximate. Golden hour and sundown describe the lighting in the first example.
 
 | Technique | First clip | Second clip | Where to look |
 | --- | --- | --- | --- |
@@ -18,8 +34,8 @@ The two spoken graphics references contain 22 mentions. The list below groups th
 | Normal mapping | | 0:08 | Scratches and seams on the [deck](../../game/src/lunar-deck.js) and dock change the angle of reflections. |
 | Metalness and roughness | | 0:10 | Exposed steel, paint and dust reflect different amounts of light at different angles. |
 | Interior mapping | | 0:12 | [Eight glazed bays](../../game/src/lunar-interiors.js) show recessed racks, ceiling lamps and floor rails. The view changes with the pilot’s position. These are sealed rooms. |
-| Ambient occlusion | | 0:15 | A [contact map](../../game/src/lunar-contact.js) darkens indirect light under 73 supports. Smaller seams use the deck material’s own occlusion map. |
-| Procedural sky | | 0:17 | The approach and the walk share the existing lunar sky, including the Earth disc and the sun that sets the shadow direction. |
+| Ambient occlusion | | 0:15 | A [contact map](../../game/src/lunar-contact.js) darkens indirect light under the supports. Ray samples on the [metal fittings](../../game/src/lunar-shade.js) shelter corners and recesses. |
+| Procedural sky | | 0:17 | Earth’s cloud bands, night lights and blue limb appear in the same sky on approach and on foot. The sun sets the shadow direction. |
 | Emissive materials | | 0:19 | Active circuits, cabinet lamps and the lens respond to puzzle progress and power loss. |
 | Area lights | | 0:21 | On High, [two rectangular sources](../../game/src/lunar-light.js) illuminate nearby surfaces from the active console and the lens. |
 | Filmic tone mapping | | 0:32 | The Moon shares the station’s existing AgX response. High combines highlights in linear light before the final display conversion. |
@@ -37,13 +53,27 @@ The two spoken graphics references contain 22 mentions. The list below groups th
 
 The game generates the surfaces locally. One height field drives the deck’s seams and tangent-space normals. Colour uses sRGB. Occlusion, roughness and metalness occupy the red, green and blue channels of one data texture. The separate contact texture covers the full deck once, so each foot casts a contact shadow only where it stands.
 
+On High, the cockpit samples a 2048 × 1024 sunlight map for the fixed approach. On foot, a 2048 × 2048 map follows moving hardware and Vega. At both settings, [projected silhouettes](../../game/src/lunar-footprint.js) shade the dust. The game unpacks the fixed projections from the lighting bake. It can also rebuild them after an edit. On Low, the deck reads sunlight from the alpha channel of its normal texture. A local lamp can still light the shaded side of a cabinet.
+
+Look over the rail behind the receiving dish. The two rock projections share a tilted bedding plane. Their blend follows the slope, so horizontal strata wrap around the spurs and continue down the shaded side. A continuous surface normal keeps the grid diagonals out of the sunlight. Where the slopes steepen, the cuts expose a cooler layer under the pale dust.
+
+The [visibility pass](../../tools/atelier/visibility.mjs) checks the space above the entire deck. From there the renderer draws 33,420 of the 51,200 ground triangles. The complete surface remains available for lighting, the chart, support measurements and cameras off the deck.
+
+The [offline shading step](../../tools/atelier/occlusion.mjs) traces 32 rays from each of the 24 face corners of a box. It stores the result in twelve bytes per instance. The material applies this factor to indirect light, so sunlit edges can still shine. The [development guide](../../docs/DEVELOPMENT.md#rebuilding-the-lunar-surfaces) covers reproduction.
+
 High uses a half-float scene target and two buffers at one quarter of each screen dimension for the glow. The main target uses multisampling when the device advertises a compatible sample count. Low switches to a point light and releases the extra buffers. A device without floating-point colour targets draws directly at either setting.
 
 Run `npm test` from the repository root. For the [browser setup](../../docs/DEVELOPMENT.md#browser-tests), run `python3 tests/lunar-light.py` and repeat with `--fallback` to force the direct path. Both runs project the same patch of the iris and a separate metal plate before and after battery removal. The check reads pixel values in memory. It saves no images or recordings.
 
 ## Sources
 
-- [OpenAI Developers, Afterlight, 13 December 2026](https://developers.openai.com/blog/building-afterlight-with-astra) describes how a surface’s finish and orientation change the reflection as the viewer moves. Here, paint wear and surface relief share one pattern.
+- [NASA’s CGI Moon Kit](https://science.nasa.gov/svs/cgi-moon-kit/) supplies the camera and laser products. The [source register](../../THIRD_PARTY.md#lunar-imagery-and-topography) identifies the exact inputs and credits. [NASA’s surface habitat study](https://ntrs.nasa.gov/citations/20210020015) informed the separation of pressure volumes, thermal equipment and the vehicle lock.
+- The [OpenAI Cookbook’s feedback and regression guide](https://developers.openai.com/cookbook/examples/agents_sdk/agent_prompt_comparison) informed the checks for the sky, supports and moving parts. These tests repeat the same views and inputs that exposed the defects.
+
+- [OpenAI Developers, Afterlight, 13 December 2026](https://developers.openai.com/blog/building-afterlight-with-astra) describes combining precomputed lighting with moving shadows and view-dependent highlights. Here the terrain scan runs at scene creation. The pilot, lamps and shadows update during play.
+- [NASA Ames on lighting in craters](https://www.nasa.gov/centers-and-facilities/ames/the-dark-side-of-the-crater-how-light-looks-different-on-the-moon-and-what-nasa-is-doing-about-it/) and [NASA’s Moon maps](https://science.nasa.gov/moon/observe-the-moon-night/moon-map/) informed the sharp contrast between the crater walls, the dark basalt plains and the sunlit ridges.
+- [The Met’s Iranian planispheric astrolabe](https://www.metmuseum.org/art/collection/search/451699) informed the pierced metalwork, graduated circles and engraved brass around Vesper. All geometry is original.
+- [Three.js PMREMGenerator](https://threejs.org/docs/pages/PMREMGenerator.html) filters the panorama for the different surface roughness values.
 - [NASA’s Artemis II mission report](https://www.nasa.gov/news-release/NASA-welcomes-record-setting-artemis-ii-moonfarers-back-to-earth/) describes the long shadows near the lunar terminator. The game uses an invented landing site.
 - [Physically Based Rendering, fourth edition, §12.4](https://pbr-book.org/4ed/Light_Sources/Area_Lights) explains how emitter shape and direction affect light. The runtime uses [Three.js rectangular lights](https://threejs.org/docs/pages/RectAreaLight.html) with [standard materials](https://threejs.org/docs/pages/MeshStandardMaterial.html) and follows its [colour management guidance](https://threejs.org/manual/pages/color-management.html).
 - [Joost van Dongen, Interior Mapping, 2008](https://www.proun-game.com/Oogst3D/CODING/InteriorMapping/InteriorMapping.pdf) describes tracing a viewing ray to virtual walls behind a window. The aisle patterns and window geometry here are original.

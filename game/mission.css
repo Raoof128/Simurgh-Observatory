@@ -23,13 +23,21 @@
 .mission-stamp[data-kind="saved"] b::before {clip-path:polygon(50% 0,62% 21%,85% 15%,79% 38%,100% 50%,79% 62%,85% 85%,62% 79%,50% 100%,38% 79%,15% 85%,21% 62%,0 50%,21% 38%,15% 15%,38% 21%)}
 .mission-stamp[data-kind="drill"] b::before {background:none; border:2px dashed; border-radius:.2em}
 .mission-console [data-kind="saved"]:not(.mission-stamp) {
-  border:1px solid #8fb6c4; border-radius:3px; outline:1px solid #8fb6c44d; outline-offset:-5px;
-  background:linear-gradient(170deg,#123449e6,#071827 70%)
+  border:1px solid; border-radius:3px; outline:1px solid #8fb6c44d; outline-offset:-5px;
+  border-color:#bed8de #7095a5 #597e92 #8fb6c4; box-shadow:inset 0 1px #def7ff30,inset 0 -2px #020a1380;
+  background:linear-gradient(170deg,#163c51ef,#0c2538f5 40%,#071827 74%)
 }
 .mission-console [data-kind="drill"]:not(.mission-stamp) {
   border:1.5px dashed #c5945bb8; border-radius:var(--cut-small) 2px; corner-shape:bevel;
   background:repeating-linear-gradient(135deg,#ffce7c0a 0 1px,transparent 1px 9px),#0a1b28b3
 }
+/* Mark the host's current number in enamel. The tint follows a wrapped
+   event to its last line without changing the width of either column. */
+.mission-console .mission-event[aria-current="step"] {background:linear-gradient(90deg,#fff3d81f,transparent)}
+.mission-console .mission-event[aria-current="step"] > b:first-child {
+  background:var(--paper); color:var(--night); font-weight:650; text-align:center; border-radius:.25em 1px; corner-shape:bevel
+}
+.mission-console .mission-event.mission-pin > b:first-child {color:var(--gold); font-weight:650; box-shadow:-.2em 0 var(--gold)}
 
 /* The radio mark follows the speaker's name even when a message wraps. */
 .mission-voice {--voice:var(--ice); display:grid; grid-template-columns:auto 1fr; gap:.2em .9em; align-items:baseline}
@@ -74,6 +82,10 @@
 .mission-console .mission-primary:enabled:hover {color:#130d05; background:#ffefcf; border-color:#fff9da}
 .mission-console button:disabled {opacity:1; color:#8fa2ae; background:#0b1824; border-color:#3a4c59; box-shadow:none}
 .mission-console button[aria-pressed="true"] {color:#fff; border-color:var(--ice); background:#17495a; box-shadow:inset 0 -4px var(--ice)}
+/* Give a press depth without shifting the target under the pointer. */
+.mission-console :is(.mission-button,.mission-option,.mission-primary):enabled:active {
+  box-shadow:inset 0 .22em .3em #010a1280,inset 0 -1px #fff3d85c
+}
 .mission-option {position:relative; display:grid; align-content:start; gap:.35em; padding:.8em 1em .8em 2.9em; font-size:1em; font-weight:430; line-height:1.38; text-align:left}
 .mission-option::before {content:""; position:absolute; left:1em; top:1em; width:1.1em; height:1.1em; border:2px solid var(--steel); border-radius:50%}
 .mission-option[aria-pressed="true"]::before {border-color:#fff; background:radial-gradient(circle,#fff 38%,transparent 44%)}
@@ -81,6 +93,13 @@
 .mission-receipts .mission-option {grid-template-columns:1fr 1fr; align-items:center; font-weight:520}
 .mission-receipts .mission-option span + span {padding-inline-start:.8em; border-inline-start:1px solid #7fa9b880}
 .mission-receipts .mission-option::before {top:calc(50% - .55em)}
+.mission-console .mission-option[aria-invalid="true"] {
+  color:#ffe2c2; border-color:var(--copper); background:#4a2718; box-shadow:inset 0 -4px var(--copper)
+}
+.mission-option[aria-invalid="true"]::before {
+  border-color:var(--copper); background:linear-gradient(45deg,transparent 43%,#fff 44% 56%,transparent 57%),
+    linear-gradient(-45deg,transparent 43%,#fff 44% 56%,transparent 57%)
+}
 .mission-console[data-scene="proof"] .mission-title {margin-top:.35rem; font-size:var(--title); letter-spacing:0}
 .mission-title > b:not(.report) {margin-inline-end:.3em; color:var(--gold); font-weight:560; font-variant-numeric:tabular-nums}
 
@@ -183,17 +202,30 @@ summary::-webkit-details-marker {display:none}
 [data-result="review"]::before {clip-path:polygon(38% 0,62% 0,58% 64%,42% 64%,38% 0,38% 78%,62% 78%,62% 100%,38% 100%,38% 78%,42% 64%)}
 
 /* The intercom at the window rail has two voices and two equal answers. */
+#content:has(> .row [data-action="REJECT"]) {container-type:inline-size; overflow-wrap:anywhere}
 #content:has(> .row [data-action="REJECT"]) > h3 {font-size:min(var(--signal),2.2rem); font-weight:540}
 #content:has(> .row [data-action="REJECT"]) > p {padding:.8rem 1rem; background:#0a2031b3; color:var(--white)}
 #content:has(> .row [data-action="REJECT"]) > [role="status"] {border:1px solid var(--gold); font-weight:480}
 #content:has(> .row [data-action="REJECT"]) > [role="status"]:empty {display:none}
-#content:has(> .row [data-action="REJECT"]) > .row {display:grid; grid-template-columns:repeat(auto-fit,minmax(13rem,1fr))}
-#content:has(> .row [data-action="REJECT"]) > .row button {min-height:4rem; font-size:1.1rem}
+#content:has(> .row [data-action="REJECT"]) > .row {display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr))}
+#content:has(> .row [data-action="REJECT"]) > .row button {min-width:0; min-height:4rem; font-size:1.1rem; overflow-wrap:anywhere}
 @container (max-width:31rem) {
   [data-practice] .mission-card:has([data-drill]) {grid-template-columns:minmax(0,1fr)}
   [data-practice] .mission-card > [data-drill] {grid-area:auto}
   [data-practice] .mission-card .mission-value {font-size:1.35rem}
   [data-practice] .mission-pair {gap:.5rem}
+}
+/* At large text sizes a phone can have less than ten em of usable width.
+   Keep complete answers together and let the player scroll past the result. */
+@container (width < 18rem) {
+  .mission-console > .mission-pair,.mission-receipts .mission-option,.mission-result {grid-template-columns:minmax(0,1fr)}
+  .mission-receipts .mission-option span + span {padding-inline-start:0; border:0}
+  .mission-manifest .mission-slot > svg {width:3.7rem}
+  .mission-manifest .mission-slot > strong {font-size:1.2rem}
+  .mission-filing {padding:.7rem}
+  .mission-fact + .mission-fact {padding-inline-start:0; border:0}
+  .mission-fact .mission-value {white-space:normal}
+  .vista .mission-console > .mission-row {position:static; flex-wrap:wrap; background:none}
 }
 @media (max-height:760px) {
   .mission-console {gap:.7rem}
@@ -218,5 +250,6 @@ summary::-webkit-details-marker {display:none}
 }
 @media (forced-colors:active) {
   .mission-console button[aria-pressed="true"] {border:3px double Highlight}
+  .mission-console .mission-event:is([aria-current="step"],.mission-pin) > b:first-child {outline:1px solid Highlight}
   .mission-console svg {forced-color-adjust:none}
 }

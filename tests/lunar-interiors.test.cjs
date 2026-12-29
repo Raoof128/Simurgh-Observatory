@@ -3,6 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { Box3, Group, Matrix4, Ray, Raycaster, Scene, Vector3 } = require('three');
+const { earthDirection, lunarSunDirection } = require('../game/src/lunar-light.js');
 const { createLunarHabitat } = require('../game/src/lunar-habitat.js');
 const { createLunarInteriors } = require('../game/src/lunar-interiors.js');
 const { releaseScene } = require('../game/src/world.js');
@@ -36,7 +37,7 @@ test('eight observation bays face the deck and leave the sun and Earth unobstruc
     assert.equal(hits[0].instanceId, i);
   }
   const start = new Vector3(0, 1.6, 12);
-  for (const dir of [new Vector3(-.65, .27, -.72), new Vector3(.263, .309, -.914)]) {
+  for (const dir of [lunarSunDirection.clone(), earthDirection.clone(), new Vector3(.31, .421, -1)]) {
     const view = new Raycaster(start, dir.normalize());
     assert.equal(view.intersectObjects(root.children).length, 0);
   }

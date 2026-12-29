@@ -93,7 +93,7 @@ function stitch(shader) {
       if (thread < .5) {
         float rise = pile(vThread);
         vec2 slope = vec2(pile(vThread + dFdx(vThread)), pile(vThread + dFdy(vThread))) - rise;
-        slope *= vStuff.y * smoothstep(.12, .01, length(fwidth(vThread)));
+        slope *= vStuff.y * (1. - smoothstep(.01, .12, length(fwidth(vThread))));
         vec3 px = dFdx(-vViewPosition), py = dFdy(-vViewPosition);
         vec3 rx = cross(py, normal), ry = cross(normal, px);
         float det = dot(px, rx) * faceDirection;
@@ -187,29 +187,44 @@ function gauntlet(leather, kid, brass) {
 
   // Curved, upholstered insert with a pale wrap running down the thumb side.
   function panel(u, v) {
-    const a = lerp(-1.19 + .27 * v, 1.08 - .14 * v, u);
+    const a = lerp(-1.02 + .1 * v, 1.08 - .14 * v, u);
     const d = lerp(-1, 75 + 12 * sin(Math.PI * u), v);
     const puff = sin(u * Math.PI) * sin(v * Math.PI);
     return palmPoint(a, d, 1.25 + 2.35 * puff);
   }
   function shield(u, v) {
-    const inset = .23 + .1 * (1 - smoothstep(v, .1, .85));
+    const inset = .14 + .18 * (1 - smoothstep(v, .1, .85));
     return panel(lerp(inset, .99, u), lerp(.17 + .18 * (1 - u) ** 3, 1, v));
   }
-  kid.push(surface(28, 20, (u, v) => [panel(u, v), bone, .84 + .16 * v, u * 5, v * 5]));
-  leather.push(surface(22, 18, (u, v) => {
+  kid.push(surface(26, 18, (u, v) => [panel(u, v), bone, .72 + .24 * v, u * 5, v * 5]));
+  leather.push(surface(24, 18, (u, v) => {
     const p = shield(u, v);
-    p.y += 1.1 + sin(u * Math.PI) * sin(v * Math.PI);
-    return [p, charcoal, .96, u * 3.4, v * 3.7];
+    p.y += .68 + 1.4 * sin(u * Math.PI) * sin(v * Math.PI);
+    return [p, charcoal, .92 - .4 * smoothstep(v, .36, .68), u * 3.4, v * 3.7];
   }));
+  // Individual padded stays fan out from the wrist. Roll their edges back
+  // into the dark gusset so the hand reads as four knuckles even in profile.
+  for (let i = 0; i < 4; i++) {
+    const outer = Math.abs(i - 1.5) / 1.5;
+    leather.push(surface(8, 10, (u, v) => {
+      const side = 2 * u - 1, end = 2 * v - 1;
+      const across = (i + .5 + side * (.44 - .08 * end ** 4)) / 4;
+      const from = .12 + .14 * outer + .075 * side ** 2;
+      const along = lerp(from, .974 - .035 * side ** 2, v);
+      const p = shield(across, along);
+      const roll = (1 - side ** 4) * (1 - end ** 6);
+      p.y += .35 + roll * (4.2 + 3.2 * v - outer);
+      return [p, 0x706970, .32 + .67 * roll, u * .85, v * 2.65];
+    }));
+  }
   const piping = [
     t => panel(0, t), t => shield(0, t), t => shield(t, 0),
     t => panel(1, t), t => panel(t, 1),
   ];
-  for (const path of piping) brass.push(cord(path, 1.35, gold));
+  for (const path of piping) brass.push(cord(path, .86, gold, 26));
   // Recessed saddle stitches follow the raised welt.
   for (let i = 0; i < 18; i++) {
-    brass.push(cord(t => panel(.047, (i + .64 * t) / 18), .46, thread, 3));
+    brass.push(cord(t => panel(.047, (i + .64 * t) / 18), .5, thread, 2));
   }
 }
 
@@ -220,22 +235,29 @@ function sleeve(kid, cloth, brass) {
       return [new THREE.Vector3(r * sin(a), .83 * r * cos(a), z), tint, shade, 10 * u, z / 26];
     }));
   }
-  band(kid, bone, [
-    [24, 42, .6], [18, 45], [15, 45], [12, 43, .62], [11, 41, .35],
-    [9, 43, .71], [6, 44], [3, 44], [0, 42], [-3, 35, .42], [-3, 30, .4],
-  ]);
-  band(cloth, navy, [[59, 43], [56, 49], [52, 50], [21, 47], [18, 45], [18, 40]]);
+  // Two rolled lips capture the ribbed expansion joint at the wrist.
+  band(kid, bone, [[24, 42, .6], [18, 45], [15, 45], [13, 43, .62], [13, 39, .32]]);
+  band(cloth, charcoal, [[15, 41], [13, 42], [12, 43], [10, 41, .48],
+    [8, 43], [6, 42], [5, 40, .45]]);
+  band(kid, bone, [[7, 39, .32], [7, 43, .75], [5, 44], [2, 44], [0, 42], [-3, 35, .42], [-3, 30, .4]]);
+  band(cloth, navy, [[59, 43], [56, 49, .6], [52, 50], [21, 47], [18, 45, .55], [18, 40]]);
   for (const [z, r] of [[21, 47], [53, 50]]) {
-    band(brass, gold, [[z + 2, r - 2], [z + 1.6, r + 1], [z, r + 2],
-      [z - 1.6, r + 1], [z - 2, r - 2]]);
+    band(brass, gold, [[z + 1.4, r - 2], [z + 1.1, r + .7], [z, r + 1.3],
+      [z - 1.1, r + .7], [z - 1.4, r - 2]]);
   }
-  // Faceted eight-point compass follows the curvature of the cuff.
-  const star = surface(16, 1, (u, v) => {
-    const i = Math.round(16 * u), r = v * (i % 2 ? 4.8 : 13.1);
+  // Seat the console's compass in a turned bezel on the curved strap.
+  function clasp(u, r, lift) {
     const x = r * cos(u * tau), z = 37 + r * sin(u * tau);
     const radius = 47 + (z - 21) * 3 / 31;
-    const y = Math.sqrt(radius * radius - x * x) * .83 + (v ? 1 : 5);
-    return [new THREE.Vector3(x, y, z), i % 2 ? 0xbc712c : 0xffd584, 1, u, v];
+    return new THREE.Vector3(x, Math.sqrt(radius * radius - x * x) * .83 + lift, z);
+  }
+  const lip = [[11.8, 1.7], [12.2, 3], [13, 3], [13.9, 2], [14.2, -.6]];
+  brass.push(surface(32, lip.length - 1, (u, v, row) =>
+    [clasp(u, ...lip[row]), gold, 1 - .58 * v, u, v]));
+  cloth.push(surface(32, 1, (u, v) => [clasp(u, 12 * v, 2), navy, 1 - .6 * v, u, v]));
+  const star = surface(16, 1, (u, v) => {
+    const i = Math.round(16 * u), r = v * (i % 2 ? 4 : i % 4 ? 7.8 : 11);
+    return [clasp(u, r, v ? 1.9 : 4.8), i % 2 ? 0xbc712c : 0xffd584, 1, u, v];
   }).toNonIndexed();
   star.computeVertexNormals();
   star.setIndex(Array.from({ length: star.attributes.position.count }, (_, i) => i));
@@ -246,17 +268,17 @@ function sleeve(kid, cloth, brass) {
     const r = 45 + (z - 52) * .14 + 2 * sin(3 * a + z * .06) + 4.5 * crease;
     return new THREE.Vector3(r * sin(a), r * .83 * cos(a), z);
   }
-  cloth.push(surface(40, 56, (u, v) => {
+  cloth.push(surface(36, 46, (u, v) => {
     const z = 270 - 222 * v, a = tau * (u - .5);
     const p = fold(a, z);
     return [p, navy, .8 + .18 * sin(z * .185 + a), u * 12, z / 28];
   }));
-  brass.push(cord(t => fold(-.36, 56 + 210 * t), 1.32, gold, 72));
+  brass.push(cord(t => fold(-.36, 56 + 210 * t), .9, gold, 62));
 }
 
 // Integrate tangent angles down each finger so the leather is continuous
 // through the hinges. The cross-sections narrow and gather over each joint.
-function digit(index, reach) {
+function digit(index, reach, load) {
   const thumb = index === 4;
   const [x, y, z, radius, length, spread] = [
     [-32, 5, -80, 11.8, 96, -.064], [-10, 6, -84, 12, 101, -.006],
@@ -269,12 +291,21 @@ function digit(index, reach) {
   const curl = thumb ? .72 : 1 + .077 * index;
   // A pointing hand folds the other fingers home, clear of the panel.
   const fist = index && !thumb ? reach : 0;
+  // Spread the bend farther around the little finger's shorter joint so
+  // the inside seam cannot fold through itself when the grip tightens.
+  const hinge = (index === 3 ? .09 : .061) * fist;
   return surface(16, rings, (u, t, j) => {
     const a = tau * (u - .5);
-    const first = smoothstep(t, .34, .56), second = smoothstep(t, .65, .81);
-    const bend = (.34 + .84 * first + .51 * second) * curl + fist * (.3 + .78 * first + .5 * second);
-    const pitch = lerp(bend, -.055 + .09 * first + .19 * second, extension);
-    const yaw = thumb ? spread + (.67 - reach * .29) * first : spread;
+    const first = smoothstep(t, .34 - hinge, .56 + hinge);
+    const second = smoothstep(t, .65 - .03 * fist, .81 + .03 * fist);
+    // Take the extra bend at the hinge to keep the raised guards off the
+    // panel while the index is extended. Preserve the fingertip angle.
+    const bend = (.34 + .84 * first + .51 * second) * curl + fist * (.15 + .93 * first + .5 * second);
+    // At the stop the index arches over its middle joint and straightens
+    // against the key. The thumb draws in and the other fingers tighten.
+    const flex = index === 0 ? .074 - .15 * first : thumb ? -.06 : .12 * first;
+    const pitch = lerp(bend, -.055 + .09 * first + .19 * second, extension) + load * flex;
+    const yaw = thumb ? spread + (.67 - reach * .29 + load * .15) * first : spread;
     const cp = cos(pitch), sp = sin(pitch), cy = cos(yaw), sy = sin(yaw);
     if (u === 0 && j) {
       const step = length / rings;
@@ -284,18 +315,30 @@ function digit(index, reach) {
     }
     const groove = (d) => Math.exp(-((t - d) ** 2) * 2200);
     const seam = groove(.45) + groove(.725);
-    const crease = .05 * cos(44 * Math.PI * t + 1.4 * sin(a)) * (groove(.4) + groove(.5) + groove(.675));
+    const crease = .047 * (groove(.4) + groove(.5) + groove(.675) + groove(.775));
     const cap = Math.sqrt(Math.max(0, 1 - Math.max(0, (t - .875) / .125) ** 2));
     const base = thumb ? .68 * (1 - smoothstep(t, 0, .6)) : .21 * (1 - smoothstep(t, 0, .25));
     // Round each root into the palm. This also closes the thenar pad where
     // it projects beyond the base of the thumb during a reach.
     const root = Math.sqrt(1 - Math.min(0, t / .16 - 1) ** 2);
-    const r = radius * root * cap * (1 + base - .12 * t - .08 * seam + crease);
-    const side = sin(a) * r, top = cos(a) * r * 1.12;
+    const r = radius * root * cap * (1 + base - .135 * t - .09 * seam + crease);
+    const crown = cos(a), inside = Math.max(0, -crown);
+    const gather = first * (1 - first) + second * (1 - second);
+    const compression = inside * gather * (.18 + .65 * fist) * (1 - extension);
+    // A slightly flattened, raised strip protects each phalanx. It stops
+    // short of the knuckle folds and leaves the finger pad free to press.
+    const guard = smoothstep(crown, .34, .83) * smoothstep(t, .125, .2)
+      * (1 - smoothstep(t, .825, .925)) * (1 - seam);
+    // Flatten the leather against the star and let the sides bulge.
+    const pad = index === 0 ? load * smoothstep(t, .78, .93) : 0;
+    const side = sin(a) * r * (1 + .055 * pad);
+    const top = crown * r * (1.12 - compression - .11 * pad * inside) + guard * 1.35;
     const p = new THREE.Vector3(center.x + side * cy + top * sy * sp,
       center.y + top * cp, center.z + side * sy - top * cy * sp);
-    const shade = (.76 + .24 * cos(a)) * (1 - .45 * seam + crease);
-    return [p, t > .725 ? charcoal : hide, shade, u * 5, t * length / 16];
+    const shade = (.71 + .25 * crown + .32 * guard) * (1 - .57 * seam + crease);
+    // The thumb's pale reinforcement matches the glove on the flight yoke.
+    const wrap = thumb && t >= .5 && t <= .675;
+    return [p, wrap ? bone : t > .725 ? charcoal : hide, shade, u * 5, t * length / 16];
   });
 }
 
@@ -309,19 +352,28 @@ function makeGlove() {
   const parts = [leather, kid, cloth, brass].flatMap((group, stuff) => group.map(part => made(part, stuff)));
   wrist.add(new THREE.Mesh(mergeGeometries(parts), material));
 
-  // Bake intermediate curls to avoid length loss during a straight morph.
-  // Both gloves share the same buffers, with independent pose weights.
-  const digits = t => mergeGeometries(Array.from({ length: 5 }, (_, i) => digit(i, t)));
-  const geometry = made(digits(0), 0);
-  const poses = [digits(1 / 3), digits(2 / 3), digits(1)];
+  // A half reach, the point and its loaded pose share three morph slots.
+  // The little finger folds first, the thumb follows the index.
+  const digits = (curls, load = 0) => mergeGeometries(curls.map((t, i) => digit(i, t, load)));
+  const geometry = made(digits([0, 0, 0, 0, 0]), 0);
+  const point = [1, 1, 1, 1, 1];
+  const poses = [digits([.52, .48, .55, .62, .36]), digits(point), digits(point, 1)];
   for (const attr of ['position', 'normal']) {
     geometry.morphAttributes[attr] = poses.map(p => p.attributes[attr]);
   }
   const fingers = new THREE.Mesh(geometry, material);
   wrist.add(fingers);
-  // Skin of the extended index finger beyond its last joint.
-  const tip = poses[2].attributes.position.array.slice(17 * 32 * 3, 17 * 41 * 3);
-  return { wrist, weights: fingers.morphTargetInfluences, pad: tip, ember: material.ember.value };
+  // The press axis stays in the hand's YZ plane. Sample the underside of
+  // each distal ring in both poses so contact follows the moving leather.
+  function underside(pose) {
+    const vertex = new THREE.Vector3(), strip = new Float32Array(9 * 3);
+    for (let i = 0; i < 9; i++) {
+      vertex.fromBufferAttribute(pose.attributes.position, (32 + i) * 17).toArray(strip, i * 3);
+    }
+    return strip;
+  }
+  return { wrist, weights: fingers.morphTargetInfluences, open: underside(poses[1]),
+    pressed: underside(poses[2]), ember: material.ember.value };
 }
 
 // One clock drives the finger, the key and its light. Contact comes early
@@ -368,7 +420,8 @@ export function solveReach(point, normal, pad, bend, out, limit = FAR) {
   aim.copy(point).divideScalar(out.scale).sub(elbow).normalize();
   // Keep the pad under the finger: neither a poke with the nail nor a slap.
   const lean = Math.acos(THREE.MathUtils.clamp(aim.dot(press), -1, 1));
-  const wanted = THREE.MathUtils.clamp(lean, .72, 1.02) - bend;
+  // Keep the curled fingers behind the pad even before the wrist rolls in.
+  const wanted = THREE.MathUtils.clamp(lean, .72, .88) - bend;
   side.copy(aim).addScaledVector(press, -aim.dot(press)).normalize();
   aim.copy(press).multiplyScalar(Math.cos(wanted)).addScaledVector(side, Math.sin(wanted));
   back.copy(normal).addScaledVector(aim, -normal.dot(aim)).normalize();
@@ -387,7 +440,8 @@ export function solveReach(point, normal, pad, bend, out, limit = FAR) {
 }
 
 export function createHands(camera) {
-  const { wrist: right, weights, pad, ember } = makeGlove();
+  const { wrist: right, weights, open, pressed, ember } = makeGlove();
+  const pad = new Float32Array(open.length);
   const left = right.clone();
   left.scale.x *= -1;
   const rig = new THREE.Group();
@@ -415,22 +469,27 @@ export function createHands(camera) {
       side * (.52 - .32 * point + .07 * walking * swing), 'YXZ');
     hand.scale.set(side * .001, .001, .001);
   }
-  function extend(amount) {
-    const extension = amount * weights.length;
-    for (let i = 0; i < weights.length; i++) weights[i] = Math.max(0, 1 - Math.abs(extension - i - 1));
+  function extend(amount, load = 0) {
+    weights[0] = 1 - Math.abs(2 * amount - 1);
+    weights[1] = Math.max(0, 2 * amount - 1) - load;
+    weights[2] = load;
   }
   // Follow the live camera, so a turn of the head never drags the finger off.
-  function solve(depth, bend, limit) {
+  function solve(depth, load, limit) {
     turn.copy(camera.quaternion).invert();
     point.copy(target.point).addScaledVector(target.normal, -target.travel * depth)
       .sub(camera.position).applyQuaternion(turn);
     normal.copy(target.normal).applyQuaternion(turn);
-    return solveReach(point, normal, pad, bend, solved, limit);
+    for (let i = 0; i < pad.length; i++) pad[i] = lerp(open[i], pressed[i], load);
+    return solveReach(point, normal, pad, .1 * load, solved, limit);
   }
   function operate() {
     const away = awayAt(clock), depth = strokeAt(clock);
+    // The hard stop takes the full weight. Ease the wrist back a little
+    // while holding the key down, then let its spring return the hand.
+    const load = depth * (1 - .35 * smoothstep(clock, BOTTOM, HOLD));
     // A gesture that has begun may finish while the pilot drifts back.
-    if (!solve(depth, .07 * depth, FAR + .5)) return false;
+    if (!solve(depth, load, FAR + .5)) return false;
     const { scale, position, quaternion } = solved;
     right.scale.setScalar(.001 * scale);
     right.quaternion.copy(quaternion).slerp(relaxed, .62 * away);
@@ -439,7 +498,7 @@ export function createHands(camera) {
     right.position.x += .2 * scale * away;
     right.position.y -= .3 * scale * away;
     right.position.z += .1 * scale * away;
-    extend(1 - smoothstep(away, .25, .95) * .6);
+    extend(1 - smoothstep(away, .045, .8) * .65, load);
     ember.set(point.x, point.y, point.z, 9 * glowAt(clock));
     return true;
   }
@@ -448,10 +507,29 @@ export function createHands(camera) {
     clock = Infinity;
     target = null;
     weights.fill(0);
+    ember.w = 0;
     rig.visible = false;
   }
-  return {
+  // The two decks never render together. Move the gloves with the pilot,
+  // retaining the finger morph buffers and the textile already on the GPU.
+  // Only the station owns the materials and can dispose them.
+  function recall() {
+    if (rig.parent === camera) return;
+    reset();
+    camera.add(rig);
+  }
+  const controls = {
     reset,
+    recall,
+    lend(view) {
+      if (rig.parent !== camera || view === camera || !view?.isCamera) throw new Error('Pilot gloves unavailable');
+      reset();
+      view.add(rig);
+      return {
+        reset, update: controls.update,
+        release() { if (rig.parent === view) recall(); },
+      };
+    },
     // With a key anchor, report whether the finger will land on it.
     use(anchor) {
       if (!anchor?.point) { hold = .25; return false; }
@@ -484,4 +562,5 @@ export function createHands(camera) {
       extend(smoothstep(reach, .05, .93));
     },
   };
+  return controls;
 }

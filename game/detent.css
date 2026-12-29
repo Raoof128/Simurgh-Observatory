@@ -63,6 +63,17 @@
 [data-scene="trace"]:not(:has(> details[open])) > .mission-sources + details {grid-column:2/-1}
 .mission-timings,.mission-steps {display:flex; align-items:center; gap:.5rem}
 .mission-timings {grid-column:1; grid-row:3}
+/* The selected timing sits below its neighbours. Keep the indicator inside
+   the key so the keyboard outline remains separate from the setting. */
+.mission-timings button {position:relative}
+.mission-timings button[aria-pressed="true"] {
+  background:linear-gradient(#0b2433,#17495a);
+  box-shadow:inset 0 3px 4px #020b14c9,inset 0 -1px #b7fffd75
+}
+.mission-timings button[aria-pressed="true"]::after {
+  content:""; position:absolute; inset:auto 27% .32em; height:.2em; border-radius:1px;
+  background:var(--ice); box-shadow:0 0 0 1px #03111b
+}
 .mission-steps {grid-column:2/-1; grid-row:3; justify-content:flex-end}
 .mission-steps .mission-label {margin-inline:.4em; color:var(--white); white-space:nowrap}
 .mission-steps [data-action="STEP"] {min-width:7rem}
@@ -105,7 +116,7 @@
   .mission-meters {grid-template-columns:minmax(0,1fr)}
   .mission-slot > svg {width:min(68%,13vh)}
   .mission-receipt > svg {width:min(54%,10.5vh)}
-  .channel {height:1.35rem}
+  .channel {height:1.35rem; --release-origin:translateY(-1.2rem)}
   .channel i {rotate:135deg; translate:0 -.15rem}
   .mission-event {grid-template-columns:1.7em auto 1fr; gap:.35em}
 }
@@ -125,10 +136,18 @@
   [data-scene="trace"] > :is(.mission-stamp,.mission-note) {grid-area:auto/1/auto/-1; text-align:start}
 }
 @container (max-width:31rem) {
+  .mission-timings button {padding-inline:.35em}
   .mission-steps {gap:.35rem}
   .mission-steps button {flex:1 1 auto; padding-inline:.5em}
   .mission-steps [data-action="STEP"] {min-width:4.4rem}
   .mission-steps .mission-label {margin-inline:0; white-space:normal; width:3.6em; text-align:center; flex:none}
+}
+/* At large interface scales, give the two-word action its own row instead
+   of splitting the tap targets into narrow columns. */
+@container (width < 19rem) {
+  .mission-steps {display:grid; grid-template-columns:minmax(0,1fr) auto minmax(0,1fr)}
+  .mission-steps [data-action="CHECK"] {grid-column:1/-1}
+  .mission-steps [data-action="STEP"] {min-width:0}
 }
 
 @media (max-height:760px) {
@@ -170,4 +189,4 @@
 @keyframes jaw-shut {0%,30% {transform:translateX(var(--from))}}
 @keyframes piece-out {0%,20% {opacity:1; transform:none} to {opacity:0; transform:translateY(-110px)}}
 @keyframes piece-in {from {opacity:0; transform:translateY(-90px)}}
-@keyframes piece-pass {from {opacity:0; transform:translateX(-1.2rem)}}
+@keyframes piece-pass {from {opacity:0; transform:var(--release-origin,translateX(-1.2rem))}}

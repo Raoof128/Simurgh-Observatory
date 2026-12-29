@@ -9,10 +9,13 @@
   --tick:polygon(20% 52%,30% 42%,43% 55%,70% 26%,80% 36%,43% 75%);
   --cross:polygon(28% 36%,36% 28%,50% 42%,64% 28%,72% 36%,58% 50%,72% 64%,64% 72%,50% 58%,36% 72%,28% 64%,42% 50%);
   --leg:var(--gold); --plate:linear-gradient(150deg,#17395566,transparent 38%),#061422f2; --brass:#b99057;
+  --glass:#061422e6; --pad-face:linear-gradient(145deg,#182e40e8,#020b16de);
+  container:flight / size;
   position:fixed; inset:0; z-index:4; outline:none; touch-action:none; user-select:none; -webkit-user-select:none; color:#fff8ec;
   background:linear-gradient(#01071180,transparent 22% 82%,#02060ba6)
 }
 #replay[data-destination="moon"] {--leg:#abe7f6}
+:root[data-backing=strong] #replay {--plate:#020a12; --brass:#f3d9a8a8; --glass:#020a12; --pad-face:#0a2233}
 
 /* The ring hangs lower than the two gauges, in the gap between the station's
    wings, so the visor never hides what the pilot is flying to. */
@@ -40,7 +43,9 @@
   clip-path:polygon(.28rem 0,calc(100% - .28rem) 0,100% 50%,calc(100% - .28rem) 100%,.28rem 100%,0 50%)
 }
 .flight-track::before {content:""; position:absolute; inset:0 0 0 var(--notch); background:repeating-linear-gradient(115deg,#ffce7c66 0 .2rem,transparent .2rem .42rem)}
-.flight-track::after {content:""; position:absolute; inset:0 auto 0 var(--notch); width:3px; margin-left:-1.5px; background:#fffaf0; box-shadow:0 0 0 2px #061422}
+/* Keep the excess speed hatched until the last of it clears the notch. */
+.flight-meter:not(.safe) .flight-speed .flight-track::before {z-index:1; background:repeating-linear-gradient(115deg,#06142266 0 .2rem,transparent .2rem .42rem)}
+.flight-track::after {content:""; position:absolute; z-index:2; inset:0 auto 0 var(--notch); width:3px; margin-left:-1.5px; background:#fffaf0; box-shadow:0 0 0 2px #061422}
 .flight-progress {position:absolute; inset:0; transform-origin:left; background:var(--leg)}
 .on-runway .flight-speed .flight-progress {background:var(--copper)}
 .safe .flight-speed .flight-progress {background:var(--ice)}
@@ -83,9 +88,11 @@
 [data-steer=right] .flight-steer {opacity:1; transform:translateX(2.45em)}
 [data-steer=up] .flight-steer {opacity:1; transform:rotate(-90deg) translateX(2.45em)}
 [data-steer=down] .flight-steer {opacity:1; transform:rotate(90deg) translateX(2.45em)}
+/* Only the dial sets the middle column. A longer steering call must never
+   shift the gauges or either threshold while the pilot is correcting. */
 .flight-course {
-  grid-column:2; grid-row:2; z-index:1; margin-top:.3rem; padding:.12em .7em .16em; text-align:center; font-size:1.45rem; line-height:1.15; font-weight:620; white-space:nowrap;
-  color:var(--gold); background:#061422e6; border-radius:.5rem 2px; corner-shape:bevel
+  grid-column:1/-1; grid-row:2; z-index:1; margin-top:.3rem; padding:.12em .7em .16em; text-align:center; font-size:1.45rem; line-height:1.15; font-weight:620; white-space:nowrap;
+  color:var(--gold); background:var(--glass); border-radius:.5rem 2px; corner-shape:bevel
 }
 .aligned .flight-course {color:var(--ice)}
 
@@ -93,25 +100,33 @@
 #replay kbd {font-size:1em}
 #replay .flight-pause {
   position:absolute; top:max(.8rem,env(safe-area-inset-top)); right:var(--starboard); display:flex; align-items:center; gap:.6em;
-  padding:.4em .9em; font-size:1.05rem; background:#061422d9; box-shadow:none
+  padding:.4em .9em; font-size:1.05rem; background:var(--glass); box-shadow:none
 }
 .flight-keys {
   position:absolute; bottom:var(--sill); left:50%; transform:translateX(-50%); display:flex; gap:.7rem; white-space:nowrap; font-size:1.12rem; font-weight:480
 }
-.flight-keys span {display:flex; align-items:center; gap:.6em; padding:.5em 1.1em .5em .55em; background:#061422d9; border:1px solid #b9905799; border-radius:var(--cut-small) 2px; corner-shape:bevel}
+.flight-keys span {display:flex; align-items:center; gap:.6em; padding:.5em 1.1em .5em .55em; background:var(--glass); border:1px solid #b9905799; border-radius:var(--cut-small) 2px; corner-shape:bevel}
 .on-runway ~ .flight-controls .flight-keys span:last-child {color:#201608; background:linear-gradient(#ffeabe,#ffcd7e); border-color:#ffe8bb; font-weight:640}
 .on-runway ~ .flight-controls .flight-keys span:last-child kbd {color:inherit; background:none; border-color:currentColor}
 #replay .flight-manual {
-  position:absolute; bottom:var(--sill); left:50%; transform:translateX(-50%); white-space:nowrap; min-height:3.4rem; padding:.4em 1.2em;
-  font-size:1.12rem; font-weight:460; color:var(--paper); background:#061422e6
+  position:absolute; bottom:var(--sill); left:50%; transform:translateX(-50%); width:max-content; max-width:calc(100% - var(--port) - var(--starboard));
+  display:flex; flex-wrap:wrap; justify-content:center; align-items:center; column-gap:.7em; min-height:3.4rem; padding:.4em 1.2em;
+  font-size:1.12rem; font-weight:460; color:var(--paper); background:var(--glass)
 }
-.flight-manual b {margin-left:.5em; font-weight:620; color:var(--gold)}
+.flight-manual b {font-weight:620; color:var(--gold)}
+
+/* Leave the wheel and the pilot's line of sight clear on a wide console.
+   The two manual hints sit beside the hands they describe. */
+@container flight (min-aspect-ratio:6/5) and (min-width:45rem) {
+  #replay .flight-manual,.flight-keys {left:var(--port); transform:none}
+  .flight-keys {right:var(--starboard); justify-content:space-between}
+}
 
 /* Ready, paused and the two results share one plate. A result fills it. */
 .flight-panel {
   position:absolute; bottom:var(--sill); left:50%; transform:translateX(-50%); width:min(100% - var(--port) - var(--starboard),64rem);
   max-height:calc(100svh - 13.5rem); overflow:auto; touch-action:pan-y;
-  display:flex; align-items:center; gap:1.6rem; padding:1.3rem 1.7rem;
+  display:flex; align-items:safe center; gap:1.6rem; padding:1.3rem 1.7rem;
   background:var(--plate); border:1px solid var(--brass); border-radius:var(--cut) 3px; corner-shape:bevel; box-shadow:0 1rem 3rem #0009
 }
 .flight-message {flex:1; min-width:0}
@@ -150,7 +165,7 @@
   .flight-pad {display:grid; position:absolute; left:var(--port); bottom:var(--sill); grid-template-columns:repeat(3,1fr); gap:6px}
   #replay [data-fly] {
     display:grid; place-items:center; width:clamp(48px,min(14vw,15svh),66px); aspect-ratio:1; padding:0; touch-action:none; font-size:1.5rem;
-    background:linear-gradient(145deg,#182e40e8,#020b16de)
+    background:var(--pad-face)
   }
   [data-fly=up] {grid-column:2}
   [data-fly=left] {grid-column:1}
@@ -159,11 +174,17 @@
     font-size:1.25rem; font-weight:600; color:var(--gold)
   }
   #replay .on-runway ~ .flight-controls [data-fly=brake] {background:linear-gradient(#ffeabe,#ffcd7e); color:#201608}
-  #replay [data-fly].held {background:#fffaf0; color:var(--night)}
+  /* The brake stays brass on approach. A recessed edge confirms the hold. */
+  #replay [data-fly].held {background:#fffaf0; color:var(--night); box-shadow:inset 0 0 0 3px #061422,inset 0 5px 9px #06142266}
 }
-@media(max-width:760px) and (orientation:portrait) {
+/* The chosen instrument scale can put a wide window in the same space as
+   a phone. Keep Pause outside the visor, including at 150% text size. */
+@container flight (width < 59rem) and (height > 500px) {
+  #replay .flight-pause {top:calc(max(.7rem,env(safe-area-inset-top)) + 6.3rem)}
+}
+@container flight ((width < 48rem) and (height > 500px)) or (width < 33rem) {
   .flight-meter {width:100%; grid-template-columns:minmax(0,1fr) auto minmax(0,1fr)}
-  .flight-gauge {grid-template-columns:1fr; gap:.22rem; border-inline:0}
+  .flight-gauge {grid-template-columns:minmax(0,1fr); gap:.22rem; border-inline:0}
   .flight-speed {padding:max(.6rem,env(safe-area-inset-top)) 2.6rem .5rem max(.8rem,env(safe-area-inset-left)); border-radius:0}
   .flight-range {padding:max(.6rem,env(safe-area-inset-top)) max(.8rem,env(safe-area-inset-right)) .5rem 2.6rem; border-radius:0}
   .flight-gauge > span,.flight-gauge strong,.flight-speed .flight-call {justify-self:start}
@@ -173,36 +194,39 @@
   .flight-gauge strong {font-size:.95rem}
   .flight-gauge b {font-size:2.1em}
   .flight-gauge > span,.flight-call {font-size:.95rem}
-  .flight-call {align-items:start; min-height:2.15rem; line-height:1.12}
-  .flight-speed .flight-call {width:5.6rem; white-space:normal}
-  .on-runway .flight-brake {align-items:center; min-height:1.7rem}
+  .flight-call {align-items:start; min-height:2.15rem; max-width:100%; line-height:1.12; white-space:normal; text-wrap:balance}
+  .flight-range .flight-call {text-align:right}
+  .on-runway .flight-brake {align-items:center; text-align:center; padding-inline:.35em; gap:.35em}
+  .on-runway .flight-brake::before {flex:none}
   .flight-course {font-size:1.35rem}
-  #replay .flight-pause {top:calc(max(.6rem,env(safe-area-inset-top)) + 8.1rem)}
-  .flight-panel {display:grid; grid-template-columns:auto 1fr; gap:1rem; padding:1.1rem 1.1rem 1.2rem}
+  #replay .flight-pause {top:calc(max(.6rem,env(safe-area-inset-top)) + 8.1rem); left:var(--port); right:auto}
+  .flight-panel {display:grid; grid-template-columns:auto minmax(0,1fr); gap:1rem; padding:1.1rem 1.1rem 1.2rem}
   .flight-panel h2 {font-size:1.5rem}
   :is([data-phase=docked],[data-phase=missed]) h2 {font-size:1.85rem}
   :is([data-phase=docked],[data-phase=missed]) .flight-seal {width:4.4rem}
   .flight-checks {font-size:1.08rem}
-  .flight-commands {grid-column:1/-1}
-  .flight-commands {flex-wrap:wrap}
+  .flight-commands {grid-column:1/-1; flex-wrap:wrap}
   #replay .flight-commands button {flex:1 1 auto; padding-inline:.6em}
 }
-@media(max-width:360px) and (orientation:portrait) {
-  .flight-dial {font-size:.92rem}
-  .flight-speed {padding-right:2.3rem; padding-left:.6rem}
-  .flight-range {padding-left:2.3rem; padding-right:.6rem}
-  .flight-gauge {grid-template-columns:minmax(0,1fr)}
+@container flight (width < 24rem) {
+  .flight-dial {font-size:4.8vw}
+  .flight-speed {padding-right:2.3rem; padding-left:max(.6rem,env(safe-area-inset-left))}
+  .flight-range {padding-left:2.3rem; padding-right:max(.6rem,env(safe-area-inset-right))}
+  .flight-gauge strong,.flight-gauge > span,.flight-call {font-size:min(.95rem,5vw)}
   .flight-gauge b {font-size:1.7em}
-  .flight-range .flight-call {white-space:normal; text-align:right}
-  .on-runway .flight-brake {padding-inline:.45em; white-space:nowrap}
-  .on-runway .flight-brake::before {display:none}
+  .flight-course {font-size:5.2vw}
+  #replay .flight-pause {padding-inline:.65em; font-size:min(1.05rem,5vw)}
   .flight-panel {gap:.7rem; padding:.8rem .9rem .9rem}
   .flight-panel h2,:is([data-phase=docked],[data-phase=missed]) h2 {font-size:1.45rem}
   :is([data-phase=docked],[data-phase=missed]) .flight-seal,.flight-seal {width:2.6rem}
   #replay .flight-commands button {min-height:2.9rem; font-size:1rem; padding-inline:.4em}
   .flight-commands {gap:.5rem}
 }
-@media(max-height:500px) {
+@container flight (width < 18rem) {
+  .flight-seal {display:none}
+  .flight-message {grid-column:1/-1}
+}
+@container flight (height <= 500px) and (width >= 33rem) {
   .flight-meter {grid-template-columns:13rem auto 13rem}
   .flight-gauge {gap:.15rem .6rem; padding-top:.25rem; padding-bottom:.25rem}
   .flight-dial {font-size:.95rem}
@@ -221,12 +245,58 @@
   #replay .flight-commands button {min-height:44px; font-size:1rem; padding-inline:.9em}
   .flight-commands {gap:.5rem}
 }
-@media(max-height:500px) and (max-width:760px) {
+@container flight (height <= 500px) and (33rem <= width < 52rem) {
   #replay .flight-pause {top:calc(max(.25rem,env(safe-area-inset-top)) + 4.9rem)}
 }
-@media(max-height:330px) {
+/* Keep two lines for the docking limits. In a short, magnified window
+   the dial and both rows of calls must clear the assist button. Pause
+   sits over the single brake, away from the taller steering pad. */
+@container flight (height < 21rem) and (width < 33rem) {
+  .flight-gauge {row-gap:.1rem; padding-top:max(.25rem,env(safe-area-inset-top)); padding-bottom:.25rem}
+  .flight-gauge b {font-size:1.7em}
+  .flight-dial {font-size:min(.95rem,4.8vw)}
+  .flight-course {margin-top:.25rem; font-size:min(1.1rem,5.2vw)}
+  #replay .flight-pause {left:auto; right:var(--starboard); top:calc(max(.25rem,env(safe-area-inset-top)) + 6.55rem); padding-block:0}
+}
+@container flight (height < 21rem) {
+  #replay .flight-manual {min-height:max(44px,2.75rem); padding-block:.25em}
   #replay:not([data-phase="flying"]) .flight-meter {display:none}
-  .flight-panel {max-height:calc(100svh - 1.5rem)}
+  .flight-panel {max-height:calc(100svh - var(--sill) - max(.75rem,env(safe-area-inset-top)))}
+}
+/* The approach camera has a fixed vertical field of view here. Leave the
+   station's wing tips and the Moon beneath two shallow instrument faces. */
+@container flight (min-aspect-ratio:2/1) and (360px <= height <= 500px) and (width >= 33rem) {
+  .flight-meter {font-size:clamp(16px,1rem,4.35svh); grid-template-columns:14em auto 14em}
+  .flight-dial {font-size:2.3svh; margin-top:max(.32em,env(safe-area-inset-top))}
+  .flight-course {font-size:1em; margin-top:.15em; padding:.1em .35em}
+  .flight-gauge {align-items:center; gap:0 .5em; padding-block:max(.14em,env(safe-area-inset-top)) .14em}
+  .flight-speed {margin-right:-1em; padding-inline:.9em 1.65em; border-radius:0 0 0 .8em}
+  .flight-range {margin-left:-1em; padding-inline:1.65em .9em; border-radius:0 0 .8em 0}
+  .flight-gauge > span,.flight-call {font-size:.92em}
+  .flight-gauge strong {font-size:.95em}
+  .flight-track {height:.46em}
+  .flight-call {min-height:1.18em}
+  .on-runway .flight-brake {gap:.35em; padding-inline:.35em}
+  [data-destination=station] .flight-range {grid-template-columns:1fr auto}
+  [data-destination=station] .flight-speed > :is(span,strong),
+  [data-destination=station] .flight-range > :is(.flight-track,.flight-call) {grid-column:1}
+  [data-destination=station] .flight-range > :is(span,strong),
+  [data-destination=station] .flight-speed > :is(.flight-track,.flight-call) {grid-column:2}
+  [data-destination=station] .flight-gauge > :is(span,.flight-track) {grid-row:1}
+  [data-destination=station] .flight-gauge > :is(strong,.flight-call) {grid-row:2}
+  [data-destination=station] .flight-speed > strong {justify-self:start}
+  [data-destination=station] .flight-range > strong {justify-self:end}
+
+  /* On the lunar leg the sun is low at port and Earth is high at
+     starboard. Keep the visor between them even at full bank. */
+  [data-destination=moon] .flight-meter {left:calc(50% - 11.75svh); grid-template-columns:9.2em auto 9.2em}
+  [data-destination=moon] .flight-course {margin-top:.3em}
+  [data-destination=moon] .flight-gauge {gap:.08em .35em}
+  [data-destination=moon] .flight-speed {padding-inline:.65em 1.45em}
+  [data-destination=moon] .flight-range {padding-inline:1.45em .65em}
+}
+@container flight (min-aspect-ratio:2/1) and (360px <= height <= 500px) and (33rem <= width < 52rem) {
+  #replay[data-destination=moon] .flight-pause {top:max(30svh,calc(max(.25rem,env(safe-area-inset-top)) + 4.9rem))}
 }
 @media(prefers-reduced-motion:reduce) {
   .flight-panel {animation:none!important}

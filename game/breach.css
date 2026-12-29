@@ -54,8 +54,9 @@
   font-size: 1.08em;
   font-weight: 560;
   font-variant-numeric: tabular-nums;
-  background: #2b2313;
-  border: 1px solid var(--gold);
+  background: linear-gradient(116deg, #443524, #211c17 42%, #372916);
+  border: 1px solid #c69a60;
+  box-shadow: inset 0 1px #ffe1a87a, inset 0 -2px #100b08;
   border-radius: var(--cut-small) 2px;
   corner-shape: bevel;
 }
@@ -64,7 +65,9 @@
   flex: none;
   width: 1.5em;
   height: 1.5em;
-  background: var(--gold);
+  background:
+    radial-gradient(circle, #231a10 18%, #ffeba9 20% 25%, transparent 27%),
+    conic-gradient(#fff0c4, #d99a48, #ffdc8a, #b47736, #fff0c4);
   clip-path: polygon(50% 0, 62% 21%, 85% 15%, 79% 38%, 100% 50%, 79% 62%, 85% 85%, 62% 79%, 50% 100%,
     38% 79%, 15% 85%, 21% 62%, 0 50%, 21% 38%, 15% 15%, 38% 21%);
 }
@@ -187,6 +190,21 @@
   --lens: radial-gradient(circle at 42% 34%, #fff, #b3ffff 34%, #4aebf3 70%, #0892ae);
   --glow: #44eeee94;
 }
+/* Read the terminals, not just the tile. Power can reach the corner while
+   the outlet still points away from the lab. The fault matches the alarm. */
+.breach-rack:has(> .breach-port.breach-danger) [data-tile="2"] {
+  --wire: linear-gradient(90deg, #c05839, #fff0cc 38%, #ffae8b 68%, #e56e47);
+  --lens: radial-gradient(circle at 40% 36%, #fff4db, #ffb490 34%, #f67b55 70%, #9e3520);
+  --glow: #ff875962;
+}
+.breach-rack:has(> .breach-port.breach-danger) [data-tile="2"]::after {
+  border-radius: 18%;
+  transform: rotate(45deg);
+}
+.breach-rack:has(> .breach-lab.breach-live) [data-tile="8"]::after {
+  outline: 2px solid var(--power);
+  outline-offset: 2px;
+}
 .breach-tile::before,
 .breach-tile::after,
 .breach-tile span,
@@ -237,6 +255,7 @@
   background: linear-gradient(#ffeabe, #ffcd7e);
   box-shadow: inset 0 0 0 1px #fff2d4, 0 0 0 1px #b5843d, 0 4px 14px #0009;
 }
+.breach-panel button { scroll-margin-block-start: 5rem; }
 .breach-panel button:focus-visible { outline: 3px solid #fff; outline-offset: 2px; z-index: 2; }
 @media (hover: hover) {
   .breach-panel :is(.breach-tile, .breach-record, .breach-confirm):enabled:hover:not(:focus-visible) {
@@ -248,7 +267,8 @@
 .breach-panel :is(.breach-tile, .breach-record, .breach-confirm):enabled:active {
   filter: brightness(.89);
 }
-@container (max-width: 480px) {
+/* Follow the player's interface scale as well as the physical screen. */
+@container (max-width: 30rem) {
   .breach-seal { font-size: 1em; padding-inline: .8em; }
   .breach-panel button.breach-record {
     grid-template-columns: auto 1fr;
@@ -258,14 +278,20 @@
   .breach-signer { text-align: right; }
   .breach-revision, .breach-scope { font-size: .93em; }
 }
-@container (max-width: 360px) {
+@container (max-width: 22.5rem) {
   .breach-rack strong::before, .breach-rack strong::after { display: none; }
   .breach-rack strong, .breach-rack .breach-battery { padding-inline: 7px; font-size: .8rem; }
   .breach-panel .breach-actions button { padding-inline: .23em; font-size: .92em; }
 }
-@container (max-width: 300px) {
-  .breach-rack { grid-template-columns: 1fr 138px 1fr; }
-  .breach-rack strong, .breach-rack .breach-battery { padding-inline: 5px; font-size: .76rem; }
+@container (max-width: 18.75rem) {
+  .breach-rack strong, .breach-rack .breach-battery {
+    padding-inline: 4px;
+    font-size: min(.76rem, 5.6cqi);
+    overflow-wrap: anywhere;
+  }
+  .breach-panel button.breach-record { padding-inline: .6em; }
+  .breach-actions:not(:has([data-action="undo"])) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .breach-actions:not(:has([data-action="undo"])) .breach-confirm { grid-column: 1 / -1; }
 }
 @media (forced-colors: active) {
   /* The circuit is drawn with gradients. Erasing them also erases the puzzle. */
@@ -273,7 +299,7 @@
   .breach-panel .breach-record[aria-pressed=true] { border: 3px double Highlight; }
 }
 /* Four short actions fit one line here. The exercise asks for two columns. */
-@container (min-width: 481px) {
+@container (width > 30rem) {
   .breach-actions:has([data-action="undo"]) { grid-template-columns: 1fr 1fr 1fr 1.7fr !important; }
 }
 @media (max-height: 760px) {

@@ -391,3 +391,29 @@ test('the window recording hands off both captions on mute and releases the scor
   assert.deepEqual(captions.at(-1), ['Vega', lines.permission]);
   assert.deepEqual(active(), []);
 });
+
+test('flight fades advance during continuous steering and restore the engine after mute', t => {
+  let now = 0, frame;
+  const { audio, players, active } = harness(t, '', {
+    performance: { now: () => now },
+    requestAnimationFrame(fn) { frame = fn; return 1; },
+    cancelAnimationFrame() { frame = null; },
+  });
+  audio.flight(.65);
+  // Game input retargets the ramp before the mixer callback at every frame.
+  for (let i = 1; i <= 30; i++) {
+    now += 16;
+    audio.flight(.65 + .005 * i);
+    frame(now);
+  }
+  assert.ok(players.get(motor).volume > .65);
+  assert.ok(!active().includes(room));
+  audio.enable(false);
+  assert.deepEqual(active(), []);
+  audio.enable(true);
+  now += 500;
+  frame(now);
+  assert.ok(active().includes(motor));
+  assert.ok(!active().includes(room));
+  assert.ok(Math.abs(players.get(motor).volume - .804) < 1e-6);
+});

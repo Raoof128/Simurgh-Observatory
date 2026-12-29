@@ -17,6 +17,7 @@ import { createFlock } from './flock.js';
 import { clear, createFollower } from './motion.js';
 import { createMood } from './mood.js';
 import { MIRROR, createLight, createShadows, createVisibility } from './light.js';
+import { surveyCamera } from './survey.js';
 import { coverLens, frameLens } from './cutaway.js';
 import { built } from './warm.js';
 
@@ -99,13 +100,14 @@ function* assemble(canvas, lowQuality) {
   const camera = new THREE.PerspectiveCamera(69, 1, .035, 48);
   camera.position.set(0, 1.6, 3.35);
   scene.add(camera);
-  let environment, light, shadows, optics, frame, disposed = false;
+  let environment, light, shadows, optics, frame, hands, disposed = false;
 
   function dispose() {
     if (disposed) return;
     disposed = true;
     shadows?.dispose();
     optics?.dispose();
+    hands?.recall();
     releaseScene(scene);
     environment?.dispose();
     renderer.dispose();
@@ -184,7 +186,7 @@ function* assemble(canvas, lowQuality) {
     shadows = createShadows(renderer, scene, light.sun);
     // Matrices are refreshed once for all the passes of a frame.
     scene.matrixWorldAutoUpdate = false;
-    const hands = createHands(camera);
+    hands = createHands(camera);
     const mood = createMood();
     let follow, state = { scene: 'deck' }, lanes = [], locked = false;
 
@@ -286,6 +288,11 @@ function* assemble(canvas, lowQuality) {
       prepare(camera);
       draw(camera);
     }
+    const survey = surveyCamera(camera, vega.root, view => {
+      if (disposed) return;
+      prepare(view);
+      draw(view);
+    });
     // A fixed inspection lens on both receivers. It returns the part of the
     // drawing buffer that has the requested shape. The player never moves.
     const { lens } = instrument;
@@ -357,14 +364,26 @@ function* assemble(canvas, lowQuality) {
 
     // Everything a first frame would otherwise build one piece at a time with
     // the page frozen. Low and High need different shaders.
-    let prepared = null, preparing = null;
+    let prepared = null, preparing = null, rehearsal = 0;
+    // The crossing is one-way. Keep the room and renderer for Restart,
+    // but return the station's full-size buffers before building the Moon.
+    function standby() {
+      if (disposed) return;
+      rehearsal++;
+      prepared = null;
+      shadows.free();
+      optics?.release();
+    }
     async function prepareAll(calm) {
-      const low = lowQuality, pause = time => new Promise(resolve => setTimeout(resolve, time));
+      const ticket = rehearsal, low = lowQuality;
+      const current = () => !disposed && rehearsal === ticket && low === lowQuality;
+      const pause = time => new Promise(resolve => setTimeout(resolve, time));
       if (!optics || prepared === low) return;
       advance(0, 0, mood.update(0, state.scene, locked, false), false);
       if (!low) shadows.compile();
       optics.compile(camera, low);
-      await built(renderer, () => !disposed);
+      await built(renderer, current);
+      if (!current()) return;
       const meshes = [];
       scene.traverse(object => {
         if (object.isMesh && !object.isReflector && object.layers.mask !== 1 << MIRROR) meshes.push(object);
@@ -372,8 +391,8 @@ function* assemble(canvas, lowQuality) {
       while (meshes.length) {
         await pause(4);
         // Never take time from a flight. A panel or the title can spare it.
-        while (!disposed && !calm()) await pause(120);
-        if (disposed || low !== lowQuality) return;
+        while (current() && !calm()) await pause(120);
+        if (!current()) return;
         optics.rehearse(camera, low, meshes.splice(-2));
       }
       prepared = low;
@@ -381,7 +400,11 @@ function* assemble(canvas, lowQuality) {
     const ready = (calm = () => true) => preparing ??= prepareAll(calm).finally(() => { preparing = null; });
 
     const settled = () => mood.settled(state.scene, locked) && instrument.settled() && flock.settled() && horizon.settled();
-    return { ready, render, inspect, backdrop, configure, setIncursion: horizon.set, snapMood: mood.snap, settled, resize, interact, dispose, renderer, camera, resetVega, environment: environment.texture };
+    return {
+      ready, standby, render, survey, inspect, backdrop, configure, setIncursion: horizon.set, snapMood: mood.snap,
+      settled, resize, interact, dispose, renderer, camera, resetVega, environment: environment.texture,
+      lendGloves: hands.lend,
+    };
   } catch (error) {
     dispose();
     throw error;

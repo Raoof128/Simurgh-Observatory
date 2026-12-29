@@ -26,7 +26,7 @@ function chartPanel(t) {
       this.changed?.();
     }
     setAttribute() {}
-    set innerHTML(_) { this.replaceChildren(new Element()); }
+    set innerHTML(markup) { this.markup = markup; this.replaceChildren(new Element()); }
     get firstElementChild() { return this.children[0]; }
     get lastElementChild() { return this.children.at(-1); }
     getBoundingClientRect() { return { left: 0, top: 0, width: this.clientWidth, height: this.clientHeight }; }
@@ -74,6 +74,24 @@ test('arrow navigation replaces a stationary pointer preview and travels to the 
   }
   document.activeElement.dispatchEvent(new Event('click'));
   assert.equal(chosen, 'rail');
+});
+
+test('the engraved lunar site keeps six banks, three destinations and the correct iris state', async t => {
+  const { renderLunarChart } = await moon(), content = chartPanel(t);
+  for (const target of ['relay', 'witness', 'core', null]) {
+    renderLunarChart(content, {
+      player: { x: 0, z: 12 }, yaw: 0, target, near: null, reduced: true, jump() {},
+    });
+    const [sky, ground, plan] = content.firstElementChild.firstElementChild.children;
+    const [drawing, buttons] = plan.children;
+    assert.deepEqual(buttons.children.map(el => el.dataset.jump), ['relay', 'witness', 'core']);
+    assert.equal(ground.markup.match(/url\(#luna-fin\)/g)?.length, 6);
+    assert.equal(drawing.markup.includes('class="iris"'), Boolean(target), 'battery powers the lens');
+    assert.equal(drawing.markup.includes('class="shutter"'), !target, 'the star closes after cutoff');
+    assert.doesNotMatch(sky.markup + ground.markup + drawing.markup, /NaN|undefined|Infinity/);
+    content.replaceChildren();
+    assert.equal(getEventListeners(document, 'keydown').length, 0);
+  }
 });
 
 test('touch-only visits release the document listener as soon as the panel replaces the map', async t => {
@@ -187,6 +205,7 @@ test('a place says what is there, and seals exactly when the lock does', async (
     const facts = deckOrder.map(id => [id, account(id, pilot)]);
     for (const [id, { state, status, what, log }] of facts) {
       assert.equal(state === 'sealed', !available(id, breach));
+      assert.equal(Boolean(account(id, pilot).current), state === 'target');
       if (state === 'sealed') assert.equal(status, 'Sealed');
       assert.ok(what.endsWith('.'));
       assert.equal(log, !Object.hasOwn(logs, id) ? '' : id === 'rail' ? 'read' : 'waiting');

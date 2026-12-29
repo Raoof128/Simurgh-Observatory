@@ -57,7 +57,7 @@ test('offline page loads deferred dependencies in order and restricts network ac
   assert.deepEqual(sheets.map(([tag]) => tag.match(/\bhref=["']([^"']+)["']/i)?.[1]), [
     'game/style.css', 'game/title.css', 'game/hud.css', 'game/journal.css', 'game/mixer.css',
     'game/mission.css', 'game/detent.css', 'game/breach.css', 'game/replay.css',
-    'game/star-brief.css', 'game/lunar.css', 'game/lunar-chart.css', 'game/chart.css',
+    'game/star-brief.css', 'game/lunar.css', 'game/lunar-chart.css', 'game/chart.css', 'game/survey.css',
   ]);
   const scripts = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)];
   assert.deepEqual(scripts.map(([, attrs, body]) => {
@@ -167,7 +167,7 @@ test('mixer plays packaged voice, ambient and effect assets and captions each ch
   audio.mode('play');
   assert.deepEqual(played, ['plan/audio/music.mp3', 'plan/audio/room.mp3']);
   const effects = {
-    'game/assets': ['foot1', 'foot2', 'lockdown', 'unlock', 'vesper', 'brake', 'dock', 'buckle'],
+    'game/assets': ['foot1', 'foot2', 'lockdown', 'unlock', 'vesper', 'brake', 'dock', 'buckle', 'detent'],
     'plan/audio': ['press', 'step', 'deny', 'free', 'reserve', 'send', 'receive', 'seal',
       'error', 'success', 'guide', 'shutter'],
   };

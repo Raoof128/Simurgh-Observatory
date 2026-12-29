@@ -126,6 +126,37 @@ def exercise(page: Page, touch: bool, voiced: bool) -> None:
         expect(flight).to_be_hidden()
         print(f"{destination} approach, pause, resume and docking passed", flush=True)
 
+    def survey(name: str) -> None:
+        # Opening this optional view deliberately silences the radio. Keep
+        # the voiced route independent so it can check the entire handoff.
+        if voiced:
+            return
+        if touch:
+            activate(page.locator("#pause"))
+            activate(panel.get_by_role("button", name="Survey lens"))
+        else:
+            page.keyboard.press("p")
+        expect(panel).to_have_attribute("data-view", "survey")
+        expect(page.locator("#hud")).to_be_hidden()
+        strip = panel.locator(".lens-strip")
+        activate(strip.get_by_role("button", name="Zoom in"))
+        page.keyboard.press("ArrowRight")
+        expect(strip.get_by_role("button", name="Reset view")).to_have_text("1.5×")
+        with page.expect_download() as request:
+            activate(strip.get_by_role("button", name="Save PNG"))
+        still = request.value
+        assert still.suggested_filename == f"Simurgh-{name}.png"
+        with still.path().open("rb") as picture:
+            assert picture.read(8) == b"\x89PNG\r\n\x1a\n"
+        activate(panel.locator(".viewfinder"))
+        expect(strip).to_be_hidden()
+        page.keyboard.press("Tab")
+        expect(strip).to_be_visible()
+        page.keyboard.press("Escape" if touch else "p")
+        expect(panel).to_be_hidden()
+        expect(page.locator("#hud")).to_be_visible()
+        print(f"Survey lens and local PNG passed on {name}", flush=True)
+
     def check_mouse_look(deck: str) -> None:
         if touch:
             return
@@ -193,6 +224,7 @@ def exercise(page: Page, touch: bool, voiced: bool) -> None:
     expect(deck_map).to_be_hidden()
     activate(page.locator("#brief-finish"))
     expect(briefing).to_be_hidden()
+    survey("Observatory")
     check_mouse_look("the Observatory")
     locked_aircraft()
 
@@ -233,6 +265,7 @@ def exercise(page: Page, touch: bool, voiced: bool) -> None:
     print("Star briefing, hub investigation and departure lock passed", flush=True)
 
     flight_leg("moon")
+    survey("Moon")
     check_mouse_look("the Moon")
     status = content.get_by_role("status")
     verify_voice("lunar-intro")
@@ -254,6 +287,7 @@ def exercise(page: Page, touch: bool, voiced: bool) -> None:
     for key, line in (("promise", "eleven minutes"), ("right", "forgiven")):
         activate(content.locator(f'[data-ask="lunar-{key}"]'))
         expect(content.locator(".mission-voice")).to_contain_text(line)
+        expect(panel.locator("#comms")).to_have_css("clip-path", "inset(50%)")
         verify_voice(f"lunar-{key}")
     stop = action("L_STOP")
     expect(stop).to_be_disabled()
@@ -262,10 +296,30 @@ def exercise(page: Page, touch: bool, voiced: bool) -> None:
     act("L_TRIP")
     expect(status).to_contain_text("Interlock closed")
     expect(stop).to_be_disabled()
-    act("L_SEAL", "L_VAULT", "L_TRIP")
+    act("L_SEAL", "L_VAULT")
+    if touch:
+        act("L_TRIP")
+    else:
+        action("L_TRIP").focus()
+        page.keyboard.down("Enter")
+        page.keyboard.down("Enter")
+        page.keyboard.up("Enter")
     expect(ending).to_be_hidden()
     expect(content.locator("#lunar-last")).to_contain_text("Your mother")
+    expect(panel.locator("#comms")).to_have_css("clip-path", "inset(50%)")
     verify_voice("lunar-final")
+    review = content.locator("details.mission-review")
+    summary = review.locator("summary")
+    expect(summary).to_be_focused()
+    expect(review).to_have_js_property("open", False)
+    expect(content.locator("#lunar-warning")).to_be_visible()
+    expect(stop).to_be_enabled()
+    activate(summary)
+    expect(review).to_have_js_property("open", True)
+    expect(review.locator(".mission-voice")).to_contain_text("forgiven")
+    expect(action("L_TRIP")).to_have_attribute("data-done", "true")
+    activate(summary)
+    expect(review).to_have_js_property("open", False)
     expect(stop).to_be_enabled()
     act("L_STOP")
     expect(ending).to_be_visible()

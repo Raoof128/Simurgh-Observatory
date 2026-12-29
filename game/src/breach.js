@@ -11,6 +11,10 @@ function add(parent, tag, name, text = '') {
 function button(parent, name, label, click) {
   const control = add(parent, 'button', name, label);
   control.type = 'button';
+  // The final Undo returns focus to a tile while Enter may still be held.
+  control.addEventListener('keydown', event => {
+    if (event.repeat && (event.key === 'Enter' || event.key === ' ')) event.preventDefault();
+  });
   control.addEventListener('click', click);
   return control;
 }
@@ -89,11 +93,13 @@ function rover(panel, report, guard, circuit) {
   const lab = add(rack, 'strong', 'lab', '← Lab');
   const tiles = circuit.snapshot().masks.map((_, i) => {
     const tile = button(grid, 'tile', '', guard(() => {
-      if (circuit.turn(i)) draw();
+      if (circuit.turn(i)) draw(null, 'detent');
     }));
     tile.dataset.tile = String(i);
     directions.forEach(direction => add(tile, 'span', direction));
     tile.addEventListener('keydown', guard(event => {
+      if (event.defaultPrevented || event.isComposing || event.ctrlKey || event.altKey ||
+          event.metaKey || event.shiftKey) return;
       const step = { ArrowUp: -3, ArrowRight: 1, ArrowDown: 3, ArrowLeft: -1 }[event.key];
       if (!step) return;
       event.preventDefault();
@@ -103,7 +109,7 @@ function rover(panel, report, guard, circuit) {
     return tile;
   });
 
-  function draw(beforeUndo) {
+  function draw(beforeUndo, sound) {
     const { masks, live, rogue, online, canUndo } = circuit.snapshot();
     const undo = panel.querySelector('[data-action="undo"]');
     port.classList.toggle('breach-danger', rogue);
@@ -127,7 +133,7 @@ function rover(panel, report, guard, circuit) {
       tiles[masks.findIndex((mask, i) => mask !== beforeUndo[i])]?.focus();
     }
     undo.disabled = !canUndo;
-    report('Lab ' + (online ? 'connected' : 'offline') + '  ·  Vesper ' + (rogue ? 'connected' : 'isolated'));
+    report('Lab ' + (online ? 'connected' : 'offline') + '  ·  Vesper ' + (rogue ? 'connected' : 'isolated'), sound);
   }
 
   return {

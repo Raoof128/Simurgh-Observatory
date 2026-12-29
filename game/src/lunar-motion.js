@@ -8,7 +8,8 @@ const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
 const finite = p => Number.isFinite(p?.x) && Number.isFinite(p?.z);
 const distance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 const stop = (name, x, z) => Object.freeze({
-  name, x, z: z + 2.45, fx: x, fz: z + halfDepth, yaw: 0, pitch: -.18,
+  // Land within reach with the enamel title clear of the compass.
+  name, x, z: z + 3.08, fx: x, fz: z + halfDepth, yaw: 0, pitch: -.035,
 });
 
 export const lunarStops = Object.freeze({
@@ -97,11 +98,18 @@ export function moveOnMoon(player, dx, dz) {
 
 export function nearOnMoon(player, yaw) {
   if (!onDeck(player) || !Number.isFinite(yaw)) return null;
+  const face = 1.1, reach = 2.2 + 1e-10;
   for (const b of racks) {
-    // Reach the panel from its front, including either end of the face.
-    const dx = clamp(player.x, b.x - 1.1, b.x + 1.1) - player.x;
-    const dz = b.f - player.z, d = Math.hypot(dx, dz);
-    if (dz < 0 && d <= 2.2 && -Math.sin(yaw) * dx - Math.cos(yaw) * dz >= .4 * d) return b.id;
+    const x = player.x - b.x, z = player.z - b.f;
+    // Measure reach at the lip, but allow aim anywhere on the recessed face.
+    // A close pilot looking at the centre can be well off the nearest switch.
+    if (z <= 0 || z > reach) continue;
+    const beyond = Math.max(0, Math.abs(x) - face);
+    if (beyond * beyond + z * z > reach * reach) continue;
+    // Leave just under half a portrait view on either side of the controls.
+    const heading = Math.atan2(Math.sin(yaw), Math.cos(yaw));
+    if (heading >= Math.atan2(x - face, z + .2) - .4 &&
+        heading <= Math.atan2(x + face, z + .2) + .4) return b.id;
   }
   return null;
 }
@@ -113,26 +121,45 @@ for (const b of racks) {
   }
 }
 
-function passesPilot(a, b, player) {
+const clearance = .62;
+function passesPilot(a, b, player, separation) {
   const x = b.x - a.x, z = b.z - a.z;
   const t = clamp(((player.x - a.x) * x + (player.z - a.z) * z) / (x * x + z * z || 1), 0, 1);
-  return Math.hypot(a.x + t * x - player.x, a.z + t * z - player.z) < .62;
+  return Math.hypot(a.x + t * x - player.x, a.z + t * z - player.z) < separation;
 }
 
-function nextBend(p, goal, player) {
-  // A person can step into Vega's space. Let her move back out in that case.
-  const crowded = distance(p, player) < .62;
-  const visible = (a, b) => clearOnMoon(a, b) && (crowded || !passesPilot(a, b, player));
+const ring = Array.from({ length: 8 }, (_, i) => ({
+  x: .78 * Math.cos(Math.PI * i / 4), z: .78 * Math.sin(Math.PI * i / 4),
+}));
+
+function routeBuffers(p, goal) {
+  // Keep the same nodes and search buffers for the whole walk.
+  const points = [p, goal, ...corners, ...ring.map(() => ({ x: 0, z: 0 }))];
+  return {
+    points, cost: new Float64Array(points.length),
+    done: new Uint8Array(points.length), first: new Array(points.length),
+  };
+}
+
+function nextBend(route, player) {
+  const { points, cost, done, first } = route;
+  const p = points[0], goal = points[1];
+  if (p.x === goal.x && p.z === goal.z) return goal;
+  // If the pilot enters Vega's space, the first leg can lead back out
+  // but must never cut any closer. Later legs need the full clearance.
+  const separation = Math.min(clearance, distance(p, player));
+  const visible = (a, b) => !passesPilot(a, b, player, a === p ? separation - 1e-8 : clearance) &&
+    clearOnMoon(a, b);
   if (visible(p, goal)) return goal;
-  // Only pay for pathfinding when switching shoulders or rounding a console.
-  // Eight temporary bends let Vega walk around the pilot rather than through.
-  const points = [p, goal, ...corners];
-  for (let i = 0; i < 8; i++) {
-    const angle = Math.PI * i / 4;
-    const bend = { x: player.x + .78 * Math.cos(angle), z: player.z + .78 * Math.sin(angle) };
-    if (onDeck(bend)) points.push(bend);
+  // Eight bends let Vega walk around the pilot when switching shoulders.
+  done.fill(0);
+  for (let i = 0; i < ring.length; i++) {
+    const index = 2 + corners.length + i, bend = points[index];
+    bend.x = player.x + ring[i].x;
+    bend.z = player.z + ring[i].z;
+    if (!onDeck(bend)) done[index] = 1;
   }
-  const cost = points.map(() => Infinity), done = [], first = [];
+  cost.fill(Infinity);
   cost[0] = 0;
   for (let k = 0; k < points.length; k++) {
     let best = Infinity, i = -1;
@@ -154,20 +181,53 @@ function nextBend(p, goal, player) {
   return p;
 }
 
-function shoulder(player, heading, aspect, side) {
+const fallback = [[.91, .46], [.88, 0], [.66, .1], [.7, -.45], [.4, -.78]];
+const portrait = [[.46, 1.55], [.36, .9], ...fallback];
+const landscape = [[.91, 1.3], [.65, .89], ...fallback];
+
+function framingFor(aspect, current = landscape) {
+  if (!Number.isFinite(aspect) || aspect <= 0) return current;
+  return aspect < 1 ? portrait : landscape;
+}
+
+function shoulder(player, heading, offsets, goal) {
   const sin = Math.sin(heading), cos = Math.cos(heading);
-  const narrow = aspect < 1;
-  const offsets = narrow ? [[.46, 1.55], [.36, .9]] : [[.91, 1.3], [.65, .89]];
-  offsets.push([.91, .46], [.88, 0], [.66, .1], [.7, -.45], [.4, -.78]);
   for (const [lateral, ahead] of offsets) {
-    for (const sign of [side, -side]) {
-      const x = player.x + sign * lateral * cos - ahead * sin;
-      const z = player.z - sign * lateral * sin - ahead * cos;
-      if (clearOnMoon(player, { x, z })) return { x, z, side: sign };
+    for (let i = 0; i < 2; i++) {
+      const sign = i ? -goal.side : goal.side;
+      goal.x = player.x + sign * lateral * cos - ahead * sin;
+      goal.z = player.z - sign * lateral * sin - ahead * cos;
+      if (clearOnMoon(player, goal)) {
+        goal.side = sign;
+        return;
+      }
     }
   }
   // In a deck corner facing outward, a point inward is the only safe option.
-  return { x: player.x - Math.sign(player.x), z: player.z - Math.sign(player.z), side };
+  goal.x = player.x - Math.sign(player.x);
+  goal.z = player.z - Math.sign(player.z);
+}
+
+// Project both strides onto the line joining the previous footprints.
+// Staying on the same side of the tangent keeps the entire stride clear
+// when the pilot and Vega move toward one another between frames.
+function sidestep(p, player, x, z, stride, delta) {
+  const previous = Math.hypot(x, z);
+  if (previous < 1e-6) return;
+  const nx = x / previous, nz = z / previous;
+  const need = clearance - (p.x - player.x) * nx - (p.z - player.z) * nz;
+  if (need <= delta.x * nx + delta.z * nz || need > stride) return;
+  // Spend the remaining stride walking around. Try both sides at a rack.
+  let side = Math.sqrt(Math.max(0, stride * stride - need * need));
+  if (delta.z * nx < delta.x * nz) side = -side;
+  for (let i = 0; i < 2; i++, side = -side) {
+    const dx = nx * need - nz * side, dz = nz * need + nx * side;
+    if (sweep(p, dx, dz) >= 1) {
+      delta.x = dx;
+      delta.z = dz;
+      return;
+    }
+  }
 }
 
 export function createLunarEscort(root) {
@@ -175,7 +235,10 @@ export function createLunarEscort(root) {
   const pilot = { x: 0, y: 1.6, z: 0, looking: false };
   root.userData ??= {};
   root.userData.pilot = pilot;
-  let goal, heading;
+  const goal = { x: 0, z: 0, side: 1 };
+  const ahead = { x: 0, z: 0 }, delta = { x: 0, z: 0 };
+  const route = routeBuffers(p, goal);
+  let offsets, heading;
 
   function attend(player, yaw) {
     pilot.x = player.x;
@@ -185,10 +248,12 @@ export function createLunarEscort(root) {
     pilot.looking = d > .01 && dot > (pilot.looking ? .93 : .975) * d && clearOnMoon(p, player);
   }
 
-  function reset(player, yaw, aspect = 1.78) {
+  function reset(player, yaw, aspect) {
     if (!onDeck(player) || !Number.isFinite(yaw)) return;
     heading = yaw;
-    goal = shoulder(player, yaw, aspect, 1);
+    offsets = framingFor(aspect);
+    goal.side = 1;
+    shoulder(player, yaw, offsets, goal);
     p.x = goal.x;
     p.y = 0;
     p.z = goal.z;
@@ -197,28 +262,48 @@ export function createLunarEscort(root) {
     attend(player, yaw);
   }
 
-  function update(dt, player, yaw, aspect = 1.78) {
+  function update(dt, player, yaw, aspect) {
     if (!onDeck(player) || !Number.isFinite(yaw) || !Number.isFinite(dt) || dt <= 0) return 0;
-    if (!goal) { reset(player, yaw, aspect); return 0; }
+    if (!offsets) { reset(player, yaw, aspect); return 0; }
     const step = Math.min(dt, .1);
     // Keep the shoulder fixed in world space on a head turn. Otherwise the
     // pilot can never meet Vega's gaze, as the target always turns away.
-    if (distance(player, pilot) > 1e-6) {
+    const dx = player.x - pilot.x, dz = player.z - pilot.z;
+    const walked = Math.hypot(dx, dz), moved = walked > 1e-6;
+    const framing = framingFor(aspect, offsets);
+    if (moved || offsets !== framing) {
       attend(player, yaw);
-      if (!pilot.looking) heading = yaw;
-      goal = shoulder(player, heading, aspect, goal.side);
+      // A phone can rotate while the pilot stands still. Walk into the
+      // new frame once eye contact ends, without chasing the camera.
+      if (!pilot.looking) {
+        if (moved) heading = yaw;
+        offsets = framing;
+      }
+      if (moved || !pilot.looking) shoulder(player, heading, offsets, goal);
     }
-    const bend = nextBend(p, goal, player), d = distance(p, bend);
-    const travelled = Math.min(d, 5.4 * step);
-    const dx = bend.x - p.x, dz = bend.z - p.z;
-    if (d > 0) {
-      p.x += dx * travelled / d;
-      p.z += dz * travelled / d;
+    // Anticipate a closing sprint before Vega gets pinned against a rack.
+    // Leave the shoulder reachable and ignore map jumps.
+    let obstacle = player;
+    const separation = moved ? distance(p, player) : Infinity;
+    if (separation < 1.4 && walked <= 4.6 * step + 1e-8) {
+      const lead = Math.min(.13 / step, (distance(goal, player) - clearance) / walked);
+      ahead.x = player.x + dx * lead;
+      ahead.z = player.z + dz * lead;
+      if (distance(p, ahead) < separation) obstacle = ahead;
     }
+    const bend = nextBend(route, obstacle), d = distance(p, bend);
+    const stride = 5.4 * step, scale = d <= stride ? 1 : stride / d;
+    delta.x = (bend.x - p.x) * scale;
+    delta.z = (bend.z - p.z) * scale;
+    if (separation < clearance + stride) {
+      sidestep(p, player, p.x - player.x + dx, p.z - player.z + dz, stride, delta);
+    }
+    p.x += delta.x;
+    p.z += delta.z;
     attend(player, yaw);
-    const speed = travelled / step;
+    const speed = Math.hypot(delta.x, delta.z) / step;
     const face = pilot.looking || speed < .6
-      ? Math.atan2(player.x - p.x, player.z - p.z) : Math.atan2(dx, dz);
+      ? Math.atan2(player.x - p.x, player.z - p.z) : Math.atan2(delta.x, delta.z);
     const turn = face - root.rotation.y;
     root.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * (1 - Math.exp(-9 * step));
     return speed;

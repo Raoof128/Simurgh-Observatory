@@ -7,7 +7,7 @@
 
 /* Both full screens share one build: a band that leads, then a board. Widths
    are measured in the type itself, so a larger interface reflows by itself. */
-.folio {container-type:inline-size; display:grid; gap:clamp(1.1rem,2.8vh,1.9rem); text-align:left}
+.folio {container-type:inline-size; display:grid; grid-template-columns:minmax(0,1fr); gap:clamp(1.1rem,2.8vh,1.9rem); text-align:left; overflow-wrap:anywhere}
 .folio :is(h3,h4,p,dl,dd,ol) {margin:0}
 .lead {display:flex; align-items:center; gap:.9rem 1.4rem; flex-wrap:wrap}
 .lead-mark {
@@ -63,7 +63,7 @@ details.entry[open] b::after {margin-bottom:-.04em; transform:rotate(225deg)}
 .folio button.empty:hover {background:none; color:inherit}
 :is(button.empty,details.entry>summary):hover .tile {box-shadow:inset 0 0 0 2px var(--ice)}
 button.empty:hover b,.entry>summary:hover b {color:var(--ice)}
-.entry:focus-visible,.entry>summary:focus-visible {outline-offset:4px}
+.entry:focus-visible,.entry>summary:focus-visible {position:relative; z-index:1; outline-offset:2px}
 
 /* An open page hangs below its own star and spans the whole shelf. */
 .page {
@@ -84,20 +84,29 @@ button.empty:hover b,.entry>summary:hover b {color:var(--ice)}
   content:""; position:absolute; top:-.52rem; left:calc((var(--from) + .5)*(var(--cell)) - .5rem); width:1rem; height:1rem;
   background:#0c2538; border:solid #c5945bcc; border-width:1px 0 0 1px; transform:rotate(45deg)
 }
-/* The pilot opened it, so it may move once. `still` carries the game's own
-   motion setting, which the media query alone would miss. */
+/* The game's own setting travels with the page. The system preference can
+   also change while the pilot is reading an already open journal. */
 @keyframes unfold {from {opacity:0; transform:translateY(-.5rem)}}
-.rack:not(.still) .entry[open] .page,.discovery:not(.still)>:is(h3,p) {animation:unfold .32s ease-out}
+@media (prefers-reduced-motion:no-preference) {
+  .rack:not(.still) .entry[open] .page,.discovery:not(.still)>:is(h3,p) {animation:unfold .32s ease-out}
+}
 .discovery {margin:0; padding:.3rem 0 .2rem; border:0; border-radius:0; background:none; display:grid; grid-template-columns:auto minmax(0,1fr); column-gap:1.6rem; align-items:start}
 .discovery>.tile {width:clamp(6rem,24vw,9rem); grid-row:1/4}
 .discovery>:is(h3,p,.held) {grid-column:2}
 #content>.discovery+h3 {margin-top:1.1em}
+#content:has(>.discovery) {container-type:inline-size}
 .discovery .held {grid-template-columns:repeat(4,2.4rem) auto; align-items:center; margin:1.1rem 0 0}
 .discovery .held span:last-child {margin-left:.8rem; color:var(--steel); font-size:var(--note)}
-@media (max-width:30rem) {
+@container (width < 30rem) {
   .discovery>.tile {grid-row:1; width:5.4rem}
   .discovery>h3 {align-self:center}
   .discovery>:is(p,.held) {grid-column:1/-1}
+}
+@container (width < 17rem) {
+  .discovery {grid-template-columns:1fr; gap:.5rem}
+  .discovery>h3 {grid-column:1; overflow-wrap:anywhere}
+  .discovery .held {grid-template-columns:repeat(4,minmax(0,2.4rem)); row-gap:.4rem}
+  .discovery .held span:last-child {grid-column:1/-1; margin-left:0}
 }
 .memory {margin-top:1.5rem; padding-left:1.8rem; border-color:var(--gold); background:linear-gradient(120deg,#17405a99,transparent 60%),#071624}
 
@@ -109,15 +118,15 @@ button.empty:hover b,.entry>summary:hover b {color:var(--ice)}
 .ledger summary::after {content:""; flex:none; width:.52rem; height:.52rem; margin:0 .35rem .25rem .2rem; border:solid var(--gold); border-width:0 2px 2px 0; transform:rotate(45deg)}
 .ledger [open]>summary::after {transform:translateY(.3rem) rotate(225deg)}
 .ledger summary:hover {color:var(--ice)}
-#transmissions ol {padding:0 .3rem 0 0; list-style:none; max-height:min(var(--fit,100dvh),clamp(12rem,100dvh - 28.5rem,34rem)); overflow-y:auto; scroll-snap-type:y mandatory; scrollbar-color:#8b7554 transparent; scrollbar-width:thin}
+#transmissions ol {padding:0 7px 0 0; list-style:none; max-height:min(var(--fit,100dvh),clamp(12rem,100dvh - 28.5rem,34rem)); overflow-y:auto; scroll-snap-type:y mandatory; scrollbar-color:#8b7554 transparent; scrollbar-width:thin}
 #transmissions li {scroll-snap-align:start; display:grid; grid-template-columns:minmax(0,1fr) auto; gap:.1rem 1rem; align-items:center; padding-block:.6rem}
 #transmissions li+li {border-top:1px solid #8ab2c32b}
-#transmissions .cut {opacity:0}
+#transmissions .cut:not(:focus-within) {opacity:0; pointer-events:none}
 #transmissions b {font-weight:560; color:var(--ice)}
 #transmissions li:has([data-speaker="Vesper"]) b {color:var(--copper)}
 #transmissions li p {line-height:1.4; color:#e9eeef; font-weight:380; text-wrap:pretty}
 #transmissions button {grid-area:1/2/3/3; padding:.4em .95em}
-#transmissions [aria-current] button {color:var(--gold); border-color:currentColor}
+#transmissions [aria-current] button {color:var(--gold); border-color:currentColor; text-decoration:underline; text-underline-offset:.2em}
 [data-shift] p {padding:.55rem 0 .75rem; line-height:1.45; color:#dbe4e8; max-width:62ch; text-wrap:pretty}
 [data-shift] p+p {border-top:1px solid #8ab2c32b}
 [data-shift] strong {display:block; font-weight:540; color:var(--paper)}
@@ -127,7 +136,7 @@ button.empty:hover b,.entry>summary:hover b {color:var(--ice)}
 /* Settings: one named group per concern, one control per row. */
 .board-column {display:grid; gap:clamp(.8rem,2vh,1.5rem); min-width:0}
 .set {min-width:0}
-.set-top {display:flex; align-items:center; justify-content:space-between; gap:1rem; min-height:2.75rem; margin-bottom:.45rem; border-bottom:1px solid var(--rule)}
+.set-top {display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:.35rem .65rem; min-height:2.75rem; margin-bottom:.45rem; border-bottom:1px solid var(--rule)}
 .set h4 {font-size:1.36rem; line-height:1.2; font-weight:520; color:var(--paper)}
 .set-top .lever {margin-bottom:.3rem}
 #hud[data-fit~="pad"] ~ #panel [data-setting="keys"] {display:none}
@@ -147,6 +156,8 @@ button.empty:hover b,.entry>summary:hover b {color:var(--ice)}
   content:""; flex:none; width:2.35em; height:1.15em; margin-right:auto; border:1px solid #8fa6b1; border-radius:.3em; corner-shape:bevel;
   background:linear-gradient(#dfe7e6,#8fa3ab) .13em center/.86em .78em no-repeat,#02090f
 }
+/* The title's sound bars share this attribute. Keep the full switch here. */
+.lever[data-sound]::before {clip-path:none}
 .lever:is([aria-pressed="true"],[data-on="true"])::before {
   border-color:var(--gold); background:linear-gradient(#ffeabe,#ffc566) calc(100% - .13em) center/.86em .78em no-repeat,#5c3d16
 }
@@ -162,7 +173,14 @@ button.empty:hover b,.entry>summary:hover b {color:var(--ice)}
 .sizes label:last-of-type span {border-radius:0 2px var(--cut-small) 0; corner-shape:bevel}
 .sizes input:hover+span {border-color:var(--ice); background:#113344}
 .sizes input:checked+span {color:#201608; background:linear-gradient(#ffeabe,#ffcd7e); border-color:#ffe8bb; font-weight:640}
-.sizes input:focus-visible+span {outline:3px solid var(--ice); outline-offset:3px; z-index:1}
+.sizes label:has(:focus-visible) {z-index:1}
+.sizes input:focus-visible+span {outline:3px solid var(--ice); outline-offset:3px}
+@media (forced-colors:active) {
+  .sizes input:checked+span {border:3px solid Highlight; text-decoration:underline}
+  /* System colours remove gradients. A thick end border keeps the knob visible. */
+  .lever::before {box-sizing:border-box; border-inline-start-width:1em}
+  .lever:is([aria-pressed="true"],[data-on="true"])::before {border-inline-width:1px 1em}
+}
 .switches {display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr)); gap:0 1.2rem; margin-top:.3rem; border-top:1px solid #8ab2c32b}
 .switches .lever {justify-content:flex-start; gap:.6rem; min-height:44px; padding:0 .2rem; border:0; border-bottom:1px solid #8ab2c32b; border-radius:0; background:none; box-shadow:none; font-size:var(--body); font-weight:460; text-align:left}
 .switches .lever::before {margin-right:0; font-size:.95rem}
@@ -186,7 +204,8 @@ button.empty:hover b,.entry>summary:hover b {color:var(--ice)}
 .keys dd {line-height:1.3; color:#dfe8eb}
 .set kbd {
   min-width:1.9rem; min-height:1.65rem; padding:0 .45rem; font-size:.92rem; font-weight:560; color:var(--paper);
-  background:linear-gradient(#25404f,#0d202d); border:1px solid #8c9ea6; border-bottom:3px solid #6b5330; border-radius:5px
+  background:linear-gradient(#25404f,#0d202d); border:1px solid #8c9ea6; border-radius:5px;
+  box-shadow:inset 0 -2px 2px #020b12b3,0 1px #b28c55
 }
 /* Side by side where both fit, one above the other on a phone at a large size. */
 .folio .clusters {display:flex; flex-wrap:wrap; justify-content:space-between; gap:.7rem 1rem; margin:.55rem 0 .45rem}
@@ -207,11 +226,15 @@ button.empty:hover b,.entry>summary:hover b {color:var(--ice)}
 .restart .row {justify-content:flex-start; margin-top:.9rem}
 button.clears {border-color:var(--copper); color:#ffd3bd}
 
-@container (width < 62rem) {
+@container (width < 66rem) {
   .entry-name {min-height:5.9rem}
 }
+/* The page spans the whole shelf, including when opened from the last tile.
+   Leave room for its full 43rem width, the gap and the 20rem ledger. */
+@container (width >= 66rem) {
+  .log .board {grid-template-columns:43rem minmax(20rem,1fr)}
+}
 @container (width >= 62rem) {
-  .log .board {grid-template-columns:minmax(0,43rem) minmax(20rem,1fr)}
   /* The middle holds the objective block at its real width. */
   .settings .board {grid-template-columns:minmax(0,1fr) minmax(0,1.7fr) minmax(0,1fr); column-gap:clamp(2rem,3cqw,4rem)}
 }
@@ -233,7 +256,21 @@ button.clears {border-color:var(--copper); color:#ffd3bd}
   .rack-top .note {margin-left:0; flex-basis:100%}
   .rack-row>.entry:nth-child(3) {--from:0}
   .rack-row>.entry:nth-child(4) {--from:1}
-  .page {padding:1.2rem 1.15rem 1.3rem; background:#0a2033}
-  .page-mark {display:none}
-  .page p {font-size:1.16rem; line-height:1.58}
+  .folio .page {padding:1.2rem 1.15rem 1.3rem; background:#0a2033}
+  .folio .page-mark {display:none}
+  .folio .page p {font-size:1.16rem; line-height:1.58}
+}
+@container (width < 22rem) {
+  .entry-name {min-height:5.9rem}
+  #transmissions li {gap:.35rem .6rem}
+  #transmissions button {grid-row:1}
+  #transmissions p {grid-column:1/-1}
+}
+@container (width < 16rem) {
+  .entry-name {min-height:7.2rem; padding-right:.35rem}
+  .set-top .lever {flex:1 1 auto}
+  .opt {grid-template-columns:minmax(0,1fr); row-gap:.35rem}
+  .opt .lever {grid-area:auto}
+  .lead-actions button {flex-basis:100%}
+  .folio .page {padding:.85rem}
 }

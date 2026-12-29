@@ -4,6 +4,20 @@
 
 ## Unreleased
 
+- **Survey lens.** Press **P** on foot or choose **Pause → Survey lens**. Look around, zoom up to 4× and save a local PNG with or without Vega. Closing the lens restores your original heading.
+- **Lunar landscape.** Laser heights from Taurus–Littrow and the Apennines shape the ridges. The approach follows stepped cliffs into a basin of ejecta fans, impact pits and fractured basalt. The two skies now draw on the [NASA maps](THIRD_PARTY.md#lunar-imagery-and-topography).
+- **Base hardware.** The dish, pressure shelters, service drums and vehicle lock have distinct supports and fittings. The ramp now carries tread plates. Sunlight falls across the landings, and recessed fittings retain their shading on Low.
+- **Instruments.** A fluted enamel seat surrounds the cockpit compass. The canopy catches the approach lights. Successful rover circuit turns give a short mechanical click.
+- **Lunar chart.** The vehicle lock, pressure roof and six solar banks match the buildings at the landing site. A profile of the crater wall runs behind the crown. The core changes from a lit eye to a closed star after shutdown.
+- **Last transmission.** Opening the latch brings the final warning into view. You can unfold the transfer controls to speak to Vesper again. A held key cannot remove the battery.
+- **Readability and recovery.** The lunar chart scrolls to all stops at large text sizes. The landscape objective fits between the touch controls. Switching motion preferences during the last power cut preserves the ending. Leaving the station releases its unused render targets.
+- **Rendering.** The flight camera skips fixed cabin panels beyond its widest view. The lunar deck draws 17,780 fewer terrain triangles while keeping the complete surface for lighting and measurements.
+
+- **Observatory.** A ceramic console surrounds the brass star key. The dispatch mechanism lights the path of a report through each gate. New louvres, floor reflections and work lights frame the walk to the hangar.
+- **Moon.** The work light follows the active console. Storage lamps go dark when the battery slides out. The rack headers show live circuits, leaving the numbers for the three tasks.
+- **Flight.** Both approaches now judge speed and position at the moment of contact. A steering tap lasts 100 milliseconds even when a frame runs long. The engine remains audible under steady steering and resumes after unmuting.
+- **Controls.** Returning from a menu restores mouse capture after a delayed release. The map keeps the pilot ring centred, and the settings tabs have more room at large text sizes.
+- **Lunar crossing.** Twelve curved radiators mark the dock from a distance. Their lights go out in groups as you shut down Vesper. The [graphics notes](plan/lunar/GRAPHICS.md) trace the changes from the crescent in the station window to the iris at the core.
 - **Guides.** The [player guide](docs/PLAYER-GUIDE.md) groups controls, troubleshooting and the spoiler walkthrough. The [development guide](docs/DEVELOPMENT.md) covers setup, verification and releases. The [design archive](plan/README.md) separates the original plans from the current game.
 - **Artwork.** The [offline comparison](Art-review.html) now shows the current station controls, the lunar approach and the walkable data centre.
 - **Development.** The game source now declares its module format. The studio checks output names and requires an explicit `--overwrite` to refresh existing captures.

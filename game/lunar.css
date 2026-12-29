@@ -1,37 +1,316 @@
+/* Let the second line use the space below the speaker's name. */
+#hud[data-deck="moon"] #radio {display:block}
+#hud[data-deck="moon"] #radio b {margin-inline-end:.55em}
+
+/* Keep the sky clear above the crown. The narrower call sits below the
+   instruments and stops short of Vega's eyes on the right. */
+@media (min-width: 64rem) and (min-height: 40rem) {
+  #hud[data-deck="moon"]:not([data-fit~="pad"]) {
+    & .field {
+      grid-template:"slab slab slab" auto ". . ." minmax(0,1fr) "radio radio radio" auto
+        "mission use ." auto/minmax(0,1fr) auto minmax(0,1fr);
+      row-gap:.55rem
+    }
+    #mission {align-self:end; max-width:min(100%,34rem)}
+    #radio {justify-self:center; max-width:min(100%,38rem); padding:.36em .85em; line-height:1.25}
+  }
+}
+
+/* The lunar deck has no slot counter. Leave the full width for the objective
+   and keep the incoming call close to the compass on upright phones. */
+#hud[data-deck="moon"][data-fit~="tall"] {
+  #mission {grid-column:1/-1}
+  #radio {line-height:1.2; padding:.28em .6em}
+  &[data-fit~="slim"] {
+    #bearing {top:calc(var(--safe) + 50px)}
+    & .field {top:calc(var(--safe) + 50px + 3.95rem)}
+    #radio {font-size:min(1rem,max(16px,4.7vw)); line-height:1.15; padding:.2em .55em}
+  }
+}
+/* A shorter sky puts Earth directly beneath the compass. The open strip
+   above the movement keys clears the sight on these phones. */
+@media (min-height:35.5rem) and (min-aspect-ratio:1/2) {
+  #hud[data-deck="moon"][data-fit~="tall"][data-fit~="tiny"][data-fit~="slim"] {
+    & .field {
+      grid-template-areas:"radio radio" "pad use" "mission mission";
+      grid-template-rows:minmax(0,1fr) minmax(var(--key),auto) auto
+    }
+    #radio {align-self:end}
+  }
+}
+
+/* In landscape the relay fills the left skyline. Put the objective down
+   between the hands and let incoming speech grow upwards from it. */
+@media (min-width:35.5rem) {
+  #hud[data-deck="moon"][data-fit~="low"][data-fit~="pad"] {
+    & .field {
+      grid-template:"slab slab slab" auto ". . ." minmax(0,1fr)
+        "pad radio use" auto "pad mission use" auto/auto minmax(0,1fr) minmax(23%,max-content);
+      column-gap:1vw; row-gap:4px
+    }
+    #mission {place-self:end center; max-width:min(100%,27rem)}
+    #radio {place-self:end center; padding:.2em .55em; line-height:1.15}
+    #bottom {max-width:24vw}
+    &[data-fit~="tiny"] {
+      /* The emblem has folded away. Keep the range and direction together
+         in the freed space, with just one arrow for this short screen. */
+      &[data-fit~="tight"] {
+        #bearing {left:var(--inset); right:calc(var(--inset) + max(14rem,232px))}
+        #waypoint span {width:2rem; height:2rem; top:.3rem; left:-1rem}
+        #waypoint .glyph {width:1.55rem; height:1.55rem}
+      }
+      #marker {display:none}
+      #radio {grid-column:1/-1; max-width:min(100%,36rem)}
+      & .field {
+        grid-template-areas:"slab slab slab" ". . ." "radio radio radio" "pad mission use";
+        grid-template-rows:auto minmax(0,1fr) auto auto
+      }
+    }
+  }
+}
+
 /* Cold storage keeps the transcript separate from live radio traffic. */
-[data-lunar-end] {color:#dce6e9; font-size:var(--body); line-height:1.5}
+[data-lunar-end] {color:#dce6e9; font-size:var(--body); line-height:1.5; overflow-wrap:anywhere}
 [data-lunar-end] h3 {color:var(--paper); margin:.25em 0 .6em; font-size:var(--signal); font-weight:520; line-height:1.1; letter-spacing:-.012em; text-wrap:balance}
 [data-lunar-end] small {color:var(--steel); font-size:var(--note)}
 [data-lunar-end] p {margin:.85em 0; text-wrap:pretty}
-[data-lunar-end] blockquote {margin:1.2em 0; padding:.7em 1em; border-inline-start:3px solid var(--gold); background:#2b231366; color:var(--paper); font-size:1.35em; font-weight:450; line-height:1.35; text-wrap:balance}
-#lunar-restart {margin-top:.65em}
+[data-lunar-end] blockquote {
+  margin:1em 0; padding:.28em 0; color:var(--gold);
+  font-size:1.35em; font-weight:450; line-height:1.35; text-wrap:balance
+}
+#lunar-restart {margin-top:.65em; max-inline-size:100%; text-wrap:balance}
+
+/* The final recording opens over the closed iris. Keep the brass star and
+   empty battery cradle in sight while the pilot reads the last message. */
+@media (min-width:75rem) and (min-height:43rem) and (min-aspect-ratio:3/2) {
+  dialog.compact:has([data-lunar-end]) {
+    width:min(46vw,clamp(23rem,50vw - var(--inset) - 26dvh,36rem));
+    margin-inline:var(--inset) auto
+  }
+  dialog:has([data-lunar-end])::backdrop {
+    background:linear-gradient(90deg,#010711bb,transparent 52%)
+  }
+  dialog:has([data-lunar-end]) #heading {font-size:clamp(1.15rem,5.2cqi,var(--title))}
+  #content:has(> [data-lunar-end]) {padding:1.25rem}
+  [data-lunar-end] small {display:block}
+  [data-lunar-end] h3 {font-size:1.95rem; margin-bottom:.4em}
+  [data-lunar-end] p {margin-block:.65em}
+  [data-lunar-end] blockquote {margin-block:.7em; font-size:1.25em}
+  #lunar-restart {margin-top:.3em}
+}
 
 /* The three lunar consoles use the plates, buttons and voices of the station. */
 [data-lunar-task] .mission-voice {--voice:var(--copper)}
-[data-lunar-task] [role="status"]:empty {display:none}
-[data-lunar-task] [role="status"] {padding:.55em 1em; border-inline-start:3px solid var(--gold); background:#0a2031; color:#fff; font-size:1em}
-[data-lunar-task] > p.mission-label {color:#fff; font-size:1.12em; font-weight:560}
+/* Vesper uses the same split diamond on her console and the radio.
+   The waveform belongs to Vega, even when colour is unavailable. */
+[data-lunar-task] .mission-voice .mission-label::before {
+  flex:none; width:1.12em; height:.98em;
+  background:linear-gradient(90deg,currentColor 42%,transparent 42% 58%,currentColor 58%);
+  clip-path:polygon(50% 0,100% 50%,50% 100%,0 50%)
+}
+@media (forced-colors:active) {
+  [data-lunar-task] .mission-voice .mission-label::before {forced-color-adjust:none; color:CanvasText}
+}
+[data-lunar-task] .mission-note:first-of-type {max-inline-size:76ch}
+/* The radio remains a live region. Use the visible transcript for the
+   same recording and restore the caption if its transcript folds away. */
+#comms[data-clip="lunar-promise"]:has(+ #content .mission-review[open] [data-clip="lunar-promise"]),
+#comms[data-clip="lunar-right"]:has(+ #content .mission-review[open] [data-clip="lunar-right"]),
+#comms[data-clip="lunar-final"]:has(+ #content #lunar-last:not([hidden])) {
+  position:absolute; inline-size:1px; block-size:1px; overflow:hidden; clip-path:inset(50%); padding:0; border:0
+}
+.mission-transfer {display:grid; gap:1rem}
+.mission-review summary {
+  color:var(--ice); padding:.55em 0; width:fit-content; min-height:44px;
+  font-size:1em; cursor:pointer; touch-action:manipulation; text-wrap:balance
+}
+.mission-review summary:hover {color:var(--paper)}
+.mission-review summary:focus-visible {outline:2px solid var(--gold); outline-offset:.2em}
+.mission-review[open] summary:not([hidden]) {margin-bottom:.65em}
+/* Leave the live region mounted for the first interlock response. */
+[data-lunar-task] [role="status"]:empty {position:absolute; inline-size:1px; block-size:1px; overflow:hidden}
+/* A reading can be a hint, a test result or a rejected command. Keep the
+   display recessed and let the message say whether the operation worked. */
+[data-lunar-task] [role="status"]:not(:empty) {
+  padding:.5em .8em; border:1px solid #507386;
+  background:#0a2031; color:var(--white); font-size:1em;
+  box-shadow:inset 0 1px 2px #010a1299,inset 0 -1px #7fa9b845
+}
+/* A recessed face behind the diagram keeps the contacts readable even on a
+   light forced-colour canvas. The adjacent reading uses the player's palette. */
+[data-lunar-task] .mission-gauge {gap:.3rem clamp(.6rem,1.6cqi,.9rem)}
+[data-lunar-task] .mission-gauge svg {
+  flex:none; inline-size:clamp(9.75em,22cqi,11.75em); max-inline-size:min(46%,100% - 9em); height:auto;
+  padding:.14em .35em; border-radius:.55em .14em; corner-shape:bevel;
+  background:#071623; box-shadow:inset 0 .16em .24em #01070d,0 1px #86aabb66
+}
+[data-lunar-task] .mission-gauge .glyph {color:var(--paper); stroke-width:1.75}
+[data-lunar-task] .mission-gauge strong {
+  flex:1 1 8em; color:var(--paper); font-weight:580; line-height:1.28;
+  font-variant-numeric:tabular-nums; text-wrap:balance
+}
+/* Contacts and pins change only when the instrument moves. The witness
+   tabs show the pilot's selection without judging any of the records. */
+[data-lunar-task] .mission-gauge [data-connected="true"] {stroke:var(--ice); stroke-width:2.7}
+[data-lunar-task] .mission-gauge [data-running="false"] {stroke:var(--copper)}
+[data-lunar-task] .mission-gauge:has([data-running="false"]) strong {color:var(--copper)}
+[data-lunar-task] .mission-gauge [data-selected="true"] {fill:#1b5967; stroke:#c5fffc; stroke-width:1.9}
+[data-lunar-task] .mission-gauge [data-raised="true"] {fill:var(--ice); stroke:#eafffe}
+[data-lunar-task] .mission-gauge [data-open="true"] {fill:#1b5967; stroke:var(--ice)}
+[data-lunar-task] .mission-gauge:has([data-open="true"]) strong {color:var(--ice)}
 
-/* A switch shows its position by the side of the knob, then by brightness. */
+/* The two centre tracks are the stops of the enamel slider. Moving the
+   contact between grid cells keeps its travel inside the well at any scale. */
 [data-lunar-task="relay"] > .mission-row:has([aria-pressed]) {display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); align-items:stretch}
-[data-lunar-task="relay"] [aria-pressed] {display:grid; justify-items:center; gap:.7rem; padding:1.1rem .6rem .9rem; font-size:1.08rem; box-shadow:none!important}
+[data-lunar-task="relay"] [aria-pressed] {
+  display:grid; grid-template-columns:1fr repeat(2,1.9rem) 1fr; justify-items:center;
+  row-gap:.7rem; padding:1.1rem .6rem .9rem; font-size:1.08rem
+}
+[data-lunar-task="relay"] [aria-pressed] > span {grid-area:2/1/auto/-1}
+[data-lunar-task="relay"] [aria-pressed]::before,
+[data-lunar-task="relay"] [aria-pressed]::after {
+  content:""; box-sizing:border-box; align-self:center; justify-self:stretch;
+  border-radius:.3rem .12rem; corner-shape:bevel
+}
 [data-lunar-task="relay"] [aria-pressed]::before {
-  content:""; width:3.6rem; height:1.7rem; border:2px solid var(--steel); border-radius:2rem;
-  background:radial-gradient(circle,#8fa2ae 46%,transparent 50%) left .1rem center/1.35rem 1.35rem no-repeat #02090f
+  grid-area:1/2/2/4; height:1.9rem; color:#819ba9; border:1px solid currentColor;
+  background:linear-gradient(currentColor 0 0) center/calc(100% - 1rem) .23rem no-repeat #040e19;
+  box-shadow:inset 0 .23rem .3rem #000b,0 1px #fff3d842
 }
-[data-lunar-task="relay"] [aria-pressed="true"]::before {
-  border-color:var(--ice); background:radial-gradient(circle,#fff 46%,transparent 50%) right .1rem center/1.35rem 1.35rem no-repeat #1f7c86
+[data-lunar-task="relay"] [aria-pressed]::after {
+  grid-area:1/2; height:1.32rem; margin:0 .23rem .1rem; border:1px solid var(--paper);
+  background:linear-gradient(90deg,#927955 50%,#fffbef 50%) center/.16rem .65rem no-repeat,
+    linear-gradient(145deg,#fffdf3,#ead9b9 70%,#cdb794);
+  box-shadow:0 .13rem #897151,0 .2rem .2rem #000b
 }
+[data-lunar-task="relay"] [aria-pressed="true"]::before {color:var(--ice)}
+[data-lunar-task="relay"] [aria-pressed="true"]::after {grid-column:3}
+[data-lunar-task="relay"] [aria-pressed]:active::after {box-shadow:inset 0 .15rem .2rem #61442380}
+[data-lunar-task="relay"] .mission-position {color:var(--steel)}
+[data-lunar-task="relay"] .mission-position::before {content:"· "}
+[data-lunar-task="relay"] [aria-pressed="true"] .mission-position {color:var(--ice)}
+
+/* Align cycles even when the link reads “reconnect”. A check means selected
+   only. No record gets a different finish before the interlock responds. */
 [data-lunar-task="witness"] .mission-pair {grid-template-columns:repeat(auto-fit,minmax(min(100%,19rem),1fr)); gap:.6rem}
-[data-lunar-task="witness"] .mission-option::before {border-radius:.2em; top:calc(50% - .55em)}
-[data-lunar-task="witness"] .mission-option[aria-pressed="true"]::before {background:linear-gradient(#fff 0 0) center/60% 60% no-repeat}
+[data-lunar-task="witness"] .mission-option {
+  grid-template-columns:minmax(0,1fr) minmax(6.5em,max-content); align-content:center; align-items:center; gap:.1em .6em;
+  padding:.48em .65em .48em 2.75em; line-height:1.22
+}
+[data-lunar-task="witness"] .mission-recorder {color:var(--paper); font-weight:560}
+[data-lunar-task="witness"] .mission-origin {grid-column:1; color:var(--steel); font-size:var(--note)}
+[data-lunar-task="witness"] .mission-reading {grid-area:1/2/3; font-variant-numeric:tabular-nums; font-weight:530}
+[data-lunar-task="witness"] .mission-option::before {
+  box-sizing:border-box; left:.8em; top:calc(50% - .62em); width:1.24em; height:1.24em;
+  border:1px solid var(--steel); border-radius:.18em .06em; corner-shape:bevel;
+  background:#04111e; box-shadow:inset 0 .16em .25em #0009,0 1px #fff3d83d
+}
+[data-lunar-task="witness"] .mission-option[aria-pressed="true"]::before {
+  background:linear-gradient(#e6ffff,var(--ice)); border-color:#d7fffc; box-shadow:0 .1em #376e76
+}
+[data-lunar-task="witness"] .mission-option[aria-pressed="true"]::after {
+  content:""; position:absolute; box-sizing:border-box; left:1.19em; top:calc(50% - .44em);
+  width:.43em; height:.73em; border:solid var(--night); border-width:0 .15em .15em 0; rotate:45deg
+}
+:is([data-lunar-task="witness"],[data-lunar-task="relay"]) button[aria-pressed="true"] {
+  background:linear-gradient(165deg,#1e5161,#0c3043); box-shadow:inset 0 .16em .26em #020b146e,inset 0 -2px var(--ice)
+}
+@media (hover:hover) {
+  :is([data-lunar-task="witness"],[data-lunar-task="relay"]) button[aria-pressed]:hover {border-color:var(--paper)}
+}
+@media (forced-colors:active) {
+  /* Keep the contact and the tick legible when the plate loses its fill.
+     The state is on the moving part, so the outer key can stay the same size. */
+  :is([data-lunar-task="witness"],[data-lunar-task="relay"]) button[aria-pressed="true"] {border:1px solid Highlight}
+  [data-lunar-task="relay"] [aria-pressed]::after {border:3px double ButtonText}
+  [data-lunar-task="witness"] .mission-option[aria-pressed="true"]::after {border-color:ButtonText}
+}
 
 /* The questions are talk. The controls below them change the rack. */
+[data-lunar-task="core"] .mission-row:has([data-ask]) {align-items:stretch}
+/* Appending “done” must not reshuffle the remaining controls. */
+[data-lunar-task="core"] .mission-row:has([data-done]) {display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); align-items:stretch}
+[data-lunar-task="core"] .mission-row:has([data-done]) button {padding-inline:.7em; text-wrap:balance}
+/* Give all four commands the same unlit face. The short slot fills only
+   when the rack confirms a step, even on a second inspection. */
+[data-lunar-task="core"] :is([data-done],[data-action="L_PURGE"]):enabled {
+  --contact:#030c15; --key-face:linear-gradient(#1b3548,#0a1b28);
+  background:linear-gradient(var(--contact) 0 0) center bottom .27em / 2.2em .2em no-repeat,
+    var(--key-face)
+}
+[data-lunar-task="core"] [data-done="true"]:enabled {
+  --contact:var(--ice); color:var(--ice); border-color:#75babc;
+  box-shadow:inset 0 2px 4px #010a12b3,inset 0 -1px #9cf0ed47
+}
+[data-lunar-task="core"] :is([data-done],[data-action="L_PURGE"]):enabled:is(:hover,:focus-visible) {
+  --key-face:linear-gradient(#22485d,#102c3b); color:var(--paper); border-color:var(--ice)
+}
 [data-lunar-task] [data-ask] {border-color:#7fa9b8; border-radius:1.4rem; corner-shape:round; background:none; box-shadow:none; font-weight:450}
-[data-lunar-task="core"] [data-action="L_STOP"]:enabled {min-height:3.4rem; color:#2a1208; background:#ffb488; border-color:#ffe2c2; box-shadow:0 0 0 3px #5b2a17,0 .4rem 1.2rem #000a; font-size:1.15rem; font-weight:640}
-[data-lunar-task] .mission-last {padding-inline-start:1rem; border-inline-start:3px solid var(--copper); color:#ffd9c4; font-size:1.3em; font-weight:450; line-height:1.35; text-wrap:pretty}
-@media (max-width:540px) {
-  [data-lunar-task="relay"] [aria-pressed] {align-content:start; padding-inline:.3rem; font-size:.98rem; text-wrap:balance}
-  [data-lunar-task] .mission-row button {flex:1 1 9rem}
+[data-lunar-task] [data-ask]:enabled:is(:hover,:focus-visible) {border-color:var(--copper); color:#ffd9c4; background:#ff9e7312}
+
+/* Two recessed guards flank the locked battery key. They clear together
+   when the latch opens, exposing the copper face of the irreversible action. */
+[data-lunar-task="core"] [data-action="L_STOP"]:disabled {
+  color:var(--steel); border-color:#506879; background:#081522;
+  box-shadow:inset .38em 0 #263e50,inset -.38em 0 #263e50,inset 0 2px 5px #010a12c9
+}
+[data-lunar-task="core"] [data-action="L_STOP"]:enabled {
+  min-height:3.4rem; color:#2a1208; background:linear-gradient(#ffd4ad,#ffac7d 78%,#ef9464); border-color:#ffe2c2;
+  box-shadow:inset 0 1px #fff2dd,inset 0 -2px 2px #a3462580,0 0 0 2px #5b2a17,0 .3rem .65rem #000a;
+  font-size:1.15rem; font-weight:640
+}
+[data-lunar-task="core"] [data-action="L_STOP"]:enabled:is(:hover,:focus-visible) {
+  background:linear-gradient(#ffe4c8,#ffc194 78%,#ffa573); color:#210f07; border-color:var(--paper)
+}
+[data-lunar-task="core"] [data-action="L_STOP"]:enabled:active {
+  background:#ffb488; box-shadow:inset 0 .2em .3em #712f1b80,0 0 0 2px #5b2a17
+}
+[data-lunar-task="core"] .mission-alert {
+  border-color:var(--copper); padding:.55em .8em;
+  background:#40231a; color:#ffe2c2; font-weight:530
+}
+[data-lunar-task] .mission-last {
+  padding-block:.18em; color:var(--paper);
+  font-size:clamp(1.12em,1em + .45vw,1.3em); font-weight:450; line-height:1.35; text-wrap:balance
+}
+/* Preserve the button faces while clearing the lower bevel on portrait phones.
+   Shorter screens already use the station's tighter mission spacing. */
+@media (max-width:35rem) and (height > 760px) {
+  [data-lunar-task],.mission-transfer {row-gap:.75rem}
+}
+@container (max-width:46rem) {
+  [data-lunar-task="core"] .mission-row:has([data-done]) {grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@container (max-width:31rem) {
+  [data-lunar-task] .mission-row :where(button) {flex:1 1 9rem; padding-inline:.7em; text-wrap:balance}
   [data-lunar-task] .mission-row .mission-primary {flex-basis:100%}
+  [data-lunar-task="relay"] [aria-pressed] {align-content:start; padding-inline:.3rem; font-size:.98rem}
+  [data-lunar-task="relay"] .mission-position {display:block}
+  [data-lunar-task="relay"] .mission-position::before {content:none}
+  [data-lunar-task="witness"] .mission-pair {gap:.4rem}
+}
+/* Share the spare height between the slider and state when a name wraps. */
+@container (18rem < width <= 31rem) {
+  [data-lunar-task="relay"] [aria-pressed] {grid-template-rows:auto 1fr}
+  [data-lunar-task="relay"] [aria-pressed] > span {display:grid; align-self:stretch; grid-template-rows:1fr auto; align-items:center}
+}
+/* Reserve the second line for the condition or the complete cycle reading. */
+@container (16rem < width <= 24.5rem) {
+  [data-lunar-task="relay"] .mission-gauge strong {max-inline-size:8.8em; text-wrap:wrap}
+}
+@container (16rem < width <= 22.75rem) {
+  [data-lunar-task="witness"] .mission-gauge strong,
+  [data-lunar-task="core"] .mission-gauge strong {max-inline-size:7.25em; text-wrap:wrap}
+}
+@container (width <= 16rem) {
+  [data-lunar-task] .mission-gauge svg {max-inline-size:100%}
+  [data-lunar-task] .mission-gauge strong {flex-basis:100%}
+}
+@container (max-width:18rem) {
+  [data-lunar-task="relay"] > .mission-row:has([aria-pressed]),
+  [data-lunar-task="core"] .mission-row:has([data-done]) {grid-template-columns:1fr}
+  [data-lunar-task="relay"] [aria-pressed] {grid-template-columns:0 repeat(2,min(20%,1.9rem)) 1fr; align-items:center; padding:.5rem}
+  [data-lunar-task="relay"] [aria-pressed] > span {grid-area:1/4; padding-inline-start:.4rem}
+  [data-lunar-task="witness"] .mission-option {grid-template-columns:1fr}
+  [data-lunar-task="witness"] .mission-reading {grid-area:auto}
 }

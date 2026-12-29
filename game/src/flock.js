@@ -245,9 +245,10 @@ export function createFlight(perches, reach = Infinity) {
   const hold = (i, seconds) => smooth(arrive[i] - .5, arrive[i], seconds) * (1 - smooth(part[i], part[i] + .45, seconds));
 
   // The great wings beat slowly, and each beat runs out to the tips.
+  const sweep = (i, seconds) => TAU * .6 * (seconds - SPREAD) - 1.2 * seat[i].w;
   function sway(i, seconds, out) {
     const { w } = seat[i];
-    out.y += .15 * w * w * Math.sin(TAU * .6 * (seconds - SPREAD) - 1.2 * w) * hold(i, seconds);
+    out.y += .15 * w * w * Math.sin(sweep(i, seconds)) * hold(i, seconds);
     return out;
   }
 
@@ -266,7 +267,7 @@ export function createFlight(perches, reach = Infinity) {
     trace(seconds < arrive[i] ? unfurl[i] : legs[i], seconds, out);
     return sway(i, seconds, out);
   }
-  return { count, order, touch, emerge, leave, arrive, part, place, hold, plume, open: size.open };
+  return { count, order, touch, emerge, leave, arrive, part, place, hold, plume, sweep, open: size.open };
 }
 
 const LEAN = .18, CROWN = [.352, -.112];
@@ -344,11 +345,11 @@ function birdGeometry() {
     face(vertex(hip, [side * .02, .06, -.012], 0, 0, .2), vertex(hip, [side * .02, .06, .012], 0, 0, .2),
       vertex(hip, [side * .024, -.004, -.004], 0, 0, .2));
 
-    // A forked tail, spread in the air and drawn together at rest.
+    // Broader, separated streamers keep the fork legible against the sky.
     const tail = [
-      [[.004,.09,.17], [.006,.03,.09], .5], [[.03,.088,.2], [.028,.02,.08], .4],
-      [[.012,.08,.35], [.004,-.13,.21], .8], [[.062,.082,.34], [.03,-.13,.196], .3],
-      [[.02,.078,.41], [.003,-.2,.262], .7], [[.13,.07,.56], [.032,-.27,.31], .1],
+      [[.004,.09,.17], [.006,.03,.09], .5], [[.032,.088,.2], [.028,.02,.08], .4],
+      [[.012,.08,.32], [.004,-.13,.21], .8], [[.088,.082,.32], [.03,-.13,.196], .3],
+      [[.044,.078,.4], [.003,-.2,.262], .7], [[.153,.064,.56], [.032,-.27,.31], .1],
     ].map(([a, b, tone]) => vertex([side * a[0], a[1], a[2]], [side * b[0], b[1], b[2]], 0, 0, tone));
     face(tail[0], tail[1], tail[2], tail[1], tail[3], tail[2], tail[2], tail[3], tail[4], tail[3], tail[5], tail[4]);
 
@@ -358,8 +359,8 @@ function birdGeometry() {
     for (let i = 0; i <= stations; i++) {
       const s = i / stations;
       const lead = -.12 - .1 * Math.sin(Math.PI * Math.min(1, s / .42) / 2) + .5 * Math.max(0, s - .38) ** 1.35;
-      const notch = s > .3 && i % 2 ? .8 : 1;
-      const chord = .25 * (1 - .3 * s) * (1 - s ** 3.4) * notch + .003;
+      const notch = s > .45 && i % 2 ? .73 : 1;
+      const chord = .288 * (1 - .22 * s) * (1 - s ** 4) * notch + .003;
       const broad = .15 * Math.sin(Math.PI * (.2 + .775 * s)) ** .75 + .004;
       const flank = .082 * (1 - .74 * s * s);
       wing.push([0, .28, 1].map(v => {
@@ -465,6 +466,7 @@ const birdMaterial = () => new THREE.ShaderMaterial({
 });
 
 const TAIL = 12;
+const quillLight = Array.from({ length: TAIL + 1 }, (_, j) => Math.sin(Math.PI * j / TAIL));
 
 // Trails, halos and landing ripples share one additive buffer. The halo quads
 // come first so the draw range can drop everything else once the birds rest.
@@ -578,10 +580,13 @@ export function createFlock(scene, perches) {
   birds.frustumCulled = lights.frustumCulled = false;
   root.add(birds, lights);
   const { position, along, power } = lights.geometry.attributes;
+  const buffers = [birds.instanceMatrix, pose, position, along, power];
 
   const here = new THREE.Vector3(), past = new THREE.Vector3(), next = new THREE.Vector3();
+  const waypoint = new THREE.Vector3();
   const nose = new THREE.Vector3(), up = new THREE.Vector3(), right = new THREE.Vector3();
   const basis = new THREE.Matrix4(), turn = new THREE.Quaternion(), size = new THREE.Vector3();
+  const pitch = new THREE.Quaternion(), shoulder = new THREE.Vector3(1, 0, 0);
   const rest = order.map(perch => {
     // Near profile, breast turned a little to the room, looking outward.
     const { sign } = perches[perch], yaw = .34;
@@ -610,20 +615,40 @@ export function createFlock(scene, perches) {
     station = stations();
   }
 
-  // Heading and bank come from the path itself: a bird leans until its lift
-  // matches gravity plus the turn, as a real one does.
-  function attitude(i, seconds) {
-    const h = .05;
+  // Sample either side of the beat and bank into lateral acceleration only.
+  // At the top of a sharp dive the vertical acceleration can exceed gravity.
+  // Using it to drive roll would flip the bird upside down in a single frame.
+  function attitude(i, seconds, center) {
+    const h = .11;
     place(i, seconds - h, past);
     place(i, seconds + h, next);
     nose.subVectors(next, past);
-    up.copy(past).add(next).addScaledVector(here, -2).multiplyScalar(.8 / (h * h));
-    up.y += 9.8;
-    if (nose.lengthSq() < 1e-8) return turn.copy(rest[i]);
+    up.copy(past).add(next).addScaledVector(center, -2).multiplyScalar(.8 / (h * h));
+    right.set(-nose.z, 0, nose.x);
+    if (right.lengthSq() < 1e-10) return turn.copy(rest[i]);
+    right.normalize();
     nose.normalize();
+    const lean = up.dot(right) / 9.8;
+    up.crossVectors(right, nose).addScaledVector(right, lean);
     right.crossVectors(nose, up).normalize();
     up.crossVectors(right, nose);
     return turn.setFromRotationMatrix(basis.makeBasis(right, up, nose.negate()));
+  }
+
+  // While hovering, a tiny drift can reverse the apparent heading. Turn into
+  // the formation from a definite approach heading and leave on a definite
+  // departure heading. Sampling the path keeps rewinds and resizes identical.
+  function orient(i, seconds) {
+    const enter = flight.arrive[i], depart = flight.part[i], land = touch[i];
+    if (seconds >= land) return turn.copy(rest[i]);
+    if (seconds >= enter && seconds <= depart) return turn.copy(station[i]);
+    const sample = seconds < enter ? Math.min(seconds, enter - .34) : Math.max(seconds, depart + .4);
+    attitude(i, sample, sample === seconds ? here : place(i, sample, waypoint));
+    if (sample !== seconds) {
+      const weight = seconds < enter ? smooth(sample, enter, seconds) : 1 - smooth(depart, sample, seconds);
+      turn.slerp(station[i], weight);
+    }
+    return turn.slerp(rest[i], smooth(land - .42, land, seconds));
   }
 
   function light(k, center, strength, radius, corners) {
@@ -633,33 +658,62 @@ export function createFlock(scene, perches) {
     }
   }
 
+  // Every sample on a quill shares the current endpoint in waypoint. Only
+  // the part still following the bird's wake needs the earlier flight path.
+  function trailPoint(i, seconds, sign, held, share, out) {
+    if (held === 1) return quill(sign, share, out.copy(waypoint));
+    place(i, seconds, out);
+    if (held > 0) out.lerp(quill(sign, share, past.copy(waypoint)), held);
+    return out;
+  }
+
   function draw(seconds) {
     for (let i = 0; i < count; i++) {
       const land = touch[i], late = seconds - land;
       place(i, seconds, here);
+      orient(i, seconds);
       const shown = smooth(emerge[i], emerge[i] + .7, seconds);
       const settled = smooth(land - .2, land + .9, seconds);
       // Beyond the glass the birds are drawn larger, so that twenty metres away
       // they still have wings, and a little larger in the outline of the wings.
       const far = smooth(-6.8, -11.5, here.z), held = hold(i, seconds);
       const span = (.184 + .03 * ((i * .7548777) % 1)) * shown * (1 + .75 * far + .2 * flight.open * held);
-      attitude(i, seconds).slerp(station[i], held).slerp(rest[i], smooth(land - .42, land, seconds));
+      // Present the breast to brake, then rock forward over the planted feet.
+      const brake = smooth(-.32, -.05, late);
+      const rock = .26 * brake - .41 * smooth(-.05, .14, late) + .15 * smooth(.14, .46, late);
+      if (late > -.32 && late < .46) turn.multiply(pitch.setFromAxisAngle(shoulder, rock));
       basis.compose(here, turn, size.setScalar(span));
       birds.setMatrixAt(i, basis);
 
-      // Bursts of beats with glides between them, then a hard flare to land.
-      const flare = smooth(land - .85, land - .3, seconds);
-      const burst = smooth(-.55, .35, Math.sin(TAU * (.46 * seconds + (i * .618034) % 1)));
-      const force = (.12 + .62 * burst) * (1 - flare) + .8 * flare;
-      const phase = TAU * ((4.5 + .7 * ((i * .381966) % 1)) * seconds + (i * .7548777) % 1);
-      const raise = .13 + .3 * flare;
+      // When the two wings meet, mirrored birds glide on the same slow beat.
+      // The wrists trail the shoulders. Light catches each pair in turn on
+      // the first upsweep, while the whole silhouette is still intact.
+      let arm = 0, hand = 0, glint = 0;
+      if (held > 0) {
+        const sweep = flight.sweep(i, seconds);
+        arm = held * (.16 + .46 * Math.sin(sweep + .45));
+        hand = held * (.1 + .64 * Math.sin(sweep));
+        glint = held * (1 - smooth(0, .45, Math.abs(sweep)));
+      }
+      // Outside the formation each bird has its own short bursts of flight.
+      // The last upstroke brakes the approach before both wings fold.
+      if (held < 1) {
+        const flare = smooth(land - .85, land - .3, seconds);
+        const burst = smooth(-.55, .35, Math.sin(TAU * (.46 * seconds + (i * .618034) % 1)));
+        const force = ((.055 + .7 * burst) * (1 - flare) + .8 * flare) * (1 - brake);
+        const phase = TAU * ((4.5 + .7 * ((i * .381966) % 1)) * seconds + (i * .7548777) % 1);
+        const beat = phase - .2 * Math.sin(phase);
+        const raise = .13 + .26 * flare + .58 * brake - .84 * smooth(.01, .29, late);
+        arm += (1 - held) * (raise + force * Math.sin(beat));
+        hand += (1 - held) * (raise * .7 + force * 1.15 * Math.sin(beat - .95));
+      }
       const fold = smooth(land - .02, land + .42, seconds);
       const breath = Math.sin(Math.PI * clamp((seconds - 14 - .35 * i / count) / 1.65, 0, 1)) ** 2;
       const spark = late > 0 ? Math.exp(-3.4 * late) * smooth(0, .12, late) : 0;
-      const near = 1.3 - .46 * held, flown = near + (1.95 - near) * far;
+      const near = 1.3 - .46 * held + .32 * glint, flown = near + (1.95 - near) * far;
       const crest = smooth(.38, .72, late) * (1 - smooth(.95, 1.6, late));
-      pose.setXYZW(i, raise + force * Math.sin(phase), raise * .7 + force * 1.15 * Math.sin(phase - .95),
-        perches[order[i]].sign * (fold + crest), flown + (.88 - flown) * settled + .7 * spark + .75 * breath);
+      const { sign } = perches[order[i]];
+      pose.setXYZW(i, arm, hand, sign * (fold + crest), flown + (.88 - flown) * settled + .7 * spark + .75 * breath);
 
       const halo = shown * (.36 + 1.64 * far - .22 * held);
       const wave = clamp(late / .6, 0, 1);
@@ -669,17 +723,18 @@ export function createFlock(scene, perches) {
       light(i * 4, here, halo + (.15 - halo) * settled + .5 * spark + .5 * breath, .1 + .05 * breath, 4);
 
       const k = count * 8 + i * (TAIL + 1) * 2;
-      const trail = shown * (.95 + 1.1 * far + .75 * held) * (1 - smooth(land - .35, land + .2, seconds));
+      const trail = shown * (.95 + 1.1 * far + .48 * held + .56 * glint) * (1 - smooth(land - .35, land + .2, seconds));
       // Short near the room, long in the sky. In the great wings the light
       // lies along the quills, so thirty trails become thirty feathers.
       const lag = .009 + .012 * far;
-      place(i, seconds + lag, next);
+      if (held > 0) plume(i, seconds, 0, waypoint);
+      // Extend the quill one step beyond the bird for the tangent at its tip.
+      trailPoint(i, seconds + lag, sign, held, -.52 / TAIL, next);
       for (let j = 0; j <= TAIL; j++) {
-        place(i, seconds - lag * j, here);
-        if (held > 0) here.lerp(plume(i, seconds, .52 * j / TAIL, past), held);
+        trailPoint(i, seconds - lag * j, sign, held, .52 * j / TAIL, here);
         next.sub(here);
         // A quill begins softly behind its bird, so each feather stands apart.
-        const bright = trail * (1 - held * (1 - Math.sin(Math.PI * j / TAIL)));
+        const bright = trail * (1 - held * (1 - quillLight[j]));
         for (let n = k + j * 2; n < k + j * 2 + 2; n++) {
           position.setXYZ(n, here.x, here.y + .018, here.z);
           along.setXYZ(n, next.x, next.y, next.z);
@@ -689,7 +744,7 @@ export function createFlock(scene, perches) {
       }
     }
     lights.geometry.setDrawRange(0, seconds >= HOMECOMING ? count * 6 : Infinity);
-    for (const item of [birds.instanceMatrix, pose, position, along, power]) item.needsUpdate = true;
+    for (const item of buffers) item.needsUpdate = true;
   }
 
   // mood.homing sets the whole pose. reach is half the width of the view one

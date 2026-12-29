@@ -1,0 +1,40 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const test = require('node:test');
+const { initialFlight, advanceFlight, flightFix } = require('../game/src/replay.js');
+
+for (const [destination, limit, radius, deceleration] of [
+  ['station', 3.5, 1.2, 2.2],
+  ['moon', 3, 1.05, 2.05],
+]) {
+  test(destination + ' judges speed at contact even when braking or accelerating through the limit', () => {
+    for (const hz of [10, 60, 90, 144, 240]) {
+      for (const braking of [true, false]) {
+        const speed = limit + (braking ? .01 : -.004);
+        const range = .001;
+        const f = { ...initialFlight(destination), x: 0, y: 0, speed, range };
+        advanceFlight(f, 1 / hz, 0, 0, braking);
+        const expected = Math.sqrt(speed ** 2 + 2 * (braking ? -deceleration : .85) * range);
+        assert.equal(f.range, 0);
+        assert.ok(Math.abs(f.speed - expected) < 1e-10, `${hz} Hz, speed ${f.speed} at contact`);
+        assert.equal(flightFix(f).docked, !braking);
+      }
+    }
+  });
+
+  test(destination + ' steering after contact cannot change a narrow hit or miss', () => {
+    for (const hz of [10, 60, 90, 144, 240]) {
+      for (const direction of [-1, 1]) {
+        const f = { ...initialFlight(destination), x: radius - direction * .005,
+          y: 0, vx: direction, speed: limit - .1, range: .001 };
+        advanceFlight(f, 1 / hz, direction);
+        assert.equal(f.range, 0);
+        assert.equal(flightFix(f).docked, direction === 1, `${hz} Hz, x ${f.x} at contact`);
+        const result = { ...f };
+        advanceFlight(f, .1, -direction, 1, true);
+        assert.deepEqual(f, result);
+      }
+    }
+  });
+}

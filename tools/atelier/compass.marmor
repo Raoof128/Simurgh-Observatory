@@ -1,0 +1,10 @@
+# Enamel under the pilot's compass. One eighth of the pattern spans 6 segments.
+# The compass lies in the valleys, with the high lobes between its points.
+flute = [(0,8),(28.6,8),(28.6,9.4),(26.1,9.85),(23.7,10.9),(21.8,11.0),(19.5,9.4),(15.0,9.15),(0,9.15),(0,8)]
+def phase(u,v) = cos(8*atan2(v,u)) if abs(u)+abs(v) > 0 else 1
+def ruffle(u,v) = (phase(u,v)-1)*0.10 if 18 < sqrt(u*u+v*v) and sqrt(u*u+v*v) < 25 else 0
+def swell(u,v) = (1-phase(u,v)) * 1.2-1.05
+compass = revolve(flute, segs=48)
+  | set_position("(x*(1+ruffle(x,y)), y*(1+ruffle(x,y)), z+swell(x,y) if z>10 else z)")
+  | smooth(angle=30)
+  | mat("Lapis",color=(0.02,0.135,0.33),metallic=0.40,roughness=0.24)

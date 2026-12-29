@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries, toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
+import { keyBezel } from './key-bezel.js';
 import { frieze } from './girih.js';
 import { CONTACT, DONE, glowAt, strokeAt } from './hands.js';
 
@@ -271,25 +272,25 @@ function patch(shader) {
           float f = float(i);
           float d = length(at - slope * (.12 + .055 * f) - gaze.xy * .06 * f);
           float lip = .93 - .085 * f;
-          color += vec3(.016, .055, .07) * (1. + f) * smoothstep(aa * 2., 0., abs(d - lip)) * step(d, lip + aa);
+          color += vec3(.016, .055, .07) * (1. + f) * (1. - smoothstep(0., aa * 2., abs(d - lip))) * step(d, lip + aa);
         }
         vec2 q = at - slope * .34 - gaze.xy * .34;
         float ring = length(q), angle = atan(q.y, q.x);
-        float iris = smoothstep(.62 + aa, .62 - aa, ring) * smoothstep(open - aa, open + aa, ring);
+        float iris = (1. - smoothstep(.62 - aa, .62 + aa, ring)) * smoothstep(open - aa, open + aa, ring);
         float rib = .5 + .5 * sin(angle * 48. + 5. * sin(ring * 21.));
-        float band = smoothstep(.62, open, ring);
+        float band = 1. - smoothstep(open, .62, ring);
         vec3 teal = mix(vec3(.003, .075, .115), vec3(.02, .62, .66), band * band);
         color = mix(color, teal * (.42 + .58 * rib * (1. - .4 * band)) * gaze.w, iris);
-        color += vec3(.03, .42, .48) * gaze.w * smoothstep(aa * 2., 0., abs(ring - .64));
+        color += vec3(.03, .42, .48) * gaze.w * (1. - smoothstep(0., aa * 2., abs(ring - .64)));
         vec2 s = at - slope * .5 - gaze.xy * .5;
         float well = length(s);
-        color += vec3(.25, 1.7, 1.9) * gaze.w * smoothstep(aa * 2.5, 0., abs(well - open * .82)) * .8;
+        color += vec3(.25, 1.7, 1.9) * gaze.w * (1. - smoothstep(0., aa * 2.5, abs(well - open * .82))) * .8;
         color += vec3(.5, 2.7, 2.9) * gaze.w * exp(-well * well / (open * open * .115));
-        gloss = smoothstep(1., .9, length(at));
+        gloss = 1. - smoothstep(.9, 1., length(at));
         // Window and lamp caught on the outer lens.
         vec2 g = (at + slope * .22 - vec2(-.38, .42)) * mat2(.8, .6, -.6, .8);
-        color += vec3(.55, .75, .9) * smoothstep(.21, .16, length(g * vec2(.75, 1.7)));
-        color += vec3(1., .62, .3) * .55 * smoothstep(.075, .05, length(at + slope * .22 - vec2(.44, -.46)));
+        color += vec3(.55, .75, .9) * (1. - smoothstep(.16, .21, length(g * vec2(.75, 1.7))));
+        color += vec3(1., .62, .3) * .55 * (1. - smoothstep(.05, .075, length(at + slope * .22 - vec2(.44, -.46))));
         return color;
       }`)
     .replace('#include <roughnessmap_fragment>', /* glsl */`
@@ -331,9 +332,9 @@ function patch(shader) {
       if (metalnessFactor > .3) {
         vec3 bounce = inverseTransformDirection(reflect(-geometryViewDir, normal), viewMatrix);
         float soft = .06 + material.roughness * .5;
-        float sill = smoothstep(-soft, soft, bounce.y + .1) * smoothstep(.42 + soft, .42 - soft, bounce.y);
+        float sill = smoothstep(-soft, soft, bounce.y + .1) * (1. - smoothstep(.42 - soft, .42 + soft, bounce.y));
         float key = smoothstep(.78 - soft, .78 + soft, dot(bounce, vec3(-.42, .62, .66)));
-        radiance = radiance * .85 + vec3(1., .76, .5) * (sill * (.1 + .34 * smoothstep(.3, -1., bounce.x)) + key * .85);
+        radiance = radiance * .85 + vec3(1., .76, .5) * (sill * (.1 + .34 * (1. - smoothstep(-1., .3, bounce.x))) + key * .85);
       }
       #include <lights_fragment_end>`);
 }
@@ -543,13 +544,32 @@ function makeDisplay(width, height, pixels) {
     print(rest, x + shift, y, size, color, { room: room - shift });
   }
 
-  function draw({ title, tag: mark, line, note, lanes, lit }, main) {
+  function draw({ title, tag: mark, line, note, lanes, lit }, main, active) {
     const accent = lit ? paint.brass : paint.ice, edge = 46;
     ctx.fillStyle = paint.glass;
     ctx.fillRect(0, 0, w, h);
     ctx.fillStyle = paint.line;
     const split = main ? 474 : 420, first = split + 44;
     ctx.fillRect(split, edge, 2, h - 2 * edge);
+    // The bottom edge points to the physical star key. Its shoulders span
+    // the socket, even on the two smaller consoles.
+    if (active) {
+      const x = w / 2, wing = main ? 106 : 80;
+      ctx.beginPath();
+      ctx.moveTo(x - wing, h - 32);
+      ctx.lineTo(x - 24, h - 32);
+      ctx.lineTo(x, h - 20);
+      ctx.lineTo(x + 24, h - 32);
+      ctx.lineTo(x + wing, h - 32);
+      ctx.lineTo(x + wing - 12, h - 22);
+      ctx.lineTo(x + 32, h - 22);
+      ctx.lineTo(x, h - 5);
+      ctx.lineTo(x - 32, h - 22);
+      ctx.lineTo(x - wing + 12, h - 22);
+      ctx.closePath();
+      ctx.fillStyle = paint.brass;
+      ctx.fill();
+    }
     if (main) {
       print(title, edge, h / 2 - 12, 66, paint.white, { tracking: .04 });
       tag(mark, edge, h / 2 + 46, 40, accent);
@@ -581,6 +601,7 @@ export function createTerminals(scene) {
   const graphite = finish(0x081624, .5), shadow = finish(0x010204, .9), lapis = finish(0x0e2940, .36, 0, 1);
   const brass = finish(0xf0b45e, .3, 1, 3), steel = finish(0x465462, .38, .85, 3);
   const ivory = finish(0xa3977e, .36, 0, 2), ice = finish(0x8fd3da, .28, 0, 2);
+  const ceramic = finish(0xc4b599, .4, 0, 2);
   const warm = finish(0xffab46, .5, 0, 4, 1.3), free = finish(0xa9f2ff, .5, 0, 4, 1.5), lamp = finish(0xffffff, .5, 0, 5);
   const line = finish(0x4d5f6d, .6);
   const on = mat => ({ ...mat, kind: mat.kind === 2 ? 8 : 7 });
@@ -629,12 +650,17 @@ export function createTerminals(scene) {
       solid(base, hull([[-.25, 0], [.12, 0], [.12, .045], [-.25, .045]], wide + .14, .006), shadow, steel);
       add(base, hull([[-.23, .045], [.075, .045], [.075, .06], [-.23, .06]], wide - .02, .002).flat(), warm);
       solid(base, hull([[-.245, .06], [.062, .06], [.172, .72], [-.245, .72]], wide), graphite, steel);
+      // A recessed neck carries the overhanging ceramic casting.
+      add(base, hull([[-.212, .719], [.146, .719], [.146, .73], [-.212, .73]], wide - .08, .002).flat(), shadow);
       const front = frame(0, .39, .1172, Math.atan2(.11, .66));
       const w = wide - .2, opening = plaque(w - .09, .40, .018, 0, -.045);
       solid(front, plate(plaque(w, .56, .018), THICK, .003, [inset(opening, 0)]), graphite, steel);
       add(front, fill(inset(opening, 0), .001), shadow);
       walls(front, opening, shadow, .001, THICK);
-      for (let i = 0; i < 8; i++) slab(front, steel, steel, 0, .109 - i * .044, .001, w - .12, .02, .0075, .004, .004);
+      // Folded blades catch a narrow highlight along the lip, leaving the
+      // intake in shadow instead of reflecting eight broad bands of light.
+      const blade = [[.001, -.011], [.005, -.011], [.0085, .005], [.006, .009], [.001, .009]];
+      for (let i = 0; i < 8; i++) add(front, hull(blade, w - .12, .001).flat(), steel, 0, .109 - i * .044);
       mark(front, id.toUpperCase(), .052, 0, .207, THICK);
       screws(front, w, .56, THICK);
       // A service hatch each side, and the one cable the desk needs.
@@ -663,14 +689,19 @@ export function createTerminals(scene) {
     function starKey(u, v, k) {
       const turn = (mat, profile, segments = main ? 40 : 28, part = 0) =>
         add(face, turned(profile.map(([r, h]) => [r * k, h * k]), segments), mat, u, v, THICK, part);
-      turn(graphite, [[.106, 0], [.106, .01]]);
-      turn(brass, [[.106, .01], [.101, .015]]);
-      turn(graphite, [[.101, .015], [.089, .015], [.0862, .012], [.0862, -.006]]);
-      turn(shadow, [[.0862, .001], [.0745, .001]]);
-      turn(lamp, [[.0822, .001], [.0818, .004], [.0792, .004], [.0788, .001]]);
+      // The fixed socket has twelve flats. The round key travels inside it.
+      turn(steel, [[.106, 0], [.106, .012]], 12);
+      turn(brass, [[.106, .012], [.103, .015]], 12);
+      turn(lapis, [[.103, .015], [.097, .015], [.097, .01]], 12);
+      // Tuck the round shelf under the flats, including between lathe samples.
+      // A broad diffuser sits just below the lip so the raised cap doesn't
+      // hide the light at the pilot's approach angle.
+      turn(graphite, [[.0985, .01], [.093, .01], [.091, .008], [.091, .001]]);
+      turn(shadow, [[.091, .001], [.0745, .001]]);
+      turn(lamp, [[.09, .001], [.089, .0135], [.078, .0135], [.077, .001]]);
       const cap = (mat, profile) => turn(mat, profile, undefined, 1);
-      cap(steel, [[.0745, -.006], [.0745, .024]]);
-      cap(brass, [[.0745, .024], [.0745, .029], [.0695, .034], [.06, .034], [.057, .031], [.057, .028]]);
+      cap(steel, [[.0745, -.006], [.0745, .015], [.056, .015]]);
+      add(face, keyBezel(k), brass, u, v, THICK, 1);
       cap(lapis, [[.057, .028], [0, .028]]);
       const vertices = [], tip = i => {
         const a = i * TAU / 16, r = i % 2 ? .0195 : i % 4 ? .037 : .053;
@@ -719,7 +750,9 @@ export function createTerminals(scene) {
 
     function screen(width, height, v, pixels, lift = THICK) {
       const outline = plaque(width + .036, height + .036, .018);
-      solid(face, plate(outline, .008, .003, [inset(plaque(width, height, .006), 0)]), shadow, steel, 0, v, lift);
+      const glass = plaque(width, height, .006);
+      solid(face, plate(outline, .008, .003, [inset(glass, .004)]), shadow, steel, 0, v, lift);
+      add(face, loft(glass, [[0, .004], [.004, .008]]), lapis, 0, v, lift);
       const display = makeDisplay(width, height, pixels);
       display.mesh.applyMatrix4(move.makeTranslation(0, v, lift + .004).premultiply(face));
       group.add(display.mesh);
@@ -796,31 +829,32 @@ export function createTerminals(scene) {
       trunk(1.2);
       const cut = -.142, top = .098, head = .345;
       const along = (v, lift = 0) => [.05 + v * sin(RAKE) + lift * cos(RAKE), 1 + v * cos(RAKE) - lift * sin(RAKE)];
-      solid(base, hull([[.275, .755], [.275, .8], along(cut), along(top), [-.275, along(top)[1]], [-.275, .725], [.2, .725]], 1.74, .005, .36), graphite, brass);
-      access(1.74, .36, .905, .27);
+      const [z0, y0] = along(cut), dz = .275 - z0, dy = y0 - .8;
+      solid(base, hull([[.248, .745], [.275, .761], [.275, .794], [.269, .8 + .006 * dy / dz], [z0, y0], along(top),
+        [-.249, along(top)[1]], [-.275, 1.058], [-.275, .752], [-.243, .725], [.19, .725]], 1.74, .004, .36), ceramic, brass);
+      access(1.74, .36, .9, .224);
       const vent = slot(-.43, 0, .24, .06), lit = slot(.43, 0, .27, .02);
       working(1.36, .226, -.02, [vent, lit].map(o => o.map(p => ({ ...p, y: p.y + .02 }))));
       for (let i = 0; i < 9; i++) slab(face, steel, steel, -.43 + (i - 4) * .032, -.0057, .001, .013, .07, .006, .003, .003);
       starKey(0, 0, .8);
       status(.43, 0, .285, 'HANDOVER', ['PENDING', 'COMPLETE'], .134);
       // The display stands on the deck in its own housing.
-      solid(base, hull([along(top + .003, .0), along(top + .003, .02), along(head, .02), along(head + .012, .008), [-.235, 1.12], [-.235, along(top)[1]]], 1.24, .005), graphite, brass);
+      solid(base, hull([along(top + .003, .0), along(top + .003, .02), along(head, .02), along(head + .012, .008), [-.235, 1.12], [-.235, along(top)[1]]], 1.24, .004), lapis, brass);
       display = screen(1.14, .178, .221, 1440, .02);
       // The order lies flat under glass, in front of the key.
-      const [z0, y0] = along(cut), dz = .275 - z0, dy = y0 - .8;
       const table = frame(0, (y0 + .8) / 2, (z0 + .275) / 2, -Math.atan2(dz, dy));
       const sheet = plaque(1.03, .1, .006);
       solid(table, plate(plaque(1.09, .138, .018), .007, .003, [inset(sheet, 0)]), graphite, brass, 0, .004);
       walls(table, sheet, steel, .001, .007, 0, .004);
-      mark(table, 'order', .1, 0, .004, .0008, finish(0x8d8269, .3));
+      mark(table, 'order', .1, 0, .004, .0008, ivory);
       band(frame(0, .7775, .2755), 1.24);
       perch();
     } else {
       trunk(1.12);
       const along = v => [.17 + v * sin(RAKE), 1.01 + v * cos(RAKE)], top = .345;
-      solid(base, hull([[.232, .86], along(-.105), along(top), [-.275, along(top)[1] + .004], [-.275, .725], [.18, .725]],
-        id === 'gate' ? 1.4 : 1.58, .005, .3), graphite, brass);
-      access(id === 'gate' ? 1.4 : 1.58, .3, 1.01, .44);
+      solid(base, hull([[.232, .86], along(-.105), along(top), [-.248, along(top)[1]], [-.275, 1.278],
+        [-.275, .752], [-.243, .725], [.18, .725]], id === 'gate' ? 1.4 : 1.58, .004, .3), ceramic, brass);
+      access(id === 'gate' ? 1.4 : 1.58, .3, 1.01, .38);
       const track = slot(-.27, 0, .204, .012), lit = slot(.27, 0, .2, .02);
       working(1.1, .424, .121, [track, lit].map(o => o.map(p => ({ ...p, y: p.y - .121 }))));
       starKey(0, 0, .56);
@@ -865,13 +899,15 @@ export function createTerminals(scene) {
 
     // Parts are built in view, at the upper station or in the window. An
     // offset takes them down the channel or back behind its floor.
-    let view;
+    let view, active;
     function update(state, lanes, targetId) {
-      const active = id === targetId;
+      active = id === targetId;
       view = readout(id, state, lanes, active);
-      display.draw(view, main);
-      if (view.lit) calm.set(1.05, .27, -.07);
-      else calm.set(.04, .17, .21);
+      display.draw(view, main, active);
+      // Both saved records stay legible. Only the current destination
+      // lights its key amber once a press has settled.
+      if (active) calm.set(1.5, .48, -.08);
+      else calm.set(.02, .085, .12);
       settle();
       flag(main ? state.scene === 'solved' : Boolean(view.lanes));
       selector?.(view.lanes ? state.row : null);
@@ -893,7 +929,7 @@ export function createTerminals(scene) {
         }
       });
     }
-    lettered(() => view && display.draw(view, main));
+    lettered(() => view && display.draw(view, main, active));
     return {
       update,
       // Without a hand on the way the key answers at once. A key already in

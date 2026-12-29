@@ -23,26 +23,66 @@
 .lunar-chart .limb .rib {stroke:#0a0c10; stroke-opacity:.34}
 .lunar-chart .lit-window {stroke:#ffc36c; stroke-width:2.5}
 .lunar-chart .mast {stroke:#eceeea; stroke-width:1.6}
-.lunar-chart .fin {fill:#d9dbd7; stroke:#fff}
 .lunar-chart .hull-face {fill:#0c0e12; stroke:#8c9297}
 .lunar-chart .bolt {stroke:#8c9297}
 .lunar-chart .plan .tile {stroke:#c9d1d4; stroke-opacity:.15}
 .lunar-chart .plan .edge {stroke:#eceeea; stroke-width:2}
 .lunar-chart .plan .edge.thin {stroke-opacity:.35; stroke-width:1}
-.lunar-chart .plan .lid {fill:#9a9fa2; stroke:#f0f1ee}
-.lunar-chart .plan .face {fill:#20252b; stroke:#8c9297}
+.lunar-chart .cabinet-lid {stroke:#f0f1ee; stroke-opacity:.85}
+.lunar-chart .cabinet-face {stroke:#8c9297; stroke-opacity:.75}
+.lunar-chart .vaults {stroke:#c0976b; stroke-opacity:.82; stroke-width:1.1}
 .lunar-chart .plan .slit {stroke:#0b0d11; stroke-opacity:.6}
-.lunar-chart .plan .lamp {stroke:#8fd8e6; stroke-opacity:.75; stroke-width:1.5}
-.lunar-chart .landing {stroke:#dfe5e6; stroke-opacity:.82; stroke-width:3; stroke-linecap:butt}
+.lunar-chart .plan .lamp {stroke:#b5eefc; stroke-opacity:.85; stroke-width:1.5}
+.lunar-chart .pad {fill:#081c2e; stroke:#e3b26f; stroke-width:1.35}
+.lunar-chart .landing {stroke:#f6f2db; stroke-width:3; stroke-linecap:butt}
 
 /* The three legs of the job. Done is a plain line, the current leg is a run of
    bold chevrons, and a leg still to come is only dotted. */
-.lunar-chart .track .way {stroke:#c4d3d8; stroke-width:2.5}
-.lunar-chart .track.done .chevron {stroke:none}
-.lunar-chart .track.target .way {stroke:var(--gold); stroke-opacity:.35; stroke-width:9; stroke-linecap:butt}
+.lunar-chart .track .way {stroke:#c4d3d8; stroke-width:2; stroke-opacity:.85}
+/* The return from Witness crosses the previous line. An opaque channel
+   keeps the two directions separate at the elbow. */
+.lunar-chart .track.target .way {stroke:#443422; stroke-opacity:1; stroke-width:9; stroke-linecap:butt}
 .lunar-chart .track.target .chevron {stroke:var(--gold); stroke-width:3.5}
-.lunar-chart .track.later .way {stroke:#c4d3d8; stroke-opacity:.75; stroke-width:2; stroke-dasharray:.1 7}
-.lunar-chart .track.later .chevron {stroke:none}
+.lunar-chart .track.later .way {stroke-opacity:.72; stroke-dasharray:.1 7}
+
+/* On a phone the little arrowheads project to only a few pixels. Leave
+   their centres open, and hang step numbers outside the console glyphs. */
+.lunar-chart:is([data-shape="short"],[data-shape="tall"]) .track.target .way {stroke-width:6}
+.lunar-chart:is([data-shape="short"],[data-shape="tall"]) .track.target .chevron {stroke-width:2.25}
+.lunar-chart:is([data-shape="short"],[data-shape="tall"]) .chart-order {
+  top:25%; left:0; transform:translate(-62%,-50%);
+  min-width:1.3rem; height:1.3rem; font-size:.96rem; box-shadow:0 0 0 1px var(--night)
+}
+.lunar-chart[data-shape="short"] [data-side="port"] .chart-order {left:auto; right:0; transform:translate(62%,-50%)}
+.lunar-chart[data-shape="tall"] .chart-name {text-wrap:balance}
+@container deck-map (width >= 21rem) {
+  /* Two lines leave the split crown visible above the core. */
+  .lunar-chart[data-shape="tall"] [data-jump="core"] .chart-name {width:max-content; white-space:nowrap}
+}
+@container deck-map (width < 37rem) {
+  /* A scaled objective crest otherwise covers the pilot after a jump. */
+  .chart.lunar-chart[data-shape="short"] .chart-place {--mark:44px}
+  .lunar-chart[data-shape="short"] [data-jump="core"] {gap:.35rem}
+  .lunar-chart[data-shape="short"] [data-jump="core"] .chart-name {white-space:nowrap}
+  /* Keep the drawing full width, but let the longest description size
+     its row. The dialog can then scroll all the way to the title. */
+  .chart.lunar-chart[data-shape="short"] {grid-template: minmax(max-content,1fr) / 31% minmax(0,1fr)}
+  .lunar-chart[data-shape="short"] .chart-stage {grid-area:1 / 1 / 2 / -1}
+  .lunar-chart[data-shape="short"] .chart-detail {
+    grid-area:1 / 1; position:static; align-self:center; width:auto; min-height:0;
+    margin:.6rem 0 .6rem var(--inset)
+  }
+}
+@container deck-map (width < 21rem) {
+  /* At large text sizes the side labels can reach the middle console.
+     Keep their state in the tick, the accessible name and the detail area. */
+  .chart.lunar-chart[data-shape="tall"] .chart-place {--mark:44px}
+  .lunar-chart[data-shape="tall"] .chart-place.done .chart-name {min-width:0}
+  .lunar-chart[data-shape="tall"] [data-jump]:not([data-jump="core"]) .chart-name small {
+    position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%)
+  }
+}
+
 .lunar-chart .rack .desk {fill:#0b1a22; stroke:#8fd8e6; stroke-opacity:.8}
-.lunar-chart .plan .rack.target .lid {fill:#d8a65d; stroke:#fff0c9}
+.lunar-chart .rack.target .cabinet-lid {fill:#d8a65d; stroke:#fff0c9}
 .lunar-chart .rack.target .desk {fill:#3b2a12; stroke:var(--gold); stroke-opacity:1; stroke-width:2}

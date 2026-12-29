@@ -2,11 +2,15 @@
 
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { Box3, Matrix4, PCFShadowMap, PCFSoftShadowMap, Raycaster, Texture, Vector3 } = require('three');
+const {
+  Box3, Matrix4, PCFShadowMap, PCFSoftShadowMap, PerspectiveCamera, Raycaster, Scene, Texture, Vector3,
+} = require('three');
 const { createLunarWorld } = require('../game/src/lunar-world.js');
+const { createHands } = require('../game/src/hands.js');
+const { releaseScene } = require('../game/src/world.js');
 const { lunarStops, nearOnMoon } = require('../game/src/lunar-motion.js');
 
-function deck(t, width, height) {
+function deck(t, width, height, lendGloves) {
   const environment = new Texture();
   const renderer = {
     shadowMap: { enabled: false, type: PCFSoftShadowMap },
@@ -21,7 +25,7 @@ function deck(t, width, height) {
   const previous = globalThis.window;
   globalThis.window = { innerWidth: width, innerHeight: height, devicePixelRatio: 1 };
   try {
-    const world = createLunarWorld(renderer, environment, width < 900);
+    const world = createLunarWorld(renderer, environment, width < 900, lendGloves);
     t.after(() => world.dispose());
     return { world, renderer, environment };
   } finally {
@@ -29,6 +33,53 @@ function deck(t, width, height) {
     else globalThis.window = previous;
   }
 }
+
+test('the same gloves follow the pilot down to the Moon and back on restart', t => {
+  const station = new Scene(), camera = new PerspectiveCamera();
+  station.add(camera);
+  const hands = createHands(camera);
+  const pair = camera.getObjectByName('Pilot gloves');
+  const mesh = pair.children[1].children.find(item => item.morphTargetInfluences);
+  const disposed = [];
+  for (const resource of [mesh.geometry, mesh.material, mesh.material.grain]) {
+    resource.addEventListener('dispose', () => disposed.push(resource));
+  }
+  for (const width of [1280, 390]) {
+    hands.use();
+    hands.update(0, .05, 1, true);
+    assert.ok(pair.visible);
+    const { world, renderer } = deck(t, width, 844, hands.lend);
+    assert.equal(camera.getObjectByName(pair.name), undefined);
+    assert.equal(pair.visible, false);
+    assert.throws(() => hands.lend(new PerspectiveCamera()), /gloves unavailable/);
+    world.render(0, .05, lunarStops.relay, 0, 0, 2, 'relay', false);
+    assert.equal(renderer.camera.getObjectByName(pair.name), pair);
+    assert.ok(pair.visible);
+    world.dispose();
+    world.dispose();
+    assert.equal(pair.parent, camera);
+    assert.equal(pair.visible, false);
+    assert.deepEqual(mesh.morphTargetInfluences, [0, 0, 0]);
+    assert.equal(disposed.length, 0);
+  }
+  releaseScene(station);
+  assert.equal(disposed.length, 3);
+  assert.equal(new Set(disposed).size, 3);
+});
+
+test('a late release from another camera cannot take back the active gloves', () => {
+  const station = new PerspectiveCamera(), moon = new PerspectiveCamera();
+  const hands = createHands(station);
+  const pair = station.getObjectByName('Pilot gloves');
+  const first = hands.lend(new PerspectiveCamera());
+  hands.recall();
+  const second = hands.lend(moon);
+  first.release();
+  assert.equal(pair.parent, moon);
+  second.release();
+  assert.equal(pair.parent, station);
+  releaseScene(station);
+});
 
 function inFrame(world, object) {
   // The drawer tips as it slides out. Its centre alone can stay on screen
@@ -56,6 +107,7 @@ for (const [width, height] of [[1280, 720], [390, 844]]) {
     const { scene, camera } = renderer;
     const view = camera.matrixWorld.clone();
     const iris = scene.getObjectByName('Vesper lens');
+    const bezel = scene.getObjectByName('Vesper bezel');
     const pack = scene.getObjectByName('Vesper removable battery');
     const vega = scene.getObjectByName('Vega');
     const hands = scene.getObjectByName('Pilot gloves');
@@ -64,6 +116,7 @@ for (const [width, height] of [[1280, 720], [390, 844]]) {
     for (const time of [.05, .38, .77, 1.55]) {
       world.render(time, .05, player, yaw, pitch, 0, 'secure', false, true);
       inFrame(world, iris);
+      inFrame(world, bezel);
       inFrame(world, pack);
       assert.equal(vega.visible, false);
       assert.equal(hands.visible, false);

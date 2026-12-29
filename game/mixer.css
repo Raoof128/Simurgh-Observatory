@@ -1,21 +1,31 @@
-.audio-mixer summary {display:flex; align-items:center; gap:.6rem; min-height:44px; font-size:var(--body); font-weight:500; line-height:1.25}
+.audio-mixer {position:relative; container-type:inline-size}
+.audio-mixer summary {display:flex; align-items:center; gap:.6rem; min-height:max(44px,2.3rem); font-size:var(--body); font-weight:500; line-height:1.25}
 .audio-mixer summary::after {
   content:""; margin:0 .4rem .2rem auto; width:.5rem; height:.5rem;
   border:solid var(--gold); border-width:0 2px 2px 0; transform:rotate(45deg)
 }
 .audio-mixer[open] summary::after {transform:rotate(225deg); margin-block:.2rem 0}
-.audio-mixer summary:hover {color:var(--ice)}
+.audio-mixer summary:is(:hover,:focus-visible) {color:var(--ice)}
+/* A narrow column on a wide screen still needs room for slider travel. */
 .audio-mixer label {
-  display:grid; grid-template-columns:5.4rem minmax(0,1fr) 3.2rem; gap:clamp(.5rem,2vw,1rem);
+  display:grid; grid-template-columns:5.4rem minmax(0,1fr) 3.2rem; gap:clamp(.5rem,min(2vw,3cqw),1rem);
   align-items:center; font-size:var(--body)
 }
 .audio-mixer label span {color:var(--ice); text-align:right; font-variant-numeric:tabular-nums}
-/* Reset shares the line with the name of the levels it resets. */
-.audio-mixer {position:relative}
-.audio-mixer button {position:absolute; top:0; right:2.1rem; padding:.3rem .9rem; font-size:var(--note)}
+.audio-mixer label:focus-within {color:var(--gold)}
+.audio-mixer input:focus-visible+span {text-decoration:underline; text-underline-offset:.2em}
+/* Keep the two hit targets and their focus rings separate when Levels is open. */
+.audio-mixer[open] summary {margin-right:5.4rem}
+.audio-mixer button {position:absolute; top:0; right:0; padding:.3rem .9rem; font-size:var(--note)}
 .audio-mixer input {
-  margin:0; min-width:0; width:100%; height:44px; cursor:pointer;
-  touch-action:pan-y; accent-color:var(--gold)
+  margin:0; min-width:0; width:100%; height:max(44px,2.3rem); cursor:pointer;
+  touch-action:pan-y pinch-zoom; accent-color:var(--gold)
+}
+/* At large text sizes the channel and reading would leave almost no travel. */
+@container (width < 16rem) {
+  .audio-mixer label {grid-template-columns:1fr auto; gap:0; padding-top:.45rem}
+  .audio-mixer input {grid-area:2/1/3/-1}
+  .audio-mixer label span {grid-area:1/2}
 }
 
 /* Keep native high-contrast sliders. Elsewhere, align each graduation to

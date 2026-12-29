@@ -6,6 +6,12 @@ import { tautLine } from './path.js';
 const PI = Math.PI;
 const { lerp, smoothstep } = THREE.MathUtils;
 
+// The seal die and the orrery's lamp bezel share a twelve-point sun.
+const sun = (tip, root) => Array.from({ length: 24 }, (_, i) => {
+  const a = i * PI / 12, r = i % 2 ? root : tip;
+  return [r * Math.cos(a), r * Math.sin(a)];
+});
+
 // The two wall instruments stand on one casting: plinth, vented trunk and a
 // raked working edge with the key at its centre.
 function stand(kit, tools, w, title) {
@@ -73,19 +79,29 @@ function recorder(kit, veil, art) {
   for (const [i, [x, y, r]] of reels.entries()) {
     const face = (z, name, profile, sides = 48, options) => kit.lathe(name, profile, sides, { at: [x, y, z], axis: [0, 0, 1], ...options });
     kit.axle = i + 1;
-    face(.606, 'alloy', [[.332, 0], [.332, .006], [0, .006]], 56, { shade: .6 });
+    face(.612, 'enamel', [[.332, 0], [0, 0]], 48, { shade: .6 });
     face(.612, 'tape', [[r, 0], [r, .074], [.07, .074]]);
-    // Open flange: a flat rim on three straight spokes.
-    face(.697, 'alloy', [[.334, 0], [.334, .005], [.331, .007], [.304, .007], [.302, 0]], 56);
-    face(.697, 'alloy', [[.086, 0], [.086, .006], [.084, .007], [.04, .007]], 32);
+    // Dished flanges catch a narrow highlight. Sweep the windows and index
+    // back from the direction of travel so the winding speed reads at a glance.
+    face(.697, 'aluminium', [[.334, 0], [.334, .004], [.328, .009], [.308, .007], [.302, 0]], 56);
+    face(.697, 'aluminium', [[.086, 0], [.086, .005], [.079, .009], [.04, .007]], 32);
+    const arm = [[.078, -.024], [.16, -.006], [.231, -.004], [.312, -.038],
+      [.312, .038], [.232, .061], [.161, .048], [.078, .025]];
+    const slot = [[.118, .003], [.22, .006], [.242, .026], [.218, .046], [.118, .023], [.107, .012]];
     for (let k = 0; k < 3; k++) {
-      const spin = [0, 0, k * 2 * PI / 3 + .4 + i], a = spin[2];
-      kit.slab('alloy', [[.08, -.024], [.31, -.036], [.31, .036], [.08, .024]], .007, { bevel: .0015, at: [x, y, .697], spin });
-      kit.lathe('shadow', [[.0055, 0], [0, 0]], 8, { at: [x + .064 * Math.cos(a), y + .064 * Math.sin(a), .7045], axis: [0, 0, 1] });
+      const a = k * 2 * PI / 3 + .4 + i, spoke = { at: [x, y, .697], spin: [0, 0, a] };
+      kit.slab('aluminium', arm, .006, { ...spoke, bevel: .002, holes: [slot] });
+      kit.loft('alloy', slot, [[0, .006], [0, 0]], spoke);
+      if (!k) {
+        // The dark border keeps the index visible in the flange's reflection.
+        kit.sheet('enamel', [[.246, -.003], [.28, -.018], [.3, .003], [.281, .043], [.246, .053], [.264, .016]], .0067, spoke);
+        kit.sheet('ceramic', [[.256, -.001], [.278, -.011], [.294, .005], [.277, .038], [.256, .044], [.271, .015]], .0074, spoke);
+      }
+      kit.lathe('shadow', [[.0055, 0], [0, 0]], 6, { at: [x + .064 * Math.cos(a), y + .064 * Math.sin(a), .706], axis: [0, 0, 1] });
     }
     face(.7, 'trim', [[.04, 0], [.04, .016], [.037, .019], [.027, .019]], 28);
-    face(.7, 'graphite', [[.027, .012], [0, .012]], 20);
-    for (let k = 0; k < 3; k++) kit.slab('alloy', round(.022, .007, .002, 1, .014), .016, { bevel: .001, at: [x, y, .7], spin: [0, 0, k * 2 * PI / 3 + i] });
+    face(.7, 'graphite', [[.027, .012], [0, .012]], 16);
+    for (let k = 0; k < 3; k++) kit.slab('alloy', round(.022, .007, .002, 1, .014), .004, { bevel: 0, at: [x, y, .712], spin: [0, 0, k * 2 * PI / 3 + i] });
     kit.axle = 0;
   }
   // Rollers and guides stand off the deck on turned posts.
@@ -111,8 +127,12 @@ function recorder(kit, veil, art) {
   // The cover stays shut under a paper seal that bridges glass and skin.
   kit.loft('trim', well, [[.004, front + .0006], [-.0045, front + .0006]]);
   mirrored(s => tools.hinge(s * .832, axis - .02, front, .09));
-  mirrored(s => kit.slab('ceramic', round(.05, .1, .002, 1), .0014, { bevel: 0, at: [s * .42, 1.083, front + .0008] }));
   veil.add('glass', new THREE.ShapeGeometry(new THREE.Shape(well.map(([x, y]) => new THREE.Vector2(x, y)))), { at: [0, 0, front + .0004], lamp: .05 });
+  mirrored(s => {
+    const x = s * .42, turn = s < 0 ? .046 : -.075;
+    kit.slab('ceramic', round(.05, .1, .002, 1), .0014, { bevel: 0, at: [x, 1.07, front + .0006], spin: [0, 0, turn] });
+    mark('stamp', .044, x, 1.07, front + .002, { slot: 'ink', turn });
+  });
   kit.bake = null;
   return anchor;
 }
@@ -123,10 +143,11 @@ function wheel(teeth, r, depth = .0085) {
     .map(([a, d]) => [(r + d) * Math.cos((i + a) * p), (r + d) * Math.sin((i + a) * p)]));
 }
 
-const centre = 1.57, plane = .77;
+// Leave the outer planet's tilted ring clear of the .985 m plinth at nadir.
+const centre = 1.605, plane = .77;
 const orbits = [
   { r: .235, z: .7, size: .028, speed: .65, phase: .95 },
-  { r: .335, z: .672, size: .042, speed: .39, phase: 2.45, moon: .072 },
+  { r: .335, z: .672, size: .042, speed: .39, phase: 2.45, moon: .068 },
   { r: .44, z: .644, size: .035, speed: .21, phase: 5.6 },
   { r: .54, z: .616, size: .052, speed: .13, phase: 4.05, ring: true },
 ];
@@ -166,7 +187,7 @@ function orrery(kit, veil, art) {
 
   // Yoke and trunnions carry the disc clear of the wall.
   mirrored(s => {
-    kit.slab('graphite', [[.5, .985], [.7, .985], [.8, 1.36], [.8, 1.63], [.785, 1.645], [.73, 1.645], [.715, 1.63], [.715, 1.42]].map(([x, y]) => [s * x, y]), .17,
+    kit.slab('graphite', [[.5, .985], [.7, .985], [.8, 1.36], [.8, centre + .06], [.785, centre + .075], [.73, centre + .075], [.715, centre + .06], [.715, 1.42]].map(([x, y]) => [s * x, y]), .17,
       { centred: true, bevel: .005, edge: 'alloy', at: [0, 0, .515] });
     const hub = (name, profile, sides = 24) => kit.lathe(name, profile, sides, { at: [s * .8, centre, .515], axis: [s, 0, 0] });
     hub('alloy', [[.058, 0], [.058, .012], [.054, .016], [.036, .016]]);
@@ -208,15 +229,29 @@ function orrery(kit, veil, art) {
   gears.forEach((g, i) => {
     const face = (z, name, profile, sides) => kit.lathe(name, profile, sides, { at: [g.x, g.y, z], axis: [0, 0, 1] });
     kit.axle = orbits.length + 1 + i;
-    kit.slab(i ? 'alloy' : 'trim', wheel(g.teeth, g.r, .0075), .012, { bevel: 0, at: [g.x, g.y, .577] });
-    face(.589, 'shadow', [[g.r * .84, .0004], [g.r * .82, .0004]], 36);
-    for (let k = 0; k < 5; k++) kit.lathe('shadow', [[g.r * .15, 0], [0, 0]], 12, { at: [g.x + g.r * .57 * Math.cos(k * 1.2566), g.y + g.r * .57 * Math.sin(k * 1.2566), .5894], axis: [0, 0, 1] });
+    // Pierce each wheel right through to the star plate. The walls darken
+    // the openings from the side, then reveal the engraving as the gears turn.
+    const at = [g.x, g.y, .577], span = i ? .43 : .51;
+    const holes = Array.from({ length: 5 }, (_, k) => {
+      const polar = (r, a) => [r * g.r * Math.cos(a + k * 2 * PI / 5), r * g.r * Math.sin(a + k * 2 * PI / 5)];
+      return [polar(.38, -.29), polar(.75, -span), polar(.82, 0), polar(.75, span), polar(.38, .29), polar(.33, 0)];
+    });
+    // Keep the broad brass spokes in the shadow of the lamp's star bezel.
+    const shade = i ? 1 : .62;
+    kit.slab(i ? 'alloy' : 'trim', wheel(g.teeth, g.r, .0075), .012, { bevel: 0, at, holes, shade, lamp: shade });
+    for (const hole of holes) kit.loft('alloy', hole, [[0, .012], [0, 0]], { at, shade: .55 });
     kit.axle = 0;
     if (i) face(.589, 'trim', [[g.r * .24, 0], [g.r * .24, .008], [g.r * .2, .01], [0, .01]], 14);
   });
   front(.589, 'alloy', [[.04, 0], [.04, .012], [.037, .015], [.022, .015], [.022, .15]], 20);
 
-  // Little brass planets, turned from the bar. Size, ring and moon tell them apart.
+  // The lamp is always to the left in each arm's rotating frame. Bake the
+  // terminator into the globes so it follows the sun even without shadows.
+  const casing = kit.bake;
+  const sunlight = (p, n) => {
+    const day = smoothstep(-n.x, -.2, .28);
+    return [.42 + .58 * day, .28 + .72 * day];
+  };
   const ball = (n, r) => range(-PI / 2, PI / 2, n).map(t => [Math.max(0, r * Math.cos(t)), r * Math.sin(t)]);
   orbits.forEach(({ r, z, size, moon, ring }, i) => {
     kit.axle = i + 1;
@@ -225,17 +260,28 @@ function orrery(kit, veil, art) {
     kit.block('alloy', -.075 - .008 * i, centre, z, .09, .008, .006, 0);
     kit.slab('alloy', round(.03, .02, .003, 1), .014, { centred: true, bevel: .002, at: [-.12 - .016 * i, centre, z] });
     kit.lathe('trim', [[.008, -.007], [.008, .005], [.0042, .009], [.0042, plane - z - size * .9]], 10, { at: [r, centre, z], axis: [0, 0, 1] });
-    const lean = [.3, .92, .25];
-    kit.lathe('trim', ball(12, size), 24, { at: [r, centre, plane], axis: lean });
-    for (const t of [-.5, .5]) kit.lathe('shadow', [[size * Math.cos(t * .86) + .0004, size * Math.sin(t * .86) - .0009], [size * Math.cos(t * .86) + .0004, size * Math.sin(t * .86) + .0009]], 24, { at: [r, centre, plane], axis: lean });
+    // Cant the ring out of its neighbour's path at conjunction.
+    const lean = ring ? [.8, .52, .46] : [.3, .92, .25], mount = { at: [r, centre, plane], axis: lean };
+    kit.bake = sunlight;
+    kit.lathe(moon ? 'ceramic' : 'trim', ball(10, size), 24, mount);
+    for (const t of [-PI / 10, PI / 10]) {
+      const radius = size * Math.cos(t) + .0002, height = size * Math.sin(t);
+      kit.lathe(moon ? 'enamel' : 'shadow', [[radius, height - .0009], [radius, height + .0009]], 24, mount);
+    }
     if (moon) {
       kit.lathe('ceramic', ball(8, .011), 12, { at: [r + moon * .8, centre + moon * .6, plane], axis: [0, 0, 1] });
       kit.rod('trim', [r + size * .78, centre + size * .58, plane], [r + moon * .8, centre + moon * .6, plane], .002, 5);
     }
-    if (ring) kit.lathe('alloy', [[size * 1.36, 0], [size * 1.38, .0015], [size * 1.76, .0015], [size * 1.78, 0], [size * 1.76, -.0015], [size * 1.38, -.0015], [size * 1.36, 0]], 44, { at: [r, centre, plane], axis: lean });
+    kit.bake = casing;
+    if (ring) {
+      kit.lathe('alloy', [[size * 1.36, 0], [size * 1.38, .0015], [size * 1.76, .0015], [size * 1.78, 0], [size * 1.76, -.0015], [size * 1.38, -.0015], [size * 1.36, 0]], 44, mount);
+      const pin = t => [r + lean[1] * t, centre - lean[0] * t, plane];
+      kit.rod('trim', pin(-size * 1.47), pin(size * 1.47), .0014, 6);
+    }
     kit.axle = 0;
   });
   // The opal lamp at the centre is the only light the planets have.
+  kit.slab('trim', sun(.079, .046), .009, { at: [0, centre, .741], bevel: .0015 });
   front(.735, 'trim', [[.03, 0], [.044, .012], [.046, .02], [.046, .026], [.043, .029], [.039, .029]], 28);
   kit.lathe('opal', ball(12, .04), 24, { at: [0, centre, plane], axis: [0, 0, 1], lamp: 0 });
 
@@ -272,24 +318,31 @@ function chart({ ctx, cell }, top) {
       ctx.arc(x * scale, -y * scale, r, 0, 2 * PI);
       ctx.fill();
     };
-    // Altitude circles close in on the zenith, cut off at the edge of the field.
+    // Stereographic sky plate. The eccentric ecliptic fixes the equator's
+    // radius. Both families of projected circles meet at right angles.
+    const [ex, ey, er] = ecliptic, equator = Math.sqrt(er * er - ey * ey);
+    const latitude = PI / 12, s = Math.sin(latitude), c = Math.cos(latitude);
     ctx.save();
     ctx.beginPath();
     ctx.arc(0, 0, (field - .006) * scale, 0, 2 * PI);
     ctx.clip();
-    for (let i = 1; i < 9; i++) ring(.055 * i + .0052 * i * i, i % 3 ? 1.2 : 1.8, '#8fb0c566', 0, .3 - .034 * i);
-    for (let i = 0; i < 24; i++) {
-      ctx.lineWidth = 1.2;
-      ctx.strokeStyle = '#8fb0c544';
-      ctx.beginPath();
-      ctx.moveTo(0, -.3 * scale);
-      ctx.quadraticCurveTo(.3 * scale * Math.sin(i * PI / 12), -(.3 + .1 * Math.cos(i * PI / 12)) * scale, 1.2 * scale * Math.sin(i * PI / 12), -(.1 + 1.1 * Math.cos(i * PI / 12)) * scale);
-      ctx.stroke();
+    ring(equator / s, 2, '#c3dfed96', 0, equator * c / s);
+    ctx.clip(); // The horizon bounds the visible half of the sky.
+    for (let i = 1; i < 9; i++) {
+      const altitude = i * PI / 18, k = equator / (s + Math.sin(altitude));
+      ring(k * Math.cos(altitude), i % 3 ? 1.2 : 1.8, '#8fb0c554', 0, k * c);
     }
+    // The meridian is the limiting straight line through the pole.
+    ctx.fillStyle = '#8fb0c56e';
+    ctx.fillRect(-.85, -field * scale, 1.7, 2 * field * scale);
+    for (let i = 1; i < 12; i++) {
+      const a = i * PI / 12, r = equator / (c * Math.sin(a));
+      ring(r, i % 3 ? 1.1 : 1.6, '#8fb0c542', -r * Math.cos(a), -equator * s / c);
+    }
+    dot(0, equator * c / (1 + s), 5, ink.ivory);
     ctx.restore();
     for (const { r } of orbits) ring(r, 2.6, ink.brass);
     ring(field - .012, 2, '#e9dfc8aa');
-    const [ex, ey, er] = ecliptic;
     for (const [a, long, side] of pointers) {
       const r = (side > 0 ? er - .002 : er - .009) + side * (long + .012);
       dot(ex + r * Math.cos(a) - .012 * Math.sin(a), ey + r * Math.sin(a) + .012 * Math.cos(a), 4.6, ink.ivory);
@@ -303,9 +356,22 @@ function chart({ ctx, cell }, top) {
     }
     ring(field + .012, 1.6, '#e9dfc8cc');
     ring(.688, 1.6, '#e9dfc8cc');
+    // A lunation in twelve steps replaces the outer division marks. Keep
+    // the lit limb upright as the terminator crosses the disc.
     for (let i = 0; i < 12; i++) {
-      ctx.fillRect(-1.3, -.688 * scale, 2.6, .038 * scale);
-      ctx.rotate(PI / 6);
+      const phase = i * PI / 6, cos = Math.cos(phase), r = .016 * scale;
+      ctx.save();
+      ctx.translate(-.666 * scale * cos, -.666 * scale * Math.sin(phase));
+      if (i > 6) ctx.scale(-1, 1);
+      ring(.016, 1.5, '#c3dfedb0');
+      if (i) {
+        ctx.beginPath();
+        ctx.arc(0, 0, r, -PI / 2, PI / 2);
+        if (i === 3 || i === 9) ctx.lineTo(0, -r);
+        else ctx.ellipse(0, 0, r * Math.abs(cos), r, 0, PI / 2, -PI / 2, cos > 0);
+        ctx.fill();
+      }
+      ctx.restore();
     }
   });
 }
@@ -332,7 +398,8 @@ function laps({ ctx, cell }, top) {
 
 export function createExhibits(scene) {
   const palette = createPalette({
-    ...finishes, orange: [0xb8420f, 0, .42, .08], tape: [0x35201a, .1, .34, .6], sky: [0x0b2338, 0, .46],
+    ...finishes, orange: [0xb8420f, 0, .42, .08], tape: [0x512e20, .1, .34, .65], sky: [0x0b2338, 0, .46],
+    aluminium: [0xa4b2b9, .75, .32, .38],
     ring: [0xffab46, 0, .4, 0, 0, 1.2], calm: [0xffab46, 0, .4, 0, 0, 1.2], opal: [0xffdcae, 0, .4, 0, 0, 1.7],
   });
   const clear = createPalette({ glass: [0x0b1d2c, 0, .08], engraved, ink: [0xffffff, 0, .5, 0, 1, .06], dust: [0xffffff, 0, .7, 0, 1] });
@@ -371,6 +438,18 @@ export function createExhibits(scene) {
   tape.words(['FLIGHT RECORDER'], 128);
   const dark = (value, size) => (w, h) => tape.text(value, w / 2, h / 2, size, ink.dark, { weight: 700 });
   tape.cell('skin', 0, 182, 640, 60, dark('FLIGHT RECORDER', 48), 48);
+  tape.cell('stamp', 648, 184, 56, 56, w => {
+    const { ctx } = tape;
+    ctx.translate(w / 2, w / 2);
+    ctx.strokeStyle = ctx.fillStyle = ink.dark;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(0, 0, 24, 0, 2 * PI);
+    ctx.stroke();
+    ctx.beginPath();
+    for (const [x, y] of sun(20, 11)) ctx.lineTo(x, y);
+    ctx.fill();
+  });
   tape.cell('seal', 0, 248, 1024, 60, dark('CONTROL 07  ·  REV 18  ·  A + B', 44), 60);
   const reels = [[-gap, axis], [gap, axis], [-.69, 1.17], [-.42, 1.158], [.4, 1.1175], [.69, 1.17]];
   const recording = mount(-1, 'Flight recorder', recorder, tape, reels, { at: [0, 2.3, 1.75], tint: [4.1, 3.55, 2.8], soft: .3 });

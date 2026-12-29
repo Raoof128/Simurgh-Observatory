@@ -72,32 +72,45 @@ function slab({ bearing, arc, size, thick, lift, spin, delay, upper = false, see
     const x = Math.cos(a) * reach * long, y = Math.sin(a) * reach / long;
     return [x * Math.cos(heading) - y * Math.sin(heading), x * Math.sin(heading) + y * Math.cos(heading)];
   });
+  // A flat plate stands furthest above the sphere at its outermost headland.
+  // Bury even that edge until the split reaches it from the station side.
+  const slope = .035;
+  const cover = outline.reduce((highest, [x, y]) =>
+    Math.max(highest, (x * x + y * y) / (2 * RADIUS) - slope * y), 0) + .06 * thick;
   const layers = [[1, 0], [.985, -.34], [.90, -.66], [.70, -1]];
   const rings = layers.map(([wide, deep]) => outline.map(([x, y]) => {
     const rough = deep ? 1 + .13 * (next() - .5) : 1;
     return [x * wide * rough, y * wide * rough, thick * deep * (deep ? 1 + .35 * (next() - .5) : 1)];
   }));
-  const position = [], skin = [];
-  // The second world is a mirror image, so its slabs wind the other way.
-  const face = (a, b, c, kind) => {
-    position.push(...a, ...upper ? c : b, ...upper ? b : c);
-    skin.push(kind, kind, kind);
+  const position = [], skin = [], move = [], index = [];
+  const vertex = ([x, y, z], kind) => {
+    position.push(x, y, z);
+    move.push(lift, delay, cover + slope * y);
+    return skin.push(kind) - 1;
   };
+  // Facet normals come from screen derivatives. Only the boundary between
+  // cloud and rock needs separate vertices.
+  const top = vertex([0, 0, 0], 0), root = vertex([0, 0, -thick * 1.15], 1);
+  const rim = rings[0].map(p => vertex(p, 0));
+  const wall = rings.map(ring => ring.map(p => vertex(p, 1)));
+  // The second world is a mirror image, so its slabs wind the other way.
+  const face = (a, b, c) => index.push(a, upper ? c : b, upper ? b : c);
   for (let i = 0; i < points; i++) {
     const j = (i + 1) % points;
-    face([0, 0, 0], rings[0][i], rings[0][j], 0);
-    for (let k = 1; k < rings.length; k++) {
-      face(rings[k - 1][i], rings[k][i], rings[k][j], 1);
-      face(rings[k - 1][i], rings[k][j], rings[k - 1][j], 1);
+    face(top, rim[i], rim[j]);
+    for (let k = 1; k < wall.length; k++) {
+      face(wall[k - 1][i], wall[k][i], wall[k][j]);
+      face(wall[k - 1][i], wall[k][j], wall[k - 1][j]);
     }
-    face([0, 0, -thick * 1.15], rings[3][j], rings[3][i], 1);
+    face(root, wall[3][j], wall[3][i]);
   }
   const count = skin.length, fill = values => new THREE.Float32BufferAttribute(Array(count).fill(values).flat(), values.length);
   const result = new THREE.BufferGeometry();
+  result.setIndex(index);
   result.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
   result.setAttribute('skin', new THREE.Float32BufferAttribute(skin, 1));
   result.setAttribute('seat', fill([arc * Math.sin(bearing), arc * Math.cos(bearing), upper ? 1 : 0, thick]));
-  result.setAttribute('move', fill([lift, delay]));
+  result.setAttribute('move', new THREE.Float32BufferAttribute(move, 3));
   result.setAttribute('spin', fill(spin));
   return result;
 }
@@ -116,7 +129,7 @@ function slabs(shared) {
     vertexShader: /* glsl */ `
       attribute float skin;
       attribute vec4 seat;
-      attribute vec2 move;
+      attribute vec3 move;
       attribute vec3 spin;
       uniform float rift;
       varying vec3 at;
@@ -134,9 +147,15 @@ function slabs(shared) {
       void main() {
         float k = smoothstep(move.y, 1., rift);
         bool upper = seat.z > .5;
-        at = settle(seat.xy, move.x * k, roll(position, spin * k), upper);
+        vec3 local = roll(position, spin * k);
+        float rise = move.x * k;
+        at = settle(seat.xy, rise, local, upper);
+        // The sky has no depth buffer. Slice each plate against the retreating
+        // shell here so the high edges break free before the hot roots.
+        float height = rise + local.z + dot(local.xy, local.xy) * (.5 / RADIUS);
+        float shell = mix(move.z, -.5 * seat.w, k);
         vec2 ground = seat.xy + position.xy;
-        rest = vec4(upper ? ground : turned(ground, -turn), position.z / seat.w, k);
+        rest = vec4(upper ? ground : turned(ground, -turn), position.z / seat.w, height - shell);
         kind = vec2(skin, seat.z);
         gl_Position = beyond(at);
       }`,
@@ -151,13 +170,14 @@ function slabs(shared) {
       ${second}
       void main() {
         vec3 d = normalize(at), n = normalize(cross(dFdx(at), dFdy(at)));
+        if (rest.w <= 0.) discard;
         n *= sign(-dot(n, d));
         float near = dot(d, sun), r2 = 2. - 2. * near;
         float warm = exp(-r2 * 5.);
         vec3 beam = mix(vec3(.30, .32, .36), vec3(2.3, 1.15, .48), warm);
         float facing = max(dot(n, sun), 0.);
         // Thin edges catch the Sun that stands behind them.
-        float brink = pow(1. - abs(dot(n, d)), 7.);
+        float brink = pow(max(0., 1. - abs(dot(n, d))), 7.);
         vec3 color;
         if (kind.x < .5) {
           float arc = length(rest.xy);
@@ -189,7 +209,9 @@ function slabs(shared) {
         #include <colorspace_fragment>
       }`,
   });
-  return new THREE.Mesh(mergeGeometries(pieces.map(slab)), material);
+  const plates = pieces.map(slab), geometry = mergeGeometries(plates);
+  for (const plate of plates) plate.dispose();
+  return new THREE.Mesh(geometry, material);
 }
 
 // The sky lies behind everything, so the Moon would pass in front of the second
@@ -275,8 +297,9 @@ function fissures(shared) {
         vec3 d = normalize(at);
         vec2 level = vec2(d.x, dot(d, vec3(0., .43244, -.90166)));
         float depth = dot(d, vec3(0., -.90166, -.43244)) - TANGENT - rift * torn(atan(level.x, level.y), 3.);
-        float reach = 30. * smoothstep(0., .75, crack);
-        float open = smoothstep(reach, reach - 2.5, path.x) * smoothstep(0., .004, depth);
+        // Let the trailing edge of the ramp reach even the 30-unit tip.
+        float reach = 32.5 * smoothstep(0., .75, crack);
+        float open = smoothstep(0., 2.5, reach - path.x) * smoothstep(0., .004, depth);
         // A thin seam of heat with a faint spill, brighter where the ground gapes.
         float x = path.y * path.y, gape = .35 + .65 * shelf(path.x * .9 + 7.);
         float heat = (exp(-x * 26.) + .10 * (1. - x) * (1. - x)) * gape;
@@ -324,7 +347,7 @@ function lance(shared) {
       varying vec2 across;
       void main() {
         float x = across.x * across.x;
-        float core = smoothstep(.055, .0, x), halo = pow(max(0., 1. - x), 5.);
+        float core = 1. - smoothstep(0., .055, x), halo = pow(max(0., 1. - x), 5.);
         vec3 light = vec3(5.2, 4.3, 3.2) * core + vec3(.66, .38, .19) * halo;
         gl_FragColor = vec4(light * blast, 0.);
         #include <tonemapping_fragment>
@@ -339,6 +362,7 @@ export function createHorizon(scene, { sky, instrument } = {}) {
   const { approach, rift, blast, crack, sun, night, landing } = strained.uniforms, { turn } = strained.shared;
   const shared = { ...strained.shared, ...strained.uniforms };
   const parts = { shade: shade(shared), slabs: slabs(shared), fissures: fissures(shared), lance: lance(shared) };
+  const distant = [parts.shade, parts.slabs, parts.fissures];
   Object.values(parts).forEach((mesh, i) => {
     mesh.name = ['Second limb', 'Broken crust', 'Fissures', 'Station laser'][i];
     // Their shaders place them. The scene graph knows nothing of where they are.
@@ -358,7 +382,7 @@ export function createHorizon(scene, { sky, instrument } = {}) {
     still = !pose || pose.phase === 'idle' || pose.phase === 'aftermath';
     strained.show(active);
     // The deck's blurred reflection cannot resolve these three.
-    for (const mesh of [parts.shade, parts.slabs, parts.fissures]) mesh.layers.disable(MIRROR);
+    for (const mesh of distant) mesh.layers.disable(MIRROR);
     parts.shade.visible = approach.value > 0;
     parts.slabs.visible = rift.value > 0;
     // The fault is cold at the end, and a cold seam gives no light.

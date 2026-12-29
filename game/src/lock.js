@@ -7,20 +7,25 @@ const OUTSIDE = 3.14, INSIDE = 2.66;
 
 const ember = paint(0xff5a14, .4, 0, 0, 1.7);
 
-// The seal is one timeline, so releasing it plays the same mechanism backwards.
-// Seconds of travel in, joint positions out.
+// One timeline keeps the interlocks in order even when the drive reverses.
+// The hoist brakes at both ends. Only a falling rail bounces on the sill.
 export const SEAL = 1.5;
 const span = (t, from, to) => clamp((t - from) / (to - from), 0, 1);
-export function sealPose(travel, pose = {}) {
-  const t = clamp(travel, 0, SEAL), fall = span(t, .08, .80) ** 1.9;
-  // The rail lands hard, lifts a finger's width and seats.
-  const bounce = span(t, .80, 1.02);
+export function sealPose(travel, pose = {}, release = 0) {
+  const t = clamp(travel, 0, SEAL), stroke = span(t, .08, .80);
+  // Take the weight before the bolts lift. Blend the two travel curves so
+  // reversing mid-stroke never jumps straight to a different rail height.
+  const hoist = clamp(release * 1.25, 0, 1);
+  const fall = stroke * stroke * (1 + 2 * hoist * (1 - stroke));
+  const bounce = span(t, .80, 1.02), impulse = (1 - bounce) * (1 - hoist);
   pose.clamp = smoothstep(t, 0, .16);
-  pose.rail = lerp(TOP - .1, SILL, fall) + .055 * Math.sin(Math.PI * bounce) * (1 - bounce);
-  pose.slack = .035 * Math.sin(Math.PI * Math.min(1, bounce * 1.6)) * (1 - bounce);
+  pose.rail = lerp(TOP - .1, SILL, fall) + .055 * Math.sin(Math.PI * bounce) * impulse;
+  pose.slack = .035 * Math.sin(Math.PI * Math.min(1, bounce * 1.6)) * impulse;
   pose.bolts = span(t, .80, .92) ** 2;
-  pose.power = smoothstep(t, .74, 1.24);
-  pose.lids = smoothstep(t, .92, 1.30);
+  // The two keys hit their stops on the heavy 1.08 s clack in the lockdown cue.
+  pose.cam = smoothstep(t, .90, 1.08);
+  pose.power = smoothstep(t, .68, 1.16);
+  pose.lids = smoothstep(t, .92, 1.34);
   pose.iris = smoothstep(t, .98, 1.36);
   pose.gaze = smoothstep(t, 1.16, SEAL);
   pose.notice = smoothstep(t, .86, 1.16);
@@ -41,10 +46,12 @@ function sheetMaterial(uniforms) {
       varying vec3 at, world;
       void main() {
         float row = position.y, drop = (TOP - rail) / ROWS, whole = CLOTH * 1.012;
-        float fold = .5 * sqrt(max(whole * whole - drop * drop, 0.)) + slack;
+        // The front knuckles stay just behind the carriage. Stow all the
+        // excess glass to the rear so a fold cannot pass through the eye.
+        float fold = sqrt(max(whole * whole - drop * drop, 0.)) + 2. * slack;
         float held = clamp(min(row, ROWS - row), 0., 1.);
-        float zig = mod(row, 2.) * 2. - 1.;
-        at = vec3(position.x, TOP - row * drop, held * (zig * fold + .018 * position.z) - .06);
+        float zig = mod(row, 2.) - 1.;
+        at = vec3(position.x, TOP - row * drop, held * (.05 + zig * fold + .018 * position.z) - .06);
         cell = vec2(position.x * 2., row);
         world = (modelMatrix * vec4(at, 1.)).xyz;
         gl_Position = projectionMatrix * viewMatrix * vec4(world, 1.);
@@ -73,12 +80,14 @@ function sheetMaterial(uniforms) {
         vec3 bounce = reflect(-view, face * sign(dot(face, view)));
         float lamp = pow(max(0., 1. - abs(bounce.y - .5) * 1.8), 5.) * pane;
 
-        vec2 away = at.xy - vec2(0., eyeline);
-        float reach = length(away * vec2(1., .8)), well = smoothstep(.42, 1.35, length(away * vec2(1.7, .92)));
-        float draw = .26 + .95 * exp(-reach * .55) + .8 * exp(-max(at.y - rail, 0.) * 2.2);
-        // A slow swell leaves the eye. It never drops the light by more than a tenth.
-        draw *= 1. + .1 * sin(reach * 1.1 - clock * .7);
-        draw *= well * smoothstep(0., 1.2, power * 9.5 - reach);
+        // Opposed chevrons run from the jambs to the eye, following the
+        // quarter-metre stagger of the cuts. They part at the eye on release.
+        vec2 away = abs(at.xy - vec2(0., eyeline));
+        float reach = away.x + (.25 / CLOTH) * away.y;
+        float well = smoothstep(.42, 1.35, length(away * vec2(1.7, .92)));
+        float draw = .26 + .83 * exp(-reach * .55) + .8 * exp(-max(at.y - rail, 0.) * 2.2);
+        draw *= 1. + .08 * sin(reach * 1.1 + clock * .7);
+        draw *= well * smoothstep(0., 1.2, power * 10.5 + reach - 9.3);
         float front = smoothstep(-.05, .05, view.z * facing);
         vec3 hot = mix(vec3(1.8, .50, .085), vec3(1.0, .84, .60), relief);
         vec3 deep = mix(vec3(.074, .0075, .0075), vec3(.05, .045, .045), relief);
@@ -153,13 +162,13 @@ function lensMaterial(uniforms) {
         // Slit pupil: two arcs meeting above and below.
         float tall = size * .86, slit = (.022 + .030 * (1. - iris) + .006 * attention) * max(0., 1. - q.y * q.y / (tall * tall));
         float pupil = abs(q.x) - slit;
-        float angle = atan(q.x, q.y);
+        float angle = atan(q.x, q.y) - .75 * (1. - iris);
         float fine = 1. - smoothstep(.05, .16, fwidth(angle));
-        float strand = .5 + .5 * cos(angle * 58. + 2.4 * sin(angle * 13.) + r * 40.);
-        strand = mix(.5, strand * (.55 + .45 * cos(angle * 21. + 1.7)), fine);
-        float inside = smoothstep(size + soft, size - soft, r);
+        float strand = .5 + .5 * cos(angle * 60. + 2.4 * sin(angle * 12.) + r * 40.);
+        strand = mix(.5, strand * (.55 + .45 * cos(angle * 12. + 1.7)), fine);
+        float inside = 1. - smoothstep(size - soft, size + soft, r);
         vec3 hot = mix(vec3(2.3, .70, .10), vec3(1.2, .95, .62), relief), low = mix(vec3(.62, .055, .012), vec3(.3, .22, .14), relief);
-        vec3 color = mix(low, hot, .15 + .55 * strand) * inside * (.25 + .85 * smoothstep(size, size * .25, r));
+        vec3 color = mix(low, hot, .15 + .55 * strand) * inside * (1.10 - .85 * smoothstep(size * .25, size, r));
         color += hot * 1.25 * exp(-max(pupil, 0.) * 95.) * inside;
         color += hot * .8 * exp(-abs(r - size * .93) * 260.);
         color *= smoothstep(-.0015, .0015 + soft, pupil + step(tall, abs(q.y)));
@@ -241,13 +250,45 @@ const MOUTH = .252, TALL = .515;
 
 const PLATE = { x: 4.17, y: .425, w: 1.348, h: .571 };
 
+function buildInterlock(rig, eye) {
+  const { graphite, shadow, steel, lapis, ivory, brass } = paints;
+  const cam = rig.joint('Interlock', eye, 0, 0, 0);
+  // A fixed bearing behind the socket carries a ring of twelve keyed shoes.
+  // Keep the race below the front of the casting so it never masks the pupil.
+  rig.turned(eye, 'z', [
+    [-.094, .556, graphite], [-.076, .592], [-.041, .592, steel],
+    [-.036, .587, graphite], [-.036, .574, shadow], [-.054, .574],
+    [-.054, .451, lapis], [-.044, .451, steel], [-.044, .438, graphite],
+    [-.054, .426], [-.094, .426], [-.094, .556],
+  ], { k: 13, caps: [false, false] });
+  for (let i = 0; i < 12; i++) {
+    const a = i * Math.PI / 6, c = Math.cos(a), s = Math.sin(a);
+    const key = i % 6 === 0;
+    // Leave 2 mm behind even the folded tips of the lids. The lit keys
+    // slide beneath the stationary lugs as they reach their stops.
+    const at = [.502 * c, .502 * s, 0, 0, 0, a];
+    rig.sweep(cam, 'z', [
+      [-.055, .090, .229, .012, graphite], [-.037, .108, .229, .012, brass],
+      [-.033, .100, .221, .010, key ? lapis : ivory], [-.026, .089, .208, .009],
+    ], { at, k: 2, caps: [false, true] });
+    if (key) rig.block(cam, ember, [.502 * c, .502 * s, -.025, 0, 0, a], .095, .039, .012, .003);
+  }
+  for (const side of [-1, 1]) {
+    // The retaining lip overlaps the moving shoes with clearance for the lamp.
+    rig.block(eye, graphite, [side * .427, 0, .003], .101, .153, .016, .004);
+    rig.block(eye, ember, [side * .458, 0, .012], .035, .021, .009);
+  }
+  return cam;
+}
+
 function buildSeal(rig) {
-  const { graphite, shadow, steel, inlay, brass } = paints;
+  const { graphite, shadow, steel, inlay, ivory, brass } = paints;
   const lintel = rig.joint('Lintel', null, 0, TOP, 0);
   const rail = rig.joint('Rail', null, 0, SILL, 0);
   const bolts = rig.joint('Bolts', rail, 0, 0, 0);
   const plate = rig.joint('Notice', rail, 0, .1, 0);
   const eye = rig.joint('Vesper', null, 0, OUTSIDE, 0);
+  const cam = buildInterlock(rig, eye);
   const lids = [0, 1, 2].map(i => rig.joint('Lid ' + i, eye, 0, 0, 0));
 
   // Beams are machined in sections with a 2 mm part line. Flat faces and 45 degree
@@ -283,9 +324,18 @@ function buildSeal(rig) {
   }
   beam(rail, 1);
   beam(lintel, -1);
-  // Bolts stand clear of the notices.
+  // The steel pin stays captive in a flared guide throughout the stroke.
+  // Once seated its toe reaches deck level and the collar rests on the guide.
   for (let i = -7; i <= 7; i += 2) {
-    rig.turned(bolts, 'y', [[.02, .017, steel], [.150, .017], [.150, .0245, graphite], [.171, .0245, brass], [.174, .0215, graphite], [.174, .006]], { k: 4, at: [i * .995, 0, -.005], caps: [false, true] });
+    const at = [i * .995, 0, -.005];
+    rig.turned(rail, 'y', [
+      [.045, .076, graphite], [.084, .076, ivory], [.112, .054, brass],
+      [.115, .051, shadow], [.115, .025],
+    ], { k: 3, at, caps: [false, false] });
+    rig.turned(bolts, 'y', [
+      [.030, .024, steel], [.275, .024, graphite], [.275, .048],
+      [.304, .048, ember], [.315, .048, graphite], [.320, .042],
+    ], { k: 4, at, caps: [false, true] });
   }
   // Tie rods stretch between the beams. They brace the far side of the sheet.
   for (const x of [-6.0, -3.98, -1.99, 1.99, 3.98, 6.0]) {
@@ -298,8 +348,10 @@ function buildSeal(rig) {
     rig.frame(plate, 'z', w, h, .018, [[-.018, .020, graphite], [.0085, .020], [.0115, .017], [.0115, .0025, brass], [.0090, 0, shadow], [.0030, 0]], { k: 4, at, caps: [true, false] });
     for (const dx of [-.5, .5]) rig.block(plate, graphite, [s * x + dx, -.040, -.004], .060, .100, .022, .003);
   }
-  // The eye hangs from the lintel on a spear.
-  rig.sweep(eye, 'y', [[.80, .034, .030, .006, graphite], [TOP - OUTSIDE - .05, .018, .034, .006]], { k: 2, at: [0, 0, -.02], blend: [lintel, .80, TOP - OUTSIDE - .05] });
+  // A broad slide on the back of the eye runs up into the lintel.
+  rig.sweep(eye, 'y', [[.62, .103, .064, .010, steel], [TOP - OUTSIDE - .04, .103, .064, .010]],
+    { k: 2, at: [0, 0, -.066], blend: [lintel, .62, TOP - OUTSIDE - .04] });
+  rig.block(lintel, graphite, [0, -.060, -.035], .179, .145, .147, .014);
 
   // Eye socket: an almond casting with one engraved band sunk between brass edges,
   // a thin lamp seam, then a plain funnel down to the leaves.
@@ -308,11 +360,11 @@ function buildSeal(rig) {
     [.0335, .695, 1.494, 0, brass], [.036, .690, 1.487, 0, graphite], [.036, .672, 1.461, 0, shadow], [.030, .670, 1.458, 0, ember], [.030, .660, 1.444, 0, shadow], [.036, .658, 1.441, 0, graphite],
     [.048, .632, 1.404, 0], [.048, .624, 1.392, 0], [.034, .570, 1.18, 0, steel], [.040, .558, 1.156, 0], [.038, .546, 1.13, 0, shadow], [.022, .528, 1.09, 0], [-.02, .520, 1.075, 0]];
   rig.sweep(eye, 'z', socket, { k: 9, shape: almond, caps: [true, false] });
-  // Lugs hold the socket at its corners and break the outline.
+  // The lugs share the retaining lip's rear plane, clear of the moving keys.
   for (const sx of [-1, 1]) {
     for (const [y, tilt] of [[.40, .34], [0, 0], [-.40, -.34]]) {
       const x = sx * .424 * (1 - (y / .845) ** 2);
-      rig.block(eye, graphite, [x, y, -.020, 0, 0, sx * -tilt], .046, .110, .090, .005);
+      rig.block(eye, graphite, [x, y, .010, 0, 0, sx * -tilt], .046, .110, .030, .005);
       rig.turned(eye, 'z', [[.0245, .0075, shadow], [.0256, .0075], [.0256, .0055, steel], [.0262, .0045]], { k: 3, at: [x + sx * .010, y, 0], caps: [false, true] });
     }
   }
@@ -335,7 +387,7 @@ function buildSeal(rig) {
       });
     }
   }
-  return { lintel, rail, bolts, plate, eye, lids };
+  return { lintel, rail, bolts, plate, eye, lids, cam };
 }
 
 function lensGeometry() {
@@ -367,7 +419,7 @@ export function createLock(scene) {
   const shared = { limb: value(new THREE.Color(.10, .24, .62)), house: value(.5), lamp: value(1), relief: null };
   const calm = value(0), clock = value(0), rail = value(SILL), eyeline = value(OUTSIDE);
   const rig = createRig(root);
-  const { lintel, rail: bar, bolts, plate: hinge, eye, lids } = buildSeal(rig);
+  const { lintel, rail: bar, bolts, plate: hinge, eye, lids, cam } = buildSeal(rig);
   rig.finish(createFinish(shared), new THREE.Vector3(0, 3.1, 0), 8.8);
   // Notices rise out of the rail once it has landed.
   const plates = [-1, 1].map(s => {
@@ -391,24 +443,39 @@ export function createLock(scene) {
   eye.add(lens);
 
   let travel = 0, home = OUTSIDE;
-  const pose = {}, shut = [.012, .37, .71], parted = [.93, .965, 1];
+  const pose = {};
   function update(time, dt, locked) {
+    // Once seated, the lens tracks in the shader. Only the glass needs time.
+    if (locked && travel === SEAL && calm.value === 0 && eyeline.value === home) {
+      clock.value = time;
+      return;
+    }
     // A whole second in one step means motion is reduced: go straight to the end.
     travel = dt >= 1 ? (locked ? SEAL : 0) : clamp(travel + (locked ? dt : -1.35 * dt), 0, SEAL);
     root.visible = travel > 0;
-    if (!root.visible) return;
+    if (!root.visible) {
+      calm.value = 0;
+      return;
+    }
     calm.value = damp(calm.value, locked ? 0 : 1, dt >= 1 ? 99 : 5, dt);
-    sealPose(travel, pose);
+    sealPose(travel, pose, calm.value);
     bar.position.y = rail.value = pose.rail;
     sheet.uniforms.slack.value = pose.slack;
     sheet.uniforms.power.value = pose.power;
     clock.value = time;
     lintel.position.y = TOP + .12 * (1 - pose.clamp);
-    bolts.position.y = .16 * (1 - pose.bolts);
-    // The eye rides the sheet down and catches at its own height.
-    eye.position.y = eyeline.value = Math.max(home, pose.rail + .6);
-    eye.position.z = .035;
-    for (let i = 0; i < lids.length; i++) lids[i].scale.x = lerp(shut[i], parted[i], pose.lids);
+    bolts.position.y = -.16 * pose.bolts;
+    // The rail carries the eye clear of its top lip, then the slide brakes
+    // over the final 60 cm while the rail continues down to the sill.
+    const lift = pose.rail + .96 - home;
+    eye.position.y = eyeline.value = home + (lift > .6 ? lift : Math.max(0, lift + .6) ** 2 / 2.4);
+    eye.position.z = .125;
+    cam.rotation.z = (1 - pose.cam) * Math.PI / 3;
+    // The leading leaf gathers each nested leaf only when its lip catches.
+    const opening = lerp(.012, .93, pose.lids);
+    lids[0].scale.x = opening;
+    lids[1].scale.x = Math.max(.37, opening + .035);
+    lids[2].scale.x = Math.max(.71, opening + .070);
     lens.material.uniforms.iris.value = pose.iris;
     lens.material.uniforms.attention.value = pose.gaze;
     hinge.scale.y = Math.max(.001, pose.notice);

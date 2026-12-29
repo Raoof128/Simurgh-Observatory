@@ -196,8 +196,31 @@ export function deckView(w, h, rem = 16, shape = shapeOf(w, h, rem)) {
       : { x: w * (slim ? .255 : .275), w: w * (slim ? .55 : .57), y: 2.3 * rem, h: h - 2.9 * rem };
   const at = fit(project, [...hull.flatMap(([x, z]) => [[x, z, -.6], [-x, z, -.6]]), [0, -7.35, short ? 3.3 : 5.75]], box);
   const side = sides[slim ? 'slim' : shape];
+  const flag = id => {
+    const [x, z, y] = flags[id];
+    return at(x, z, y + (lift[shape][id] ?? 0));
+  };
+  // A shallow lens can put the pilot's arrow right on top of the glyph
+  // after travel. Move only the flags, leaving the floor and stops exact.
+  const compact = w < 56 * rem;
+  const abovePilot = at(stations.main.x, stations.main.z)[1] - 40;
+  const clearOfGate = flag('gate')[1] + 44 + 1.2 * rem;
+  // At large type sizes borrow spare sky above the whole lab row.
+  const sky = flag('rail')[1] - (tall ? 5.4 : 3.8) * rem;
+  const rise = compact ? max(0, min(sky, clearOfGate - abovePilot)) : 0;
   const places = deckOrder.map(id => {
-    const [fx, fz, fy] = flags[id], [x, y] = at(fx, fz, fy + (lift[shape][id] ?? 0));
+    const [x, top] = flag(id), stop = stations[id];
+    let y = stop.lab ? top - rise : top;
+    if (id === 'main' && compact) {
+      y = min(top, max(clearOfGate - rise, abovePilot));
+      // Keep the approach below Main open. Portrait has room beside the
+      // wings, unless the pilot has chosen a particularly large text size.
+      if (!tall || w < 22 * rem) return { id, x, y, side: 'above' };
+    }
+    if (stop.z > 4 && (short || slim)) {
+      const clearOfCaption = h - 22 - 1.8 * rem;
+      y = max(top, min(clearOfCaption, at(stop.x, stop.z)[1] + 34));
+    }
     return { id, x, y, side: side[id] ?? (tall ? 'above' : flags[id][0] < 0 ? 'port' : 'starboard') };
   });
   return { at, places, w, h, grow: tall ? 1.5 : short ? 1.4 : 1.78 };
@@ -320,6 +343,9 @@ function deckPlan(now, shut) {
   const frames = fuselage.slice(8, -1).map(([x, z, y]) => line([[-x, z, y], [x, z, y]])).join('');
   const canopy = [[0, 7.6, 1.62], [.34, 8.2, 1.8], [.56, 9, 2.1], [.5, 10, 2.3], [.3, 11, 2.25], [0, 11.6, 2.2]];
   const lead = [[.012, 6.63, 1.26], [.172, 7.05, 1.3], ...chord(0)];
+  // Both wings cast away from the port sunrise. Mirror the wing before
+  // projecting its shadow, or the two shadows would lean apart.
+  const shadow = points => line(points.map(([x, z, y]) => [x + .31 * y, z + .2 * y]), true);
   // Morning light rakes in through the window and across the lab.
   const shaft = [[-6.4, -7.35], [5.2, -7.35], [7.95, -4.7], [7.95, 3.6], [-.2, 3.6]];
 
@@ -327,11 +353,21 @@ function deckPlan(now, shut) {
   const closed = zone && (shut === 'lab' ? around([...zone, [8, seam]], 0) : around([[8, seam], ...zone], 0));
 
   return `<defs>
+      <marker id="chart-stop" markerUnits="userSpaceOnUse" markerWidth="12" markerHeight="12" refX="6" refY="6">
+        <circle cx="6" cy="6" r="4" fill="#9cf0ed" stroke="#04101b" stroke-width="2"/>
+      </marker>
       <pattern id="chart-hatch" patternUnits="userSpaceOnUse" width="9" height="9" patternTransform="rotate(45)">
         <path d="M0 0V9" stroke="#ff9e73" stroke-width="3"/>
       </pattern>
       <linearGradient id="chart-deck" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="${at(0, -7.35)[1]}" y2="${at(0, 13.75)[1]}">
         <stop offset="0" stop-color="#1f5470"/><stop offset=".2" stop-color="#153c56"/><stop offset=".55" stop-color="#0d2639"/><stop offset="1" stop-color="#081826"/>
+      </linearGradient>
+      <linearGradient id="chart-wing" x1="0" y1="0" x2=".14" y2="1">
+        <stop stop-color="#92b6c4"/><stop offset=".44" stop-color="#345f78"/><stop offset=".72" stop-color="#18405a"/><stop offset="1" stop-color="#0a2133"/>
+      </linearGradient>
+      <linearGradient id="chart-hull">
+        <stop stop-color="#537483"/><stop offset=".32" stop-color="#e9e0c6"/><stop offset=".5" stop-color="#a3bbc1"/>
+        <stop offset=".51" stop-color="#305870"/><stop offset="1" stop-color="#102a40"/>
       </linearGradient>
       <linearGradient id="chart-plume" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#2b86b6" stop-opacity=".9"/><stop offset="1" stop-color="#0e4166" stop-opacity=".9"/></linearGradient>
       <linearGradient id="chart-shaft" gradientUnits="userSpaceOnUse" x1="${at(-6, -7.35)[0]}" y1="${at(-6, -7.35)[1]}" x2="${at(-4.4, 1.6)[0]}" y2="${at(-4.4, 1.6)[1]}">
@@ -379,11 +415,11 @@ function deckPlan(now, shut) {
     <g class="pier">${[-1, 1].map(s => block(s < 0 ? -8 : 4.5, s < 0 ? -4.5 : 8, 3.83, 4.17, .55)).join('')}</g>
     ${[-.53, -.11, .31].map(x => block(-6 - x - .19, -6 - x + .19, 6.2, 6.96, 1.25)).join('')}
     ${block(3.95, 5.25, 6.1, 7.1, .5)}${block(4.08, 5.12, 6.65, 7.1, 1.15, .5)}
-    <path class="craft-shade" d="${twin(blade.map(([x, z]) => [x, z + .2, 0]), true)}${line(skin.map(([x, z]) => [x, z + .2, 0]), true)}"/>
+    <path class="craft-shade" d="${shadow(blade)}${shadow(flip(blade).reverse())}${shadow(skin)}"/>
     <path class="blade low" d="${twin(under, true)}"/>
-    <path class="blade" d="${twin(blade, true)}"/>
+    <path class="blade" fill="url(#chart-wing)" d="${twin(blade, true)}"/>
     <path class="rib" d="${ribs}"/><path class="gilt thin" d="${twin(chord(.12))}"/>
-    <path class="skin" d="${line(skin, true)}"/><path class="rib" d="${frames}"/>
+    <path class="skin" fill="url(#chart-hull)" d="${line(skin, true)}"/><path class="rib" d="${frames}"/>
     <path class="canopy" d="${line([...canopy, ...flip(canopy).reverse()], true)}"/>
     <path class="gilt" d="${twin(lead)}${line([[0, 6.63, 1.3], [0, 7.6, 1.62]])}${line([[0, 11.6, 2.2], [0, 13.28, 2.1]])}"/>
     <path class="under-edge" d="${line(outline.filter(([, z]) => z > 12), false)}"/>`;
@@ -414,7 +450,7 @@ export function account(id, { target, near, found, breach }) {
   if (id === target) {
     // In a lockdown the objective is already on the pilot's display, word for word.
     const now = breach ? objective('', breach, found)[2] + '.' : id === 'plane' ? 'Cleared for the Moon.' : tape;
-    return { state: 'target', status: here ? 'Objective, you are here' : 'Objective', kind: 'Objective', what, log, now, go };
+    return { state: 'target', current: true, status: here ? 'Objective, you are here' : 'Objective', kind: 'Objective', what, log, now, go };
   }
   const kind = { read: 'Log read', waiting: 'Flight log' }[log] ?? (stations[id].lab ? 'Lab' : id === 'rover' ? 'Hangar' : 'Gallery');
   return { state: here ? 'here' : '', status: here ? 'You are here' : kind, kind, what, log, now: tape, go };
@@ -588,7 +624,9 @@ export function openChart(content, { kind, view, art, places, player, yaw, first
       if (foot) draw(pin, 'path', { class: 'base', d: line(arc(.12, ...foot, 0, TAU, 12), true) });
       if (foot) draw(pin, 'path', { class: 'stem', d: 'M' + spot(foot) + 'L' + x.toFixed(1) + ' ' + y.toFixed(1) });
       const item = buttons.get(place.id);
-      item.dataset.side = place.side ?? side;
+      // Only a lateral name can swap sides to clear the pilot. Bringing an
+      // overhead name down again would cover the next mark on a narrow face.
+      item.dataset.side = side === 'above' || side === 'below' ? side : place.side ?? side;
       item.style.left = x + 'px';
       item.style.top = y + 'px';
     }
@@ -598,8 +636,6 @@ export function openChart(content, { kind, view, art, places, player, yaw, first
       const shift = shape === 'tall' && /above|below/.test(buttons.get(id).dataset.side) ? max(0, half - x) - max(0, x + half - w) : 0;
       name.style.transform = shift ? `translateX(${round(shift)}px)` : '';
     }
-    course = draw(canvas, 'path', { class: 'chart-course' });
-
     // The pilot looks along -Z at zero yaw and turns toward -X as it grows.
     const pose = (right, ahead) => [player.x + right * cos(yaw) - ahead * sin(yaw), player.z - right * sin(yaw) - ahead * cos(yaw), .02];
     const size = max(1, (shape === 'short' ? 24 : 30) / now.at.scale), [px, py] = now.at(player.x, player.z);
@@ -608,10 +644,13 @@ export function openChart(content, { kind, view, art, places, player, yaw, first
     draw(beam, 'stop', { offset: 1, 'stop-color': '#9cf0ed', 'stop-opacity': 0 });
     const sight = Array.from({ length: 13 }, (_, i) => (i / 12 - .5) * 1.15).map(a => pose(3.6 * size * sin(a), 3.6 * size * cos(a)));
     draw(canvas, 'path', { class: 'sight', fill: 'url(#chart-beam)', d: line([pose(0, 0), ...sight], true) });
-    // The arrow lies over the marks, so the pilot is never lost behind one.
+    course = draw(canvas, 'path', { class: 'chart-course' });
+    if (kind === 'deck') course.setAttribute('marker-end', 'url(#chart-stop)');
+    // The ring stays on the floor beneath names and glyphs. Only the arrow
+    // crosses above them, so the pilot stays visible without crossing out text.
+    draw(canvas, 'path', { class: 'chart-footing', d: line(arc(.86 * size, player.x, player.z, .02, 0, TAU, 40), true) });
     over.innerHTML = sheet(w, h, '');
     const you = draw(over.firstElementChild, 'g', { class: 'chart-position' });
-    draw(you, 'path', { class: 'ring', d: line(arc(.86 * size, player.x, player.z, .02, 0, TAU, 40), true) });
     draw(you, 'path', { class: 'arrow', d: line([[0, .78], [.52, -.5], [0, -.2], [-.52, -.5]].map(([a, b]) => pose(a * size, b * size)), true) });
     settle();
   }

@@ -7,7 +7,7 @@ const effects = Object.freeze({
 });
 const local = Object.freeze({
   foot1: .78, foot2: .61, lockdown: .78, unlock: 1, vesper: .82,
-  brake: .82, dock: .86, buckle: .95,
+  brake: .82, dock: .86, buckle: .95, detent: .94,
 });
 const has = (table, key) => typeof key === 'string' && Object.hasOwn(table, key);
 
@@ -16,12 +16,16 @@ const has = (table, key) => typeof key === 'string' && Object.hasOwn(table, key)
 function envelopes() {
   const pending = new Map();
   let frame;
+  function advance(audio, ramp, now) {
+    if (now <= ramp.start) return false;
+    const t = Math.min(1, (now - ramp.start) / ramp.ms);
+    audio.volume = t === 1 ? ramp.to : ramp.from + (ramp.to - ramp.from) * t;
+    return t === 1;
+  }
   function step(now) {
     frame = undefined;
     for (const [audio, ramp] of pending) {
-      const t = Math.min(1, Math.max(0, (now - ramp.start) / ramp.ms));
-      audio.volume = ramp.from + (ramp.to - ramp.from) * t;
-      if (t === 1) {
+      if (advance(audio, ramp, now)) {
         pending.delete(audio);
         if (!ramp.to) audio.pause();
       }
@@ -29,14 +33,25 @@ function envelopes() {
     if (pending.size) frame = requestAnimationFrame(step);
   }
   function to(audio, level, ms) {
-    if (ms && pending.get(audio)?.to === level) return;
-    pending.delete(audio);
-    if (!ms || typeof requestAnimationFrame !== 'function' || audio.volume === level) {
+    const ramp = pending.get(audio);
+    if (ms && ramp?.to === level) return;
+    // Steering can retarget the motor before every audio frame. Sample the
+    // elapsed ramp first so those updates cannot keep it frozen at zero.
+    const immediate = !ms || typeof requestAnimationFrame !== 'function';
+    const now = immediate ? 0 : performance.now();
+    if (ramp && !immediate) advance(audio, ramp, now);
+    if (immediate || audio.volume === level) {
+      pending.delete(audio);
       audio.volume = level;
       if (!level) audio.pause();
       return;
     }
-    pending.set(audio, { from: audio.volume, to: level, start: performance.now(), ms });
+    if (ramp) {
+      ramp.from = audio.volume;
+      ramp.to = level;
+      ramp.start = now;
+      ramp.ms = ms;
+    } else pending.set(audio, { from: audio.volume, to: level, start: now, ms });
     if (frame === undefined) frame = requestAnimationFrame(step);
   }
   function reset() {
@@ -52,7 +67,7 @@ export function createAudio(movie, caption) {
   const levels = { music: 1, ambience: 1, effects: 1, voice: 1 };
   let enabled = false, scene = 'title', blurred = false, locked = false, reading = false;
   let speech = null, voice = null, timer, distance = 0, left = true;
-  let thrust = null, coda = null;
+  let thrust = null, coda = null, brakeTimer, codaTimer;
   movie.muted = true;
 
   const playable = () => scene === 'play' && !blurred && !document.hidden;
@@ -89,6 +104,14 @@ export function createAudio(movie, caption) {
     fade.to(audio, level, ms);
   }
 
+  function mixMotor(ms = 100) {
+    const motor = players.get('game/assets/motor');
+    if (thrust === null || !motor || motor.paused) return;
+    const level = (.42 + .48 * thrust) * levels.effects;
+    const duck = brakeTimer !== undefined || voice;
+    fade.to(motor, level * (duck ? .33 : 1), duck ? 55 : ms);
+  }
+
   function mix() {
     if (!enabled || !playable()) return;
     const talking = !!voice;
@@ -101,6 +124,7 @@ export function createAudio(movie, caption) {
     bed('plan/audio/room', room, levels.ambience ? ramp : 0);
     if (coda) fade.to(coda, levels.music * (talking ? .29 : .74), ramp);
     if (voice) fade.to(voice, levels.voice * .94, 0);
+    if (thrust !== null) mixMotor();
     // Already playing latches and alarms also make space for a reply.
     for (const [fx, base] of activeFX) {
       if (fx.paused || fx.ended) activeFX.delete(fx);
@@ -120,21 +144,37 @@ export function createAudio(movie, caption) {
     speech = null;
   }
 
+  function stopCoda() {
+    if (!coda) return;
+    clearTimeout(codaTimer);
+    coda.onended = coda.onerror = null;
+    pause(coda);
+    coda = null;
+  }
+
   function silence() {
+    clearTimeout(brakeTimer);
+    brakeTimer = undefined;
     fade.reset();
-    for (const audio of players.values()) pause(audio, !audio?.loop);
+    for (const audio of players.values()) {
+      if (audio !== coda) pause(audio, !audio?.loop);
+    }
     activeFX.clear();
     if (voice) voice.onended = voice.onerror = null;
-    if (coda) coda.onended = coda.onerror = null;
-    coda = voice = thrust = null;
+    voice = null;
+    stopCoda();
+    // A muted aircraft can keep cruising without another throttle event.
+    if (!playable()) thrust = null;
     distance = 0;
   }
 
   function sync() {
     movie.muted = !enabled || blurred || document.hidden || scene !== 'film';
     if (!playable()) clear();
-    if (enabled && playable()) mix();
-    else silence();
+    if (enabled && playable()) {
+      if (thrust !== null) flight(thrust);
+      mix();
+    } else silence();
   }
 
   function mode(name) {
@@ -157,11 +197,7 @@ export function createAudio(movie, caption) {
       for (const fx of activeFX.keys()) pause(fx);
       activeFX.clear();
     }
-    if (!levels.music && coda) {
-      coda.onended = coda.onerror = null;
-      pause(coda);
-      coda = null;
-    }
+    if (!levels.music) stopCoda();
     if (key === 'effects' && thrust !== null) flight(thrust);
     mix();
   }
@@ -176,6 +212,16 @@ export function createAudio(movie, caption) {
     activeFX.set(fx, base);
     fade.cancel(fx);
     start(fx, base * levels.effects * (voice ? .48 : 1));
+    // The one-second approach chime and brake can overlap. Keep the motor
+    // under both, even as steering changes its pitch and target level.
+    if (thrust !== null && (name === 'guide' || name === 'brake')) {
+      clearTimeout(brakeTimer);
+      brakeTimer = setTimeout(() => {
+        brakeTimer = undefined;
+        mixMotor(260);
+      }, 1050);
+      mixMotor();
+    }
   }
 
   // Only the active transmission owns the next line. A new action, blur or
@@ -200,20 +246,24 @@ export function createAudio(movie, caption) {
     const station = enemy && !lunar;
     // The station signal is a mechanical effect. The two speakers share Voice
     // so a single slider, interruption and caption clock govern the exchange.
-    if (station) cue('vesper');
     if (enabled && levels.voice) {
       const clip = station ? 'station-' + key : key;
       voice = player((enemy ? 'game/assets/' : 'plan/audio/vega/') + clip);
-      if (voice) {
-        const finished = () => {
-          if (speech !== message || !voice) return;
-          voice.onended = voice.onerror = null;
-          voice = null;
-          mix();
-        };
-        voice.onended = voice.onerror = finished;
-        start(voice, .94 * levels.voice, false, finished);
-      }
+    }
+    // Select the voice first so the signal starts at its ducked level.
+    if (station) cue('vesper');
+    if (voice) {
+      const finished = () => {
+        if (speech !== message || !voice) return;
+        voice.onended = voice.onerror = null;
+        // A decoder error can leave the element unpaused. Stop it before
+        // dropping the only voice handle that battery removal can reach.
+        if (!voice.paused && !voice.ended) pause(voice);
+        voice = null;
+        mix();
+      };
+      voice.onended = voice.onerror = finished;
+      start(voice, .94 * levels.voice, false, finished);
     }
     mix();
     const deadline = performance.now() + (lunar ? 12000 : 8000);
@@ -245,15 +295,16 @@ export function createAudio(movie, caption) {
     thrust = power === null ? null : Math.max(0, Math.min(1, power));
     const path = 'game/assets/motor';
     if (thrust === null || !levels.effects || !enabled || !playable()) {
+      clearTimeout(brakeTimer);
+      brakeTimer = undefined;
       pause(players.get(path));
     } else {
       const motor = player(path);
       if (motor) {
-        const level = (.42 + .48 * thrust) * levels.effects;
         if (motor.paused) start(motor, 0, true);
         motor.preservesPitch = false;
         motor.playbackRate = .78 + .34 * thrust;
-        fade.to(motor, level, 100);
+        mixMotor();
       }
     }
     if (wasFlying !== (thrust !== null)) mix();
@@ -263,21 +314,28 @@ export function createAudio(movie, caption) {
     if (!playable()) return;
     cue('buckle');
     if (enabled && levels.music) {
-      if (coda) {
-        coda.onended = coda.onerror = null;
-        pause(coda);
-      }
+      stopCoda();
       const track = player('game/assets/remembrance');
       if (track) {
         coda = track;
         const finish = () => {
           if (coda !== track || track.onended !== finish) return;
-          track.onended = track.onerror = null;
-          coda = null;
+          stopCoda();
           mix();
         };
+        // A stalled decoder can hold both scores silent without ever firing
+        // ended or error. Give a slow player time as long as it advances.
+        function watch() {
+          const position = track.currentTime;
+          codaTimer = setTimeout(() => {
+            if (track.onended !== finish) return;
+            if (track.currentTime > position) watch();
+            else finish();
+          }, 6000);
+        }
         track.onended = track.onerror = finish;
         start(track, 0, false, finish);
+        if (coda === track) watch();
       }
     }
     say('memory', false, 'permission', true);

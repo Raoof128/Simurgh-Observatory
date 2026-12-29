@@ -1,6 +1,7 @@
 // Fittings shared by the recorder, orrery, pumps and rover. Every size is in
 // metres, and every device faces +z in its own frame.
 import * as THREE from 'three';
+import { keyBezel } from './key-bezel.js';
 import { frieze } from './girih.js';
 
 const PI = Math.PI;
@@ -163,12 +164,19 @@ export function createHardware(kit, veil, art) {
     if (fixed) screws(w, h, x, y, z + depth);
     return z + depth;
   }
-  // Aligned slats inside one recess.
+  // Each blade spans the recess. The upper fold catches the work lamp and
+  // the lower edge turns back into shadow. The walls hide both open ends.
   function vent(w, h, { x = 0, y = 0, z = 0, margin = .045, top = 0, title = null, em = .05 } = {}) {
-    const n = Math.round((h - .048) / .044), mid = y - top / 2;
-    const hole = round(w - 2 * margin, h, .006, 2, x, mid);
+    const n = Math.round((h - .048) / .044), mid = y - top / 2, half = w / 2 - margin;
+    const hole = round(2 * half, h, .006, 2, x, mid);
     const face = panel(w, h + 2 * margin + top, { x, y, z, holes: [hole], edge: 'alloy' });
-    for (let i = 0; i < n; i++) kit.slab('alloy', round(w - 2 * margin - .03, .02, .004, 1), .0075, { at: [x, mid + (i - (n - 1) / 2) * .044, z + .001], shade: .8 });
+    const span = [[-half, 0], [half, 0]], shade = (u, v, d, depth) => .45 + .4 * depth / .0085;
+    const fold = [[-.012, .001, 'alloy'], [-.006, .007, 'alloy'], [.006, .0085, 'alloy'],
+      [.009, .0075, 'graphite'], [.011, .001]];
+    for (let i = 0; i < n; i++) {
+      const at = [x, mid + (i - (n - 1) / 2) * .044, z];
+      kit.beam(span, fold, { at, shade });
+    }
     if (title) mark(title, em, x, y + (h + margin) / 2, face);
   }
   // A thin engraved outline with one heading, set to one left edge. The line is
@@ -196,17 +204,18 @@ export function createHardware(kit, veil, art) {
     });
   }
 
-  // Primary action. Dark guard, lamp in the gap, brass cap with a sunk star.
+  // The twelve flats match the deck sockets. Seat the diffuser just below the
+  // lip to keep the lamp visible on the pilot's oblique approach.
   function key(x, y, z, k = .7, lamp = 'ring', sides = 32) {
-    const turn = (name, profile, options) =>
-      kit.lathe(name, profile.map(([r, h]) => [r * k, h * k]), sides, { at: [x, y, z], axis: [0, 0, 1], ...options });
-    turn('graphite', [[.106, 0], [.106, .01]]);
-    turn('trim', [[.106, .01], [.101, .015]]);
-    turn('graphite', [[.101, .015], [.089, .015], [.0862, .012], [.0862, 0]]);
-    turn('shadow', [[.0862, .001], [.0745, .001]]);
-    turn(lamp, [[.0826, .003], [.0784, .003]]);
-    turn('alloy', [[.0745, 0], [.0745, .024]]);
-    turn('trim', [[.0745, .024], [.0745, .029], [.0695, .034], [.06, .034], [.057, .031], [.057, .028]]);
+    const turn = (name, profile, segments = sides) =>
+      kit.lathe(name, profile.map(([r, h]) => [r * k, h * k]), segments, { at: [x, y, z], axis: [0, 0, 1] });
+    turn('alloy', [[.106, 0], [.106, .012]], 12);
+    turn('trim', [[.106, .012], [.103, .015]], 12);
+    turn('enamel', [[.103, .015], [.098, .015], [.095, .011]], 12);
+    turn('shadow', [[.095, .011], [.095, .001], [.073, .001]], 12);
+    turn(lamp, [[.09, .001], [.089, .0135], [.078, .0135], [.077, .001]]);
+    turn('alloy', [[.0745, 0], [.0745, .015], [.056, .015]]);
+    kit.add('trim', keyBezel(k), { at: [x, y, z] });
     turn('enamel', [[.057, .028], [0, .028]]);
     const position = [], normal = [], uv = [], index = [];
     const tip = i => {

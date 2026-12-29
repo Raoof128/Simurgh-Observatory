@@ -41,7 +41,9 @@ export function createIncursion(onPose, onPhase) {
     const changed = next.phase !== pose.phase;
     pose = next;
     onPose(next);
-    if (changed) onPhase(next);
+    // A pose callback can settle or retry the rehearsal synchronously. Only
+    // announce a phase if it still belongs to the current run.
+    if (changed && pose.run === next.run && pose.phase === next.phase) onPhase(next);
   }
 
   function clear() {

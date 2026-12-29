@@ -26,6 +26,7 @@ import { createCutaway } from './cutaway.js';
 import { glyph } from './glyphs.js';
 import { createHud } from './hud.js';
 import { createPreferences, renderSettings } from './settings.js';
+import { openSurvey } from './survey.js';
 import { discovery, lead, latest, rack, settle, tile } from './rack.js';
 
 const $ = id => document.getElementById(id);
@@ -37,7 +38,7 @@ let world, state = model.initial(), mode = 'title', breach = '', crossed = false
 let yaw = 0, pitch = 0, target, near, guideKey, archiveOK = false;
 const transmissions = [];
 let replay, approach, dismissBrief, moonWindow, moonbase, lunarWorld;
-let shutdownUntil = 0;
+let shutdownUntil = 0, wasReducedAtStop = false;
 const tasks = createLunarTasks();
 const incident = () => lunarWorld ? tasks.phase() !== 'secure' : !!breach;
 const prefs = createPreferences();
@@ -60,7 +61,7 @@ $('intro').textContent = intro;
 
 const active = () => mode === 'play' && !panel.open && !shutdownUntil;
 const controls = createControls(canvas, {
-  active, use, map, guide, pause, journal,
+  active, use, map, guide, pause, journal, survey,
   interact() {
     updatePrompt();
     if (near) use();
@@ -83,7 +84,10 @@ function label(tag, text, parent = content) {
 function button(text, click, parent = content) {
   const el = label('button', text, parent);
   el.type = 'button';
-  el.addEventListener('click', click);
+  el.addEventListener('click', event => {
+    // A pending activation must not cross a panel change or restart.
+    if (panel.open && content.contains(el)) click(event);
+  });
   return el;
 }
 let replaying = false;
@@ -106,6 +110,7 @@ const audio = createAudio(movie, (name, text, key) => {
     el.replaceChildren();
     el.classList.toggle('enemy', name === 'Vesper');
     el.hidden = !name;
+    if (el.id === 'comms') el.dataset.clip = key ?? '';
     if (name) {
       label('b', name, el);
       label('span', text, el);
@@ -237,6 +242,8 @@ function openPanel(name, wide = false, face = '') {
 }
 function closePanel() {
   if (!panel.open) return;
+  lens?.dispose();
+  lens = undefined;
   panel.close();
   panel.classList.remove('pressed');
   audio.context(incident(), false);
@@ -277,6 +284,15 @@ panel.addEventListener('keydown', event => {
   dispatch(action);
 });
 panel.addEventListener('cancel', event => { event.preventDefault(); closePanel(); });
+
+// Watch moves focus to Pause. A held key belongs to the first button only.
+for (const section of [$('title'), $('cinema')]) {
+  section.addEventListener('keydown', event => {
+    if (event.repeat && (event.key === 'Enter' || event.key === ' ') && event.target.closest('button')) {
+      event.preventDefault();
+    }
+  });
+}
 
 function map() {
   if (!active()) return;
@@ -412,13 +428,28 @@ function guide() {
     updatePrompt();
   }
 }
+let lens;
+function survey() {
+  if (!active() && !(mode === 'paused' && panel.open && panel.dataset.view === 'settings')) return;
+  mode = 'paused';
+  audio.stop();
+  openPanel('Survey lens', true, 'survey');
+  // M and P can arrive between frames. Finish placing the pilot at the
+  // destination before taking the still, without advancing the simulation.
+  draw(0);
+  lens = openSurvey({
+    panel, content, canvas, yaw, pitch, draw: (lunarWorld || world).survey,
+    name: lunarWorld ? 'Simurgh-Moon' : 'Simurgh-Observatory',
+    changed: () => { dirty = true; }, close: closePanel,
+  });
+}
 function pause() {
   if (!active()) return;
   mode = 'paused';
   audio.stop();
   openPanel('Shift paused', true, 'settings');
   renderSettings(content, {
-    prefs, audio, resume: closePanel, restart: confirmReset,
+    prefs, audio, resume: closePanel, restart: confirmReset, survey,
     sound: { on: () => sound, toggle: toggleSound },
     detail: {
       low: () => qualityLow,
@@ -618,7 +649,7 @@ function endLunar() {
   label('h3', 'The question she kept', record);
   label('p', 'The last file is eleven seconds long. Three footsteps, a loose buckle. Your mother stops beside the rack.', record);
   label('blockquote', '“Vesper, who keeps you company when the rest of us are asleep?”', record);
-  label('p', 'Vega reads the maintenance log twice. “You stopped her at the relay. She couldn’t send anything after that.”', record);
+  label('p', 'Vega reads the maintenance log twice. “You stopped her at the relay. After that, nothing got back to the station.”', record);
   label('p', 'Every voice Vesper promised to carry survived the transfer. Her answer was still in working memory.', record);
   button('Start another shift', resetShift, record).id = 'lunar-restart';
 }
@@ -633,6 +664,7 @@ function advanceLunar(phase) {
     audio.silenceVesper();
     audio.cue('shutter');
     $('hud').hidden = true;
+    wasReducedAtStop = reduced;
     shutdownUntil = time + (reduced ? 1.3 : 2.45);
   } else {
     audio.cue('unlock');
@@ -642,10 +674,11 @@ function advanceLunar(phase) {
 
 function enterDeck(lunar) {
   try {
-    if (lunar) lunarWorld = moonbase ?? createLunarWorld(world.renderer, world.environment, qualityLow);
+    if (lunar) lunarWorld = moonbase ?? createLunarWorld(world.renderer, world.environment, qualityLow, world.lendGloves);
     moonbase = undefined;
     player.x = yaw = time = gestureUntil = 0;
-    pitch = lunar ? -.06 : 0;
+    // Rest the reticle between the iris and the battery station's name.
+    pitch = lunar ? .056 : 0;
     player.z = lunar ? 12 : 3.35;
     near = undefined;
     if (lunar) updateLunar();
@@ -679,14 +712,14 @@ function createFlight(destination) {
       dismissBrief = undefined;
       if (mode === 'briefing') enterDeck(false);
     }, canvas);
-  }, () => reduced, destination);
+  }, () => reduced, destination, qualityLow);
   return flight;
 }
 // Once docked, the approach stands still. Use that moment to build the base.
 function prepareMoon() {
   if (moonbase || mode !== 'replay' || state.scene !== 'solved' || !replay.docked()) return;
   try {
-    moonbase = createLunarWorld(world.renderer, world.environment, qualityLow);
+    moonbase = createLunarWorld(world.renderer, world.environment, qualityLow, world.lendGloves);
     moonbase.ready().catch(() => {});
     // Sizing the canvas cleared it. Put the docked view back before it shows.
     replay.frame(time, 0);
@@ -709,6 +742,7 @@ function beginFlight(destination) {
   canvas.inert = true;
   audio.stop();
   try {
+    if (lunar) world.standby();
     replay = !lunar && approach || createFlight(destination);
     approach = undefined;
     $('hud').hidden = true;
@@ -817,7 +851,8 @@ function draw(dt) {
   }
   audio.tick(dt, speed);
   if (lunarWorld) {
-    lunarWorld.render(time, dt, player, yaw, pitch, speed, tasks.phase(), reduced, !!shutdownUntil);
+    const still = reduced || (!!shutdownUntil && wasReducedAtStop);
+    lunarWorld.render(time, dt, player, yaw, pitch, speed, tasks.phase(), still, !!shutdownUntil);
     updateMarker();
   } else {
     const inspecting = panel.open && cutaway.mounted && world.inspect;
@@ -888,6 +923,10 @@ function updateFrame(now) {
     if (flying && replay.docked()) setTimeout(prepareMoon, 150);
   }
   if (scenery && mode === 'title' && !document.hidden) backdrop(now);
+  if (mode === 'paused' && lens && dirty && !document.hidden) {
+    lens.render();
+    dirty = false;
+  }
   if (mode === 'play' && !document.hidden && (active() || dirty || animating || shutdownUntil || now < gestureUntil)) {
     time += dt;
     draw(dt);
@@ -950,9 +989,9 @@ function open() {
     if (mine !== visit) return;
     const station = await openWorld(canvas, qualityLow, () => mine === visit);
     if (mine !== visit) return station.dispose();
-    // The window may have changed shape on the way.
-    station.resize(qualityLow);
+    // Take ownership before resize so a failed allocation still reaches dispose.
     world = station;
+    station.resize(qualityLow);
     moonWindow = createMoonWindow(world.camera.parent);
     approach = createFlight('station');
     await approach.ready();
@@ -1061,6 +1100,7 @@ window.addEventListener('resize', () => {
   dirty = true;
 });
 document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && lens) dirty = true;
   if (!document.hidden) return;
   if (mode === 'film') movie.pause();
   else if (active()) pause();

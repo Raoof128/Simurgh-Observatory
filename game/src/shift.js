@@ -26,7 +26,8 @@ function traceGuidance(row, index, complete) {
   if (complete) return row === 1
     ? 'At the Gate, choose Check receivers. Then visit the archive.'
     : 'Compare this timing with Middle. When did Control call a stop?';
-  if (row !== 1) return 'Watch when A claims a slot and when it leaves. Keep stepping until both records end.';
+  if (row === 0) return 'Control stopped A before it could reserve a slot. Step through both records. Who claims it next?';
+  if (row === 2) return 'A had already left when Control called a stop. Step through both records. Is there room for B?';
   if (index === 0) return 'Step once. Which gate still holds A’s reservation?';
   if (index === 1) return 'Both gates stopped A. Check who owns each slot before advancing.';
   return 'The left record has ended. Follow the right side until the receiver answers.';
@@ -124,6 +125,8 @@ export function createShift(model = globalThis.SimGame) {
       const correction = [delivery, cause].filter(Boolean).join(' ');
       remember('filing', correction ? 'Filing corrected' : 'Receipts filed',
         correction || 'You matched both inboxes to the slot decisions at event five.', true);
+      // A trace review can interrupt an attempt. Only acceptance closes it.
+      receiptError = causeError = '';
       guidance = 'Keep A on the deck. What does the next shift still need?';
     }
   }

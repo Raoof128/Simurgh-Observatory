@@ -139,3 +139,18 @@ test('closing the breaker seals this attempt against extra inputs and duplicate 
   assert.deepEqual(cues, before);
   assert.deepEqual(events, []);
 });
+
+test('the ceramic click belongs only to a physical turn of the rover switch', t => {
+  const { action, tile, cues, open } = harness(t, 'rover');
+  const stale = tile(0);
+  assert.ok(!cues.includes('detent'));
+  stale.click();
+  assert.equal(cues.at(-1), 'detent');
+  action('undo').click();
+  action('reset').click();
+  open();
+  stale.click();
+  assert.equal(cues.filter(name => name === 'detent').length, 1);
+  tile(1).click();
+  assert.equal(cues.filter(name => name === 'detent').length, 2);
+});

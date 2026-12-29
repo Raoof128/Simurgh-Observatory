@@ -61,6 +61,37 @@ test('a failed High shader compile returns to the prior render target', async t 
   assert.equal(renderer.target, original);
 });
 
+test('shadow warm-up restores the caller and frees its scratch target on failure and retry', async t => {
+  const THREE = await import('three');
+  const { createShadows } = await load();
+  const original = {};
+  const renderer = {
+    target: original,
+    getRenderTarget() { return this.target; },
+    setRenderTarget(target) { this.target = target; },
+  };
+  const shadows = createShadows(renderer, new THREE.Scene(), new THREE.DirectionalLight());
+  t.after(() => shadows.dispose());
+  // Fail the depth program, then the copy program, then retry both.
+  for (const failAt of [1, 2, 0]) {
+    let calls = 0, disposed = 0;
+    renderer.compile = () => {
+      const scratch = renderer.getRenderTarget();
+      assert.ok(scratch.isWebGLRenderTarget);
+      if (++calls === 1) scratch.addEventListener('dispose', () => {
+        assert.equal(renderer.getRenderTarget(), original);
+        disposed++;
+      });
+      if (calls === failAt) throw new Error('shadow compile failed');
+    };
+    if (failAt) assert.throws(shadows.compile, /shadow compile failed/);
+    else shadows.compile();
+    assert.equal(calls, failAt || 2);
+    assert.equal(renderer.getRenderTarget(), original);
+    assert.equal(disposed, 1);
+  }
+});
+
 test('the approved opening shot keeps its light levels', async () => {
   const { lookFor } = await load();
   const look = lookFor(.5, 0);

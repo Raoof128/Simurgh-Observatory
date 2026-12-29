@@ -1,0 +1,15 @@
+{
+  "name": "simurgh-atelier",
+  "private": true,
+  "scripts": {
+    "bake": "node detent.mjs",
+    "shade": "node occlusion.mjs"
+  },
+  "devDependencies": {
+    "@gltf-transform/core": "4.5.1",
+    "gltf-validator": "2.0.0-dev.3.10",
+    "plinkfx": "0.3.0",
+    "three": "0.180.0",
+    "three-mesh-bvh": "0.9.8"
+  }
+}
