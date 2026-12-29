@@ -2,7 +2,10 @@
 // asks for one of them early. Wait here without freezing the page.
 export async function built(renderer, alive = () => true) {
   const started = [...renderer.info.programs];
-  while (alive() && started.some(program => program.usedTimes > 0 && !program.isReady())) {
+  // A driver can stall completion queries indefinitely. After the warm-up
+  // budget, let Three.js finish any remaining programs on first use.
+  const deadline = performance.now() + 15000;
+  while (alive() && performance.now() < deadline && started.some(program => program.usedTimes > 0 && !program.isReady())) {
     await new Promise(resolve => setTimeout(resolve, 4));
   }
 }

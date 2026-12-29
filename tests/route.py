@@ -132,7 +132,11 @@ def exercise(page: Page, snapshot: Callable[[str], None], *, low: bool = False) 
     expect(panel).not_to_have_class(re.compile(r"\bpressed\b"))
     scene("deck")
     snapshot("terminal")
-    act("USE", "PAIR", "EXTRA", "QUEUE", "RELEASE")
+    act("USE", "PAIR", "EXTRA")
+    expect(mission.locator(".mission-card .mission-note")).to_have_text(
+        ["C receipt unknown", "Denied before release"]
+    )
+    act("QUEUE", "RELEASE")
     expect(mission.locator(".mission-title")).to_have_text("Release first")
     act("RETRY", "WITHDRAW")
     expect(mission.locator(".mission-title")).to_have_text("Withdrawal first")

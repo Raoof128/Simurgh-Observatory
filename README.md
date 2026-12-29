@@ -2,17 +2,17 @@
 
 A first-person mystery aboard an orbital observatory. Control cancelled a report, but it still holds the last slot in the dispatch queue. The next shift needs that slot. So does your sister.
 
-**[Published release v1.0.0](https://github.com/Raoof128/Simurgh-Observatory/archive/refs/tags/v1.0.0.zip)** · [Player guide](docs/PLAYER-GUIDE.md) · [Release notes](CHANGELOG.md) · [Development](docs/DEVELOPMENT.md)
+**[Play offline](#play-offline)** · [Player guide](docs/PLAYER-GUIDE.md) · [Release notes](CHANGELOG.md) · [Development](docs/DEVELOPMENT.md)
 
 ![Vega greets the pilot beside the Main console as the sun rises over Earth. Two blue wings frame the station’s dispatch instrument.](game/views/observatory.jpg)
 
 ## Play offline
 
-1. Extract the **entire ZIP**. Keep the `game` and `plan` folders beside `index.html`.
+1. On GitHub, choose **Code → Download ZIP** on this branch. Extract the **entire ZIP**. Keep the `game` and `plan` folders beside `index.html`.
 2. Open `index.html` in a desktop browser with WebGL 2. Choose your language using the globe on the title screen, then select **Fly to the Observatory**.
 3. Choose **Flight assist** for automatic docking or **Begin approach** to fly manually. After docking, enter the station and meet Vega at the Main console.
 
-Both editions in this folder offer English, Spanish, Simplified Chinese, Hindi, Arabic, Brazilian Portuguese, French, German, Japanese, Korean and Russian. Voices are in English with translated captions. The published v1.0.0 download predates the language menu.
+Both editions in this folder offer English, Spanish, Simplified Chinese, Hindi, Arabic, Brazilian Portuguese, French, German, Japanese, Korean and Russian. Voices are in English with translated captions.
 
 Use **WASD** to walk, **E** to interact and **M** for the map. Press **V** to face your next objective. The [player guide](docs/PLAYER-GUIDE.md) covers both flights, mouse and touch controls, accessibility settings and a separate spoiler walkthrough.
 
@@ -32,7 +32,7 @@ Open [dev.html](dev.html) for the separate developer build. Choose one of 28 sta
 
 Follow Vega through two lockdowns. Repair the rover’s power circuit, compare what the two receivers recorded and decide which orders the station should obey. Four optional flight logs tell the story behind your sister’s request.
 
-On the [second approach](game/views/lunar-approach.jpg), look for a break at the top of the ring above the dock. After landing, watch its lights go out in three stages as you shut down Vesper. See [how the lunar deck was built](plan/lunar/GRAPHICS.md).
+On the [second approach](game/views/lunar-approach.jpg), follow the runway lights between the gantries. After landing, watch its lights go out in three stages as you shut down Vesper. See [how the lunar deck was built](plan/lunar/GRAPHICS.md).
 
 The lab uses three [recorded comparisons](plan/evidence/last-slot.json) from Project Simurgh. The characters and their decisions are scripted. The [research notes](RESEARCH.md) explain what the records establish and where the fiction begins.
 
@@ -53,6 +53,6 @@ After changing the JavaScript source, run `npm run build` and repeat `npm test`.
 
 [Design archive](plan/README.md) · [Concept art](plan/art/REFERENCES.md) · [Sound and voices](plan/audio/README.md) · [Third-party credits and licences](THIRD_PARTY.md)
 
-Open `Art-review.html` after extraction to compare the original artwork with the game. The v1.0.0 download covers the Observatory. The current checkout also includes the lunar approach and data centre.
+Open `Art-review.html` after extraction to compare the original artwork with the game. Both this build and [v1.0.0](https://github.com/Raoof128/Simurgh-Observatory/archive/refs/tags/v1.0.0.zip) include the Observatory and lunar missions. The older release plays in English and lacks the survey lens and developer launcher.
 
 This independent project has no project-wide open-source licence. Individual components carry their own notices.

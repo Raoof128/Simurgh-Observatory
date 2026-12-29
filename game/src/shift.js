@@ -18,7 +18,7 @@ const dispatches = {
 const questions = {
   ALEFT: 'Check the left tray. Did A ever reach it?',
   BOTH: 'Look for a receipt for B in each inbox. Can you find two?',
-  REVOKED: 'Read the reason at left event 6. Which report lost approval?',
+  REVOKED: 'A was cancelled. Read the decision for B on the left.',
   LOST: 'Follow the right slot from event 5. Which report did that gate release?',
 };
 

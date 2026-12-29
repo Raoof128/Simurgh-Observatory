@@ -50,7 +50,7 @@
         <span></span>
         <select id="language" aria-label="Game language"></select>
       </label>
-      <button data-sound>Sound on</button>
+      <button data-sound disabled>Sound on</button>
       <a id="fixed" href="plan/prototype/index.html">Fixed-view edition</a>
     </div>
     <div class="title-body">
@@ -58,17 +58,17 @@
       <div class="title-row">
         <div class="title-story">
           <p class="subtitle">The Last Slot</p>
-          <p id="intro">Dispatch is frozen. One slot remains. Get the next shift’s report home.</p>
+          <p id="intro">Take the controls. A crew is waiting for you in orbit. Beyond the station, someone on the Moon is listening.</p>
         </div>
         <div class="title-start">
-          <button id="enter" class="prime" autofocus>Fly to the Observatory
+          <button id="enter" class="prime" disabled>Fly to the Observatory
             <svg class="title-sign" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h16M12.5 5.5 19 12l-6.5 6.5"/></svg>
           </button>
-          <button id="watch">
+          <button id="watch" disabled>
             <svg class="title-sign" viewBox="0 0 24 24" aria-hidden="true"><path class="inlay" d="M6 3.5 20 12 6 20.5Z"/></svg>
             <span>Arrival film <small>1:50</small></span>
           </button>
-          <div id="status" role="status"></div>
+          <div id="status" role="status">Bringing the observatory online…</div>
         </div>
       </div>
       <noscript>Enable JavaScript to enter the observatory.</noscript>
@@ -126,7 +126,7 @@
         <span class="socket"></span>
         <span class="reading"><small>Your <span>last </span>slot</small><strong></strong></span>
       </div>
-      <div id="pad" aria-label="Touch movement">
+      <div id="pad" role="group" aria-label="Touch movement">
         <button data-walk="KeyW" aria-label="Forward">↑</button>
         <button data-walk="KeyA" aria-label="Left">←</button>
         <button data-walk="KeyS" aria-label="Back">↓</button>

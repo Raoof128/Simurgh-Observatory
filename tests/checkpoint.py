@@ -16,6 +16,24 @@ def recovery(page: Page) -> None:
     page.locator("#watch").click()
     movie = page.locator("#movie")
     expect(movie).to_have_js_property("paused", False)
+    # Delay one play rejection until the pilot has already resumed a second time.
+    movie.evaluate("""video => {
+        const play = video.play.bind(video);
+        video.play = () => {
+            video.play = play;
+            return new Promise((resolve, reject) => {
+                video.rejectPrevious = () => reject(new DOMException('Old play', 'AbortError'));
+            });
+        };
+    }""")
+    page.locator("#hold").click()
+    expect(movie).to_have_js_property("paused", True)
+    page.locator("#hold").click()
+    page.locator("#hold").click()
+    expect(movie).to_have_js_property("paused", False)
+    movie.evaluate("video => video.rejectPrevious()")
+    expect(movie).to_have_js_property("paused", False)
+    expect(page.locator("#cc")).not_to_contain_text("Playback unavailable")
     hold = page.locator("#hold")
     # Media events can arrive out of order while the decoder winds down.
     movie.dispatch_event("error")
@@ -89,6 +107,7 @@ def on_foot(page: Page) -> None:
     dock_at_observatory(page)
     free_cursor(page)
     page.keyboard.press("Escape")
+    expect(page.locator('#views [data-face="settings"]')).to_be_focused()
     control = page.locator("[data-motion] .lever")
     notice = page.locator(".system-motion")
     expect(notice).to_be_visible()
@@ -114,6 +133,7 @@ def on_foot(page: Page) -> None:
     print("Live motion preference and interface scaling passed", flush=True)
 
     page.keyboard.press("m")
+    expect(page.locator('#views [data-face="map"]')).to_be_focused()
     page.locator('[data-jump="fuel"]').hover()
     detail = page.locator(".chart-detail")
     expect(detail).to_contain_text("Fuel pumps")

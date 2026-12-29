@@ -30,6 +30,7 @@ export function briefing(state, breach, target, found) {
     case 'deck': return stage('01', 'Inspect the two reports', 'Find out what the courier was allowed to send.');
     case 'approved': case 'pair': case 'extra':
       return stage('01', 'Test the courier’s orders', 'Use the training inboxes at Main.');
+    case 'comparison': return stage('01', 'Connect to lab', 'Use console');
     default: return stage('01', 'Check the timing', 'Try cancelling A before and after release.');
   }
 }

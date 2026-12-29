@@ -74,6 +74,11 @@ function harness(t, pending = '', clock = {}) {
   return { audio, page, document, movie, players, plays, captions, active };
 }
 
+test('a missing cue script leaves mission transitions available', t => {
+  const { audio } = harness(t);
+  assert.doesNotThrow(() => audio.transition({ scene: 'deck' }, 'USE', { scene: 'approved' }));
+});
+
 test('music and ambience fade under speech and pause cancels their recovery', t => {
   const frames = new Map();
   let time = 0, id = 0;

@@ -24,6 +24,9 @@ import { built } from './warm.js';
 const EXPOSURE = 1.22;
 
 function reflections(renderer) {
+  // PMREM writes an RGBA16F target even when post-processing is off.
+  if (!renderer.extensions.has('EXT_color_buffer_float') &&
+      !renderer.extensions.has('EXT_color_buffer_half_float')) return null;
   const room = new RoomEnvironment();
   const generator = new THREE.PMREMGenerator(renderer);
   try {
@@ -143,7 +146,7 @@ function* assemble(canvas, lowQuality) {
     yield;
     environment = reflections(renderer);
     yield;
-    scene.environment = environment.texture;
+    scene.environment = environment?.texture ?? null;
     light = createLight(scene);
     const room = createRoom(scene);
     yield;
@@ -345,31 +348,37 @@ function* assemble(canvas, lowQuality) {
       scenic.setViewOffset(width, height, width / 2 - eye.x * reach - (box.left + box.width / 2),
         height / 2 - (box.top + (crown.y - eye.y) * reach), width, height);
       scenic.position.set(eye.x, eye.y, eye.z);
-      const { position, rotation } = vega.root, { x, z } = position, turn = rotation.y;
-      if (width > height) position.set(1.3, 0, 1.05);
-      else position.set(-1.27, 0, -.9);
-      rotation.y = Math.atan2(eye.x - position.x, eye.z - position.z);
-      // The first picture may be the only one, so Vega already looks up in it.
-      for (let i = dt ? 1 : 40; i--;) vega.animate(clock, dt ? step : .1, 0, false, welcome, eye);
-      advance(clock, step, welcome, reduced);
-      look.exposure *= 1.25;
-      look.shafts = .38;
-      prepare(scenic);
-      camera.visible = false;
-      draw(scenic);
-      camera.visible = true;
-      position.set(x, 0, z);
-      rotation.y = turn;
+      const { position, rotation } = vega.root, { x, y, z } = position;
+      const turn = rotation.y, visible = camera.visible;
+      try {
+        if (width > height) position.set(1.3, 0, 1.05);
+        else position.set(-1.27, 0, -.9);
+        rotation.y = Math.atan2(eye.x - position.x, eye.z - position.z);
+        // The first picture may be the only one, so Vega already looks up in it.
+        for (let i = dt ? 1 : 40; i--;) vega.animate(clock, dt ? step : .1, 0, false, welcome, eye);
+        advance(clock, step, welcome, reduced);
+        look.exposure *= 1.25;
+        look.shafts = .38;
+        prepare(scenic);
+        camera.visible = false;
+        draw(scenic);
+      } finally {
+        // A failed live title falls back to the painting. Play can still start.
+        camera.visible = visible;
+        position.set(x, y, z);
+        rotation.y = turn;
+      }
     }
 
     // Everything a first frame would otherwise build one piece at a time with
     // the page frozen. Low and High need different shaders.
     let prepared = null, preparing = null, rehearsal = 0;
+    function cancelPreparation() { rehearsal++; }
     // The crossing is one-way. Keep the room and renderer for Restart,
     // but return the station's full-size buffers before building the Moon.
     function standby() {
       if (disposed) return;
-      rehearsal++;
+      cancelPreparation();
       prepared = null;
       shadows.free();
       optics?.release();
@@ -401,8 +410,9 @@ function* assemble(canvas, lowQuality) {
 
     const settled = () => mood.settled(state.scene, locked) && instrument.settled() && flock.settled() && horizon.settled();
     return {
-      ready, standby, render, survey, inspect, backdrop, configure, setIncursion: horizon.set, snapMood: mood.snap,
-      settled, resize, interact, dispose, renderer, camera, resetVega, environment: environment.texture,
+      ready, cancelPreparation, standby, render, survey, inspect, backdrop, configure,
+      setIncursion: horizon.set, snapMood: mood.snap,
+      settled, resize, interact, dispose, renderer, camera, resetVega, environment: scene.environment,
       lendGloves: hands.lend,
     };
   } catch (error) {

@@ -150,12 +150,14 @@ dialog button {margin:6px 10px 6px 0}
   font:400 max(16px,1rem)/1.4 system-ui,sans-serif; color-scheme:dark
 }
 html:not(:lang(en)) :is(#actions button, nav button, #goal, #copy, #data, #filmbar button) {
-  overflow-wrap:anywhere; min-width:0
+  overflow-wrap:anywhere
 }
+html:not(:lang(en)) :is(#actions button, #goal, #copy, #data, #filmbar button) {min-width:0}
 html[dir="rtl"] :is(.wordmark,.eyebrow,#goal) {letter-spacing:normal; line-height:1.35}
 html[dir="rtl"] .wordmark b {border:0; padding-inline:0}
-html[dir="rtl"] :is(.timings, .tracking #data, #trays, kbd) {direction:ltr}
-html[dir="rtl"] .tracking #data > * {direction:rtl}
+/* Keep evidence aligned with the fixed tray artwork and time moving left to right. */
+html[dir="rtl"] :is(#data > .row, .timings, .tracking #actions, #trays, kbd) {direction:ltr}
+html[dir="rtl"] :is(#data .lane, .timings button, .tracking #actions button) {direction:rtl}
 @media (max-width:900px) {
   #language-picker span {display:none}
   nav:has(#language-picker:not([hidden])) {flex-wrap:wrap}

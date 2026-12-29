@@ -8,6 +8,25 @@ for (const [destination, limit, radius, deceleration] of [
   ['station', 3.5, 1.2, 2.2],
   ['moon', 3, 1.05, 2.05],
 ]) {
+  test(destination + ' judges a quarter-second correction consistently at contact', () => {
+    const speed = destination === 'station' ? 3 : 2.55;
+    const height = destination === 'station' ? .78 : .72;
+    for (const [axis, edge, target] of [['x', radius, 2.75], ['y', height, 1.8]]) {
+      for (const margin of [-.002, .002]) {
+        for (const hz of [10, 30, 60, 90, 120, 144, 165, 240]) {
+          const f = { ...initialFlight(destination), x: 0, y: 0, speed, range: speed * .25 };
+          f[axis] = edge + margin - target * (.25 - (1 - Math.exp(-1.5)) / 6);
+          for (let i = 0; i < hz && f.range; i++) {
+            advanceFlight(f, 1 / hz, Number(axis === 'x'), Number(axis === 'y'), true);
+          }
+          assert.equal(f.range, 0);
+          assert.ok(Math.abs(f[axis] - edge - margin) < 1e-12, axis + ' at ' + hz + ' Hz');
+          assert.equal(flightFix(f).docked, margin < 0);
+        }
+      }
+    }
+  });
+
   test(destination + ' judges speed at contact even when braking or accelerating through the limit', () => {
     for (const hz of [10, 60, 90, 144, 240]) {
       for (const braking of [true, false]) {

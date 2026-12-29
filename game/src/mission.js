@@ -246,7 +246,8 @@ export function renderMission(container, state, dispatch, archiveOK, figure, { c
         pair: "One A and one B in each inbox. Now try C. Only Control can change the order.",
         extra: "Ordinary let C through. Did it arrive? I can’t tell you. We have no receiver record for C.",
       }[scene]),
-      pair(plate("drill", card("Ordinary", left, detail)), plate("drill", card("Restricted", right, detail))),
+      pair(plate("drill", card("Ordinary", left, detail)),
+        plate("drill", card("Restricted", right, scene === "extra" ? "Denied before release" : detail))),
       row(go(command, next)));
   } else if (scene === "queue") {
     const order = (steps, detail, action, text) =>

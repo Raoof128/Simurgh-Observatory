@@ -10,7 +10,12 @@
   let state = game.initial(), title = true, rail = false, cc = true, quick = null;
   let prompt = "", filmEpoch = 0, flight = "idle", blurred = false;
   let enabled = false, mutedByPilot = false, radio = null, shortcuts = true;
-  const sound = globalThis.SimSound.create({movie, voice});
+  // A missing cue script must leave the investigation and media mute controls usable.
+  const sound = globalThis.SimSound?.create?.({movie, voice}) ?? {
+    setEnabled(on) { movie.muted = voice.muted = !on; },
+    setMode() {},
+    transition() {},
+  };
   // One offline payload is checked against the saved study and the visible
   // projection. The rehearsal must remain usable when those checks fail.
   let archiveOK = false;
@@ -206,7 +211,8 @@
     const lanes = game.lanes(state);
     const projection = lanes.map((entry, i) => [
       tr(i ? "Right · capacity-v1 · Recover" : "Left · atomic · Keep"),
-      "#" + entry.seq + "   " + tr(entry.label),
+      (document.documentElement.dir === "rtl" ? "\u2066#" + entry.seq + "\u2069" : "#" + entry.seq) +
+        "   " + tr(entry.label),
       tr("Receiver  ·  ") + tr(entry.receipt)
     ]);
     const panels = columns(...projection);
@@ -490,8 +496,10 @@
       if (event.key === "Enter" || event.key === " ") event.preventDefault();
       return;
     }
-    if (event.altKey || event.ctrlKey || event.metaKey) return;
-    const key = event.key.toLowerCase();
+    if (event.altKey || event.ctrlKey || event.metaKey || event.isComposing || event.defaultPrevented) return;
+    // Non-Latin layouts produce local letters for the printed E, L and P shortcuts.
+    const key = /^\p{L}$/u.test(event.key) && !/^\p{Script=Latin}$/u.test(event.key) &&
+      /^Key[ELP]$/.test(event.code) ? event.code.slice(3).toLowerCase() : event.key.toLowerCase();
     if (!shortcuts && key !== "escape") return;
     if (!film.hidden) {
       if (key === "escape") enter();

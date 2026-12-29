@@ -177,3 +177,18 @@ test('Vega stands whole inside a narrow view and beside its centre', async () =>
     assert.ok(Math.abs(Math.tan(Math.atan2(1.04, lead) - lean) - offset / lead) < 1e-9);
   }
 });
+
+test('shader preloading yields to normal drawing when a driver never reports completion', async t => {
+  const { built } = await import('../game/src/warm.js');
+  let polls = 0;
+  t.mock.method(performance, 'now', () => polls * 6000);
+  const program = {
+    usedTimes: 1,
+    isReady() {
+      assert.ok(++polls < 5, 'completion polling did not stop');
+      return false;
+    },
+  };
+  await built({ info: { programs: [program] } });
+  assert.equal(polls, 3);
+});

@@ -39,7 +39,8 @@ export function compile() {
   }).outputFiles[0].text;
 }
 
-if (import.meta.main) {
+// Node 24.0 and 24.1 predate import.meta.main. Keep imports side-effect free.
+if (import.meta.main ?? (process.argv[1] === import.meta.filename)) {
   try {
     writeFileSync(path, compile());
   } catch (error) {

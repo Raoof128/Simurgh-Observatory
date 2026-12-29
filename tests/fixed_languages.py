@@ -83,6 +83,21 @@ def walkthrough(page: Page, code: str) -> None:
         loc(selector).click()
         expect(picker).to_be_hidden()
 
+    def physical_order(*selectors: str, wraps: bool = False) -> None:
+        """DOM order alone cannot detect mirrored lanes over a fixed image."""
+        previous = None
+        for selector in selectors:
+            item = loc(selector)
+            expect(item).to_be_visible()
+            current = item.bounding_box()
+            if current is None:
+                raise AssertionError(f"{selector} has no visible bounds")
+            if previous:
+                new_line = wraps and current["y"] >= previous["y"] + previous["height"] - 1
+                if not new_line and current["x"] <= previous["x"]:
+                    raise AssertionError(f"{code} reverses the physical order of {selectors}")
+            previous = current
+
     page.goto(f"{ENTRY.as_uri()}?lang={code}", wait_until="domcontentloaded")
     title(code, ui)
     text("#silent", ui["Fly silently"])
@@ -100,7 +115,11 @@ def walkthrough(page: Page, code: str) -> None:
     expect(loc("#cinema")).to_be_hidden()
     scene("Inspect the two reports")
 
-    loc("#log").click()
+    local_key = {"ar": "م", "ru": "д"}.get(code)
+    if local_key:
+        page.dispatch_event("body", "keydown", {"key": local_key, "code": "KeyL"})
+    else:
+        loc("#log").click()
     text("#heading", ui["Mission log"])
     text("#sheet a:nth-of-type(2)", ui["Selected study events"])
     expect(picker).to_be_hidden()
@@ -118,14 +137,26 @@ def walkthrough(page: Page, code: str) -> None:
     action("RETRY", "Retry timing")
     action("WITHDRAW", "Withdraw A first")
     scene("Only one gate caught A.")
+    physical_order("#data .lane:first-child", "#data .lane:last-child")
     action("ARCHIVE", "Open the last slot")
     scene("Which wing can still deliver B?")
+    physical_order("#data .lane:first-child", "#data .lane:last-child")
+    physical_order('[data-action="LEFT"]', '[data-action="RIGHT"]', wraps=True)
     action("UNSURE", "Unsure")
     scene("When was A cancelled?")
 
     left = "#data .lane:first-child"
     right = "#data .lane:last-child"
     action("STEP", "Step", shortcut=True)
+    physical_order(left, right)
+    physical_order('[data-action="BACK"]', '[data-action="STEP"]', wraps=True)
+    physical_order(
+        '[data-action="EARLY"]', '[data-action="MIDDLE"]', '[data-action="LATE"]', wraps=True
+    )
+    if code == "ar":
+        raw_status = loc(left + " strong").text_content() or ""
+        if not raw_status.startswith("\u2066#5\u2069"):
+            raise AssertionError("Expected an isolated Arabic event number")
     text(left + " strong", "#5 " + ui["A blocked"])
     text(right + " strong", "#5 " + ui["A reservation retired"])
     text(left + " .holder span", "A")
@@ -140,6 +171,7 @@ def walkthrough(page: Page, code: str) -> None:
     text(left + " p", ui["Receiver ·"] + " " + ui["Empty"])
     text(right + " p", ui["Receiver ·"] + " B")
     expect(loc("#trays .left")).to_have_count(0)
+    physical_order(left, right)
     text("#trays .right", "B")
     action("CHECK", "Check receivers", shortcut=True)
     scene("File the finding")

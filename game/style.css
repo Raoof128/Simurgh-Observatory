@@ -29,7 +29,7 @@
 body {margin:0; overflow:hidden}
 main,#hud,#cinema,#world {position:fixed; inset:0; width:100%; height:100%}
 #world,#pad button {touch-action:none; outline-offset:-3px}
-#world:focus {outline:none}
+#world:focus:not(:focus-visible) {outline:none}
 button,a {font:inherit; color:inherit; touch-action:manipulation}
 a {text-underline-offset:4px}
 button {

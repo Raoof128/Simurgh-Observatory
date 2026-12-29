@@ -206,7 +206,10 @@
   :is([data-phase=docked],[data-phase=missed]) .flight-seal {width:4.4rem}
   .flight-checks {font-size:1.08rem}
   .flight-commands {grid-column:1/-1; flex-wrap:wrap}
-  #replay .flight-commands button {flex:1 1 auto; padding-inline:.6em}
+  #replay .flight-commands button {
+    flex:1 1 auto; min-width:0; max-width:100%; padding-inline:.6em;
+    white-space:normal; overflow-wrap:anywhere
+  }
 }
 @container flight (width < 24rem) {
   .flight-dial {font-size:4.8vw}
@@ -298,6 +301,7 @@
 @container flight (min-aspect-ratio:2/1) and (360px <= height <= 500px) and (33rem <= width < 52rem) {
   #replay[data-destination=moon] .flight-pause {top:max(30svh,calc(max(.25rem,env(safe-area-inset-top)) + 4.9rem))}
 }
+#replay.still .flight-panel {animation:none}
 @media(prefers-reduced-motion:reduce) {
   .flight-panel {animation:none!important}
 }

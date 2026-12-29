@@ -241,7 +241,8 @@ function openPanel(name, wide = false, face = '', ...values) {
   if (!panel.open) panel.showModal();
   audio.context(incident(), true);
   panel.scrollTop = 0;
-  $('heading').focus({ preventScroll: true });
+  // Map, log and settings replace the visible heading with navigation.
+  ($('views').querySelector('[aria-current]') ?? $('heading')).focus({ preventScroll: true });
 }
 function closePanel() {
   if (!panel.open) return;
@@ -262,14 +263,13 @@ function closePanel() {
 }
 $('close').onclick = closePanel;
 // Map, log and settings turn over in place, by tab or by their usual keys.
-function turn(face, tab) {
+function turn(face) {
   closePanel();
   ({ map, log: journal, settings: pause })[face]();
-  if (tab) $('views').querySelector('[aria-current]')?.focus({ preventScroll: true });
 }
 $('views').addEventListener('click', event => {
   const { face } = event.target.closest('button')?.dataset ?? {};
-  if (face && face !== panel.dataset.view) turn(face, true);
+  if (face && face !== panel.dataset.view) turn(face);
 });
 panel.addEventListener('keydown', event => {
   const face = { KeyM: 'map', KeyL: 'log' }[event.code];
@@ -504,6 +504,7 @@ function resetShift() {
   practice.reset();
   incursion.clear();
   state = model.initial();
+  world.snapMood();
   breach = locationCue = '';
   crossed = false;
   found.clear();
@@ -678,6 +679,7 @@ function advanceLunar(phase) {
 function enterDeck(lunar, start) {
   try {
     if (lunar) lunarWorld = moonbase ?? createLunarWorld(world.renderer, world.environment, qualityLow, world.lendGloves);
+    else world.cancelPreparation(); // The deck draws on demand from here.
     moonbase = undefined;
     player.x = yaw = time = gestureUntil = 0;
     // Rest the reticle between the iris and the battery station's name.
@@ -725,7 +727,7 @@ function createFlight(destination) {
 }
 function startBriefing() {
   mode = 'briefing';
-  dismissBrief = showStarBrief($('briefing'), reduced, () => {
+  dismissBrief = showStarBrief($('briefing'), motion, () => reduced, () => {
     dismissBrief = undefined;
     if (mode === 'briefing') enterDeck(false);
   }, canvas);
@@ -1071,10 +1073,14 @@ function filmFailure() {
   $('hold').textContent = tr('Resume');
   $('cc').textContent = tr('Playback unavailable. Choose Begin approach to fly to the station.');
 }
+let filmPlayAttempt = 0;
 function playMovie() {
+  const attempt = ++filmPlayAttempt;
   try {
     if (movie.error) movie.load();
     movie.play()?.catch(error => {
+      // A delayed rejection from before Pause must not stop the new playback.
+      if (attempt !== filmPlayAttempt) return;
       if (error.name === 'AbortError' && movie.paused) return;
       filmFailure();
     });
@@ -1117,6 +1123,12 @@ $('use').onclick = use;
 $('map').onclick = map;
 $('journal').onclick = journal;
 $('pause').onclick = pause;
+// Deferred bundles can arrive after the first paint over HTTPS. Only expose
+// actions when they work, without stealing focus from the language picker.
+$('status').textContent = '';
+$('enter').disabled = $('watch').disabled = false;
+document.querySelector('#title [data-sound]').disabled = false;
+if (document.activeElement === document.body) $('enter').focus({ preventScroll: true });
 canvas.addEventListener('webglcontextlost', unavailable);
 // A visible window can lose focus without a visibilitychange event. Keep
 // the attack on hold alongside the radio, also when the result panel is open.

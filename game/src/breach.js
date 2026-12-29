@@ -152,8 +152,10 @@ function rover(panel, report, guard, circuit) {
     },
     hint: () => circuit.hint(),
     check() {
-      const { rogue, online } = circuit.snapshot();
+      const { rogue, online, live } = circuit.snapshot();
       if (rogue) return { event: 'BREAKER', message: tr('Breaker tripped. Disconnect Vesper before switching on.') };
+      // The last elbow can be powered while it points away from the lab.
+      if (!online && live.has(8)) return { event: 'OPEN', message: tr('Aim the bend up and right to feed the lab.') };
       if (!online) return { event: 'OPEN', message: tr('Open circuit. Follow the battery line to its first unpowered tile.') };
       return null;
     },

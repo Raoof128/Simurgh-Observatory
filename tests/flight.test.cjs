@@ -56,7 +56,10 @@ function flightDisplay(t, destination, compile = () => {}) {
   const call = speed.children.find(n => n.className === 'flight-call');
   const course = nodes.find(n => n.className === 'flight-course');
   const pad = name => nodes.find(n => n.dataset.fly === name);
-  return { root, draws, replay, click, call, course, pad };
+  const body = nodes.find(n => n.id === 'flight-instructions');
+  const brake = nodes.find(n => n.className === 'flight-gauge flight-range')
+    .children.find(n => n.className === 'flight-call');
+  return { root, draws, replay, click, call, course, pad, body, brake };
 }
 
 function keydown(code, options = {}, target = window) {
@@ -109,6 +112,87 @@ test('a steering tap expires at 100 ms while a held key stays active', t => {
   assert.ok(Math.abs(draws.at(-1).position[0] - expected.x) < 1e-10);
 });
 
+function timedInput(target, type, time, fields) {
+  const event = Object.assign(new Event(type, { cancelable: true }), fields);
+  Object.defineProperty(event, 'timeStamp', { value: time });
+  target.dispatchEvent(event);
+}
+
+for (const { destination } of legs) {
+  test(destination + ' recovers a short touch exactly once, even across a zero step', t => {
+    const { replay, click, pad, draws } = flightDisplay(t, destination);
+    const expected = initialFlight(destination);
+    click('start');
+    timedInput(pad('right'), 'pointerdown', 20, { button: 0, pointerId: 1, pointerType: 'touch' });
+    replay.frame(0, 0);
+    timedInput(window, 'pointerup', 80, { pointerId: 1 });
+    timedInput(window, 'lostpointercapture', 81, { pointerId: 1 });
+    timedInput(pad('right'), 'click', 82, { detail: 1 });
+    replay.frame(.1, .1);
+    advanceFlight(expected, .06, 1);
+    advanceFlight(expected, .04);
+    assert.ok(Math.abs(draws.at(-1).position[0] - expected.x) < 1e-10);
+    replay.frame(.2, .1);
+    advanceFlight(expected, .1);
+    assert.ok(Math.abs(draws.at(-1).position[0] - expected.x) < 1e-10);
+  });
+
+  test(destination + ' applies a brief keyboard correction that takes over from assist', t => {
+    const { replay, click, draws } = flightDisplay(t, destination);
+    const expected = initialFlight(destination);
+    click('assist');
+    timedInput(window, 'keydown', 10, { code: 'KeyA' });
+    timedInput(window, 'keyup', 45, { code: 'KeyA' });
+    replay.frame(.1, .1);
+    advanceFlight(expected, .035, -1);
+    advanceFlight(expected, .065);
+    assert.ok(Math.abs(draws.at(-1).position[0] - expected.x) < 1e-10);
+  });
+}
+
+test('overlapping inputs expire independently while assistive commands stay active', t => {
+  const { replay, click, pad, draws } = flightDisplay(t, 'moon');
+  const expected = initialFlight('moon');
+  click('start');
+  timedInput(pad('up'), 'click', 5, { detail: 0 });
+  timedInput(pad('right'), 'click', 6, { detail: 0 });
+  timedInput(window, 'keydown', 10, { code: 'KeyA' });
+  timedInput(pad('down'), 'pointerdown', 10, { button: 0, pointerId: 1 });
+  timedInput(window, 'keyup', 40, { code: 'KeyA' });
+  timedInput(window, 'pointerup', 70, { pointerId: 1 });
+  replay.frame(.1, .1);
+  advanceFlight(expected, .03);
+  advanceFlight(expected, .03, 1);
+  advanceFlight(expected, .04, 1, 1);
+  for (const [i, value] of [expected.x, .5 + expected.y].entries()) {
+    assert.ok(Math.abs(draws.at(-1).position[i] - value) < 1e-10);
+  }
+});
+
+test('cancel, capture loss, shortcuts and pause never add a steering tap', t => {
+  const { replay, click, pad, draws } = flightDisplay(t, 'station');
+  const expected = initialFlight('station');
+  const down = () => timedInput(pad('up'), 'pointerdown', 10, { button: 0, pointerId: 1 });
+  click('start');
+  down();
+  timedInput(window, 'pointerup', 50, { pointerId: 1 });
+  click('pause');
+  click('resume');
+  for (const type of ['pointercancel', 'lostpointercapture']) {
+    down();
+    timedInput(window, type, 50, { pointerId: 1 });
+    timedInput(window, 'pointerup', 51, { pointerId: 1 });
+  }
+  timedInput(window, 'keydown', 60, { code: 'KeyD' });
+  timedInput(window, 'keyup', 80, { code: 'KeyD', ctrlKey: true });
+  timedInput(window, 'keydown', 90, { code: 'KeyD' });
+  timedInput(window, 'keyup', 110, { code: 'KeyD' });
+  keydown('MetaLeft', { metaKey: true });
+  replay.frame(.1, .1);
+  advanceFlight(expected, .1);
+  assert.deepEqual(draws.at(-1).position, [expected.x, .5 + expected.y, 9 + expected.range]);
+});
+
 test('touch steering survives Command and pause clears all steering without changing yaw', t => {
   const { root, draws, replay, click, pad } = flightDisplay(t, 'moon');
   const expected = initialFlight('moon');
@@ -159,6 +243,43 @@ test('touch steering survives Command and pause clears all steering without chan
 });
 
 for (const { destination, capture, limit, radius } of legs) {
+  test(destination + ' refreshes manual guidance and preserves an immediate pause', t => {
+    const { replay, root, body, brake, draws, click } = flightDisplay(t, destination);
+    const initial = initialFlight(destination);
+    global.matchMedia = query => ({ matches: query.includes('760px') && window.innerWidth <= 760 });
+    assert.match(body.textContent, /hold Space/);
+    window.innerWidth = 640;
+    replay.resize();
+    assert.match(body.textContent, /hold Brake/);
+    click('start');
+    window.dispatchEvent(new Event('blur'));
+    window.innerWidth = 1280;
+    replay.resize();
+    replay.frame(0, .01);
+    assert.match(body.textContent, /hold Space/);
+    assert.deepEqual(draws.at(-1).position, [initial.x, .5 + initial.y, 9 + initial.range]);
+    click('resume');
+    for (let i = 1; i <= 300 && root.dataset.phase === 'flying'; i++) replay.frame(i / 10, .1);
+    assert.equal(root.dataset.phase, 'missed');
+    click('assist');
+    click('pause');
+    const hold = body.textContent;
+    window.innerWidth = 640;
+    replay.resize();
+    replay.frame(30, .01);
+    assert.equal(body.textContent, hold);
+    assert.deepEqual(draws.at(-1).position, [initial.x, .5 + initial.y, 9 + initial.range]);
+    click('resume');
+    let braking = false;
+    for (let i = 1; i <= 2800 && root.dataset.phase === 'flying'; i++) {
+      replay.frame(30 + i / 120, 1 / 120);
+      assert.doesNotMatch(brake.textContent, /^(Hold brake|Keep braking)$/);
+      if (brake.textContent === 'Braking') braking = true;
+    }
+    assert.ok(braking);
+    assert.equal(root.dataset.phase, 'docked');
+  });
+
   test(destination + ' requires a fresh press to retry or continue after holding keypad brake', t => {
     const { root, replay, click, pad, call } = flightDisplay(t, destination);
     function brakeToContact(action) {

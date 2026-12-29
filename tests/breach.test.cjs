@@ -91,6 +91,16 @@ test('recorder distinguishes authority and freshness without revealing a selecti
   assert.deepEqual(results, ['recorder']);
 });
 
+test('a powered last bend facing away from the lab needs a turn, not another powered tile', t => {
+  const { action, tile, status, results } = harness(t, 'rover');
+  for (const index of [2, 4, 8]) tile(index).click();
+  action('confirm').click();
+  assert.match(status(), /Aim the bend up and right/);
+  tile(8).click();
+  action('confirm').click();
+  assert.deepEqual(results, ['rover']);
+});
+
 test('rover preserves a partial repair and rejects detached controls on re-entry', t => {
   const { action, tile, circuit, status, events, open } = harness(t, 'rover');
   assert.equal(action('undo').disabled, true);

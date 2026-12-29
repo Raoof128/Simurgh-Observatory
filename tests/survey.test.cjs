@@ -3,7 +3,52 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const THREE = require('three');
-const { surveyCamera, surveyAim } = require('../game/src/survey.js');
+const { surveyCamera, surveyAim, openSurvey } = require('../game/src/survey.js');
+
+test('a requested PNG survives closing the lens and a retry replaces the warning', t => {
+  const downloads = [];
+  class Element extends EventTarget {
+    children = [];
+    isConnected = true;
+    append(item) { this.children.push(item); }
+    setAttribute() {}
+    removeAttribute() {}
+    click() {
+      if (this.download) downloads.push(this.download);
+      else this.dispatchEvent(new Event('click'));
+    }
+  }
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  t.after(() => {
+    if (previous) Object.defineProperty(globalThis, 'document', previous);
+    else delete globalThis.document;
+  });
+  globalThis.document = { createElement: () => new Element() };
+  t.mock.method(globalThis, 'setTimeout', fn => { fn(); });
+  const panel = new Element(), content = new Element();
+  let encoded;
+  const canvas = { toBlob(callback) { encoded = callback; } };
+  const lens = openSurvey({
+    panel, content, canvas, yaw: 0, pitch: 0, name: 'Simurgh-Moon',
+    draw() {}, changed() {}, close() {},
+  });
+  const [hint, group] = content.children[1].children;
+  const save = group.children.at(-1);
+  const guidance = hint.textContent;
+  save.click();
+  encoded(null);
+  assert.equal(save.disabled, false);
+  assert.notEqual(hint.textContent, guidance);
+  save.click();
+  encoded(new Blob());
+  assert.equal(hint.textContent, guidance);
+  assert.equal(save.disabled, false);
+  save.click();
+  lens.dispose();
+  save.isConnected = false;
+  encoded(new Blob());
+  assert.deepEqual(downloads, ['Simurgh-Moon.png', 'Simurgh-Moon.png']);
+});
 
 test('the lens moves independently, slows at high zoom and resets to the exact pilot pose', () => {
   const aim = surveyAim(.64, -.07);

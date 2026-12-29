@@ -360,7 +360,7 @@ export function createAudio(movie, caption) {
 
   function transition(before, action, after) {
     if (before === after || !enabled || !playable()) return;
-    for (const name of window.SimSound.decisions(before, action, after)) cue(name);
+    for (const name of window.SimSound?.decisions?.(before, action, after) ?? []) cue(name);
   }
 
   window.addEventListener('blur', () => { blurred = true; sync(); });

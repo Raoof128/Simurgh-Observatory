@@ -18,8 +18,9 @@
 html:not(:lang(en)) #intro {text-wrap:pretty}
 html:not(:lang(en)) .subtitle {line-height:1.12; overflow-wrap:anywhere}
 html:not(:lang(en)) :is(#enter,#watch,#tools button,#views button,#fixed) {
-  min-width:0; overflow-wrap:anywhere; text-wrap:balance
+  overflow-wrap:anywhere; text-wrap:balance
 }
+html:not(:lang(en)) :is(#enter,#watch,#fixed) {min-width:0}
 html:not(:lang(en)) #tools button {line-height:1.15}
 html:not(:lang(en)) :is(.radio span, #detail, #goal, #panel h2) {overflow-wrap:anywhere}
 html:lang(hi) :is(#title button, #tools button, #views button, #goal, #panel h2) {line-height:1.45}

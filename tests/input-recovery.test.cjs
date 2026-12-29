@@ -113,6 +113,8 @@ test('blur clears mixed movement and ignores late keys until focus returns', t =
   win.dispatchEvent(new Event('blur'));
   assert.equal(key('KeyA'), true);
   assert.equal(key('Escape'), true);
+  press(pad, 'touch');
+  assert.deepEqual(controls.update(.05, 0), { dx: 0, dz: 0 });
   state.focused = true;
   key('KeyW', { repeat: true });
   assert.deepEqual(controls.update(.05, 0), { dx: 0, dz: 0 });

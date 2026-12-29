@@ -181,6 +181,7 @@ export function createControls(canvas, { active, look, use, interact, map, guide
       drag = { id: event.pointerId, x: event.clientX, y: event.clientY };
       canvas.focus({ preventScroll: true });
     } else {
+      if (!ready()) return;
       fingers.set(event.pointerId, { code: target.dataset.walk, start: event.timeStamp, frame });
     }
     event.preventDefault();

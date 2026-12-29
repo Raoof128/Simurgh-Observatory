@@ -185,6 +185,7 @@ Choose a new directory for each review. To refresh the named captures and report
 2. Run `npm run build` and `git diff --exit-code -- game/dist dev.html plan/prototype/languages.js`. Investigate any difference before distributing the bundle.
 3. Run the browser tests from the extracted candidate. Check the title, both editions, manual docking, keyboard controls, muted and voiced campaigns, all station outcomes and restart.
 4. Verify the ZIP contains the full folder, assets, recorded evidence and notices. Exclude development dependencies, local environments and test output.
-5. Check release notes and download links against the intended tag. Record which browser engines and physical devices were tested. Touch emulation, audio events and automated focus checks alone cannot establish the experience on a phone, with headphones or with a screen reader.
+5. If hosting the game, use HTTPS and keep the full folder structure. Redirect directory requests to a URL ending in a slash, keeping the language query. Confirm both editions open, the receiver archive is available and the arrival film plays and seeks.
+6. Check release notes and download links against the intended tag. Record which browser engines and physical devices were tested. Touch emulation, audio events and automated focus checks alone cannot establish the experience on a phone, with headphones or with a screen reader.
 
 When reporting a problem, include the game version, browser, device, control method, actions taken and expected result. Remove personal information from recordings and logs before sharing them.

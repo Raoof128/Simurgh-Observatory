@@ -87,10 +87,14 @@ export function advanceFlight(f, seconds, side = 0, lift = 0, brake = false) {
       speed = Math.sqrt(f.speed ** 2 + 2 * acceleration * f.range);
       dt = 2 * f.range / (f.speed + speed);
     }
-    f.vx = damp(f.vx, steer * 2.75 + drift, 6, dt);
-    f.vy = damp(f.vy, climb * 1.8 + heave, 6, dt);
-    f.x = clamp(f.x + f.vx * dt, -3.8, 3.8);
-    f.y = clamp(f.y + f.vy * dt, -1.9, 1.9);
+    const tx = steer * 2.75 + drift, ty = climb * 1.8 + heave;
+    const vx = damp(f.vx, tx, 6, dt), vy = damp(f.vy, ty, 6, dt);
+    // Integrate exponential damping up to contact. Using the final velocity
+    // for the entire step can turn the same correction into a miss at 60 Hz.
+    f.x = clamp(f.x + tx * dt + (f.vx - vx) / 6, -3.8, 3.8);
+    f.y = clamp(f.y + ty * dt + (f.vy - vy) / 6, -1.9, 1.9);
+    f.vx = vx;
+    f.vy = vy;
     f.range = Math.max(0, f.range - distance);
     f.speed = speed;
   }
@@ -238,7 +242,9 @@ export function createReplay(renderer, environment, audio, onDock, still, destin
   }
 
   const keys = new Map(), fingers = new Map();
-  let tap;
+  const keyTaps = new Map(), taps = new Map();
+  const pending = [keyTaps, taps];
+  let inputFrame = 0;
   let session, phase = 'off', delivered = false, drawable = false;
   let resizePending = false;
   let withinClearance = false;
@@ -256,24 +262,57 @@ export function createReplay(renderer, environment, audio, onDock, still, destin
     audio.flight(power);
   }
   function held(name) {
-    if (tap?.name === name) return true;
-    for (const id of keys.values()) if (id === name) return true;
-    for (const id of fingers.values()) if (id === name) return true;
+    if (keyTaps.has(name) || taps.has(name)) return true;
+    for (const press of keys.values()) if (press.name === name) return true;
+    for (const press of fingers.values()) if (press.name === name) return true;
     return false;
   }
-  function flyInputs(seconds) {
-    const side = Number(held('right')) - Number(held('left'));
-    const lift = Number(held('up')) - Number(held('down'));
-    advanceFlight(flight, seconds, side, lift, held('brake'));
+  function hold(name, event) {
+    return { name, start: event.timeStamp, frame: inputFrame };
+  }
+  function recover(press, event, queue) {
+    // Only a press missed by every positive step needs to be replayed.
+    if (!press || press.frame !== inputFrame || document.hidden || phase !== 'flying') return;
+    const duration = (event.timeStamp - press.start) / 1000;
+    if (Number.isFinite(duration) && duration > 0) {
+      queue.set(press.name, Math.max(queue.get(press.name) || 0, Math.min(duration, .1)));
+    }
+  }
+  function flyInputs(step) {
+    if (!step) return flight.braking;
+    inputFrame++;
+    let braking = false;
+    // Split only at tap expirations. Each slice finishes the frame or
+    // removes at least one tap, leaving all concurrent holds untouched.
+    while (step > 0) {
+      let duration = step;
+      for (const queue of pending) {
+        for (const time of queue.values()) duration = Math.min(duration, time);
+      }
+      const side = Number(held('right')) - Number(held('left'));
+      const lift = Number(held('up')) - Number(held('down'));
+      advanceFlight(flight, duration, side, lift, held('brake'));
+      braking ||= flight.braking;
+      for (const queue of pending) {
+        for (const [name, time] of queue) {
+          if (time - duration <= Number.EPSILON) queue.delete(name);
+          else queue.set(name, time - duration);
+        }
+      }
+      step -= duration;
+    }
+    return braking;
   }
   function clearInputs() {
-    tap = null;
+    keyTaps.clear();
+    taps.clear();
     keys.clear();
     fingers.clear();
     for (const button of ui.buttons) button.classList.remove('held');
   }
   function change(next) {
     phase = next;
+    root.classList.toggle('still', reducedMotion());
     root.dataset.phase = next;
     ui.pause.hidden = next !== 'flying';
     ui.manual.hidden = next !== 'flying' || !flight.assisted;
@@ -307,12 +346,18 @@ export function createReplay(renderer, environment, audio, onDock, still, destin
       'Use WASD or arrows to centre the wings in the ring. At {0} m, hold Space to slow to {1} m/s or less. Flight assist can fly this leg for you.';
     return tr(prompt, route.brakeAt, route.limit);
   }
+  function positionCamera(f) {
+    camera.position.set(f.x, .5 + f.y, 9 + f.range);
+    camera.rotation.set(-.045 - (lunar ? .025 : .05) * Math.min(1, f.range / 28), 0, -lastBank * .075);
+  }
   function fly(assisted = false) {
     if (document.hidden || !['ready', 'missed', 'paused'].includes(phase)) return;
     if (phase !== 'paused') {
       flight = initialFlight(destination, assisted);
       brakeHeard = false;
       lastBank = 0;
+      // An immediate pause can redraw before the first flying frame.
+      positionCamera(flight);
       readout();
     }
     audio.mode('play');
@@ -359,7 +404,7 @@ export function createReplay(renderer, environment, audio, onDock, still, destin
     setText(ui.course, tr(fix.course));
     setText(ui.brake, !capture ? tr('Brake at {0} m', route.brakeAt) :
       tr(!f.range ? (fix.safe ? 'Speed safe' : 'Too fast') :
-        f.braking ? (fix.safe ? 'Keep braking' : 'Braking') : 'Hold brake'));
+        f.assisted ? 'Braking' : f.braking ? (fix.safe ? 'Keep braking' : 'Braking') : 'Hold brake'));
     if (phase !== 'flying' || f.range > 0) return;
     const closing = ui.speed.figure.textContent;
     // The verdict describes where the wings are, opposite the steering cue.
@@ -392,7 +437,11 @@ export function createReplay(renderer, environment, audio, onDock, still, destin
   }
   function keydown(event) {
     // Command can swallow keyup on macOS. Leave any active touches alone.
-    if (event.metaKey) return keys.clear();
+    if (event.metaKey) {
+      keys.clear();
+      keyTaps.clear();
+      return;
+    }
     if (event.defaultPrevented || event.ctrlKey || event.altKey || event.isComposing) return;
     if (event.code === 'Escape') {
       event.preventDefault();
@@ -410,14 +459,14 @@ export function createReplay(renderer, environment, audio, onDock, still, destin
       event.preventDefault();
       if (!event.repeat) {
         takeControl();
-        keys.set(event.code, bindings.get(event.code));
+        keys.set(event.code, hold(bindings.get(event.code), event));
       }
     }
   }
   function press(event) {
     if (phase !== 'flying' || flight.assisted || event.button !== 0) return;
     event.preventDefault();
-    fingers.set(event.pointerId, event.currentTarget.dataset.fly);
+    fingers.set(event.pointerId, hold(event.currentTarget.dataset.fly, event));
     try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* Window also tracks release. */ }
   }
 
@@ -426,7 +475,13 @@ export function createReplay(renderer, environment, audio, onDock, still, destin
     session = new AbortController();
     const options = { signal: session.signal };
     window.addEventListener('keydown', keydown, options);
-    window.addEventListener('keyup', event => keys.delete(event.code), options);
+    window.addEventListener('keyup', event => {
+      const press = keys.get(event.code);
+      keys.delete(event.code);
+      if (!event.metaKey && !event.ctrlKey && !event.altKey && !event.isComposing && !event.defaultPrevented) {
+        recover(press, event, keyTaps);
+      }
+    }, options);
     window.addEventListener('blur', pause, options);
     document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); }, options);
     for (const button of ui.buttons) {
@@ -438,17 +493,21 @@ export function createReplay(renderer, environment, audio, onDock, still, destin
         // A focused brake needs continuous pressure through touchdown.
         // Consume native activation so keyup does not send another click.
         event.preventDefault();
-        if (!event.repeat) keys.set(event.code, button.dataset.fly);
+        if (!event.repeat) keys.set(event.code, hold(button.dataset.fly, event));
       }, options);
       button.addEventListener('click', event => {
         // Assistive clicks have no pointer or key to hold.
         if (event.detail === 0 && phase === 'flying' && !flight.assisted) {
-          tap = { name: button.dataset.fly, remaining: .1 };
+          taps.set(button.dataset.fly, .1);
         }
       }, options);
     }
     for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) {
-      window.addEventListener(name, event => fingers.delete(event.pointerId), { ...options, capture: true });
+      window.addEventListener(name, event => {
+        const press = fingers.get(event.pointerId);
+        fingers.delete(event.pointerId);
+        if (event.type === 'pointerup') recover(press, event, taps);
+      }, { ...options, capture: true });
     }
     ui.action.addEventListener('click', confirm, options);
     ui.assist.addEventListener('click', () => fly(true), options);
@@ -466,6 +525,7 @@ export function createReplay(renderer, environment, audio, onDock, still, destin
     panel('ready', lunar ? 'Vesper lunar base' : 'Observatory approach', instructions());
   }
   function resize() {
+    if (phase === 'ready' || (phase === 'paused' && !flight.assisted)) setText(ui.body, instructions());
     camera.aspect = Math.max(1, window.innerWidth) / Math.max(1, window.innerHeight);
     camera.fov = flightFov(camera.aspect);
     camera.updateProjectionMatrix();
@@ -504,18 +564,10 @@ export function createReplay(renderer, environment, audio, onDock, still, destin
     const step = Number.isFinite(dt) ? clamp(dt, 0, .1) : 0;
     if (phase === 'flying') {
       const before = f.range;
-      // A tap can end partway through a frame. Keep physical inputs active
-      // for the remainder without stretching a tap on slower displays.
-      const duration = tap ? Math.min(step, tap.remaining) : step;
-      flyInputs(duration);
-      const braking = f.braking;
       for (const button of ui.buttons) button.classList.toggle('held', held(button.dataset.fly));
-      if (tap && (tap.remaining -= duration) <= Number.EPSILON) {
-        tap = null;
-        if (step > duration) flyInputs(step - duration);
-      }
+      const braking = flyInputs(step);
       if (before > route.brakeAt && f.range <= route.brakeAt) audio.cue('guide');
-      if ((braking || f.braking) && !brakeHeard) {
+      if (braking && !brakeHeard) {
         brakeHeard = true;
         audio.cue('brake');
       }
@@ -525,8 +577,7 @@ export function createReplay(renderer, environment, audio, onDock, still, destin
     const reduced = reducedMotion();
     const bank = phase === 'flying' ? clamp(f.vx / 3.5, -1, 1) : 0;
     lastBank = reduced ? 0 : damp(lastBank, bank, 7, step);
-    camera.position.set(f.x, .5 + f.y, 9 + f.range);
-    camera.rotation.set(-.045 - (lunar ? .025 : .05) * Math.min(1, f.range / 28), 0, -lastBank * .075);
+    positionCamera(f);
     const ambient = reduced ? 0 : time;
     sky?.update(ambient);
     if (lunar) approach.update(ambient, f, reduced, withinClearance);

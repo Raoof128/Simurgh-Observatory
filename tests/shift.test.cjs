@@ -4,7 +4,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const model = require('../plan/prototype/model.js');
 const { createShift } = require('../game/src/shift.js');
-const { readyToCheck } = require('../game/src/brief.js');
+const { briefing, readyToCheck } = require('../game/src/brief.js');
 
 const toGate = ['USE', 'PAIR', 'EXTRA', 'QUEUE', 'WITHDRAW', 'ARCHIVE'];
 const middle = ['UNSURE', 'STEP', 'STEP', 'STEP', 'STEP', 'STEP', 'CHECK'];
@@ -25,6 +25,18 @@ function run(...start) {
   const entry = title => play().entries.find(item => item.title === title)?.body;
   return { ...journal, play, entry };
 }
+
+test('either completed timing choice points to the lab until the pilot retries', () => {
+  const goal = state => briefing(state, '', 'main', new Set())[1];
+  const queue = toGate.slice(0, 4).reduce(model.step, model.initial());
+  assert.equal(goal(queue), 'Check the timing');
+  for (const action of ['RELEASE', 'WITHDRAW']) {
+    const result = model.step(queue, action);
+    assert.equal(goal(result), 'Connect to lab');
+    assert.equal(model.step(result, 'ARCHIVE').scene, 'gate');
+    assert.equal(goal(model.step(result, 'RETRY')), 'Check the timing');
+  }
+});
 
 test('prediction survives timing switches, but unfinished rows never disclose the result', () => {
   const shift = run(...toGate, 'LEFT', 'STEP');
@@ -80,7 +92,9 @@ test('filing corrections follow the question the archive actually challenged', (
   const other = run(...toGate, ...middle, 'BOTH', 'REVOKED', 'FILE', ...file);
   assert.match(other.entry('Filing corrected'), /Only the right/);
   assert.doesNotMatch(other.entry('Filing corrected'), /approval/);
-  const revoked = run(...toGate, ...middle, 'BRIGHT', 'REVOKED', 'FILE', 'DENIED', 'FILE');
+  const revoked = run(...toGate, ...middle, 'BRIGHT', 'REVOKED', 'FILE');
+  assert.equal(revoked.entry('Archive review'), 'A was cancelled. Read the decision for B on the left.');
+  revoked.play('DENIED', 'FILE');
   assert.match(revoked.entry('Filing corrected'), /B still had approval/);
 });
 

@@ -138,7 +138,7 @@ function drawSight(ctx, radius, page, time) {
   ctx.restore();
 }
 
-export function showStarBrief(host, reduced, finish, behind) {
+export function showStarBrief(host, motion, reduced, finish, behind) {
   const events = new AbortController();
   const { signal } = events;
   let page = 0, frame = 0, last = 0, elapsed = 0;
@@ -282,6 +282,17 @@ export function showStarBrief(host, reduced, finish, behind) {
   window.addEventListener('resize', layout, { signal });
   display(0);
   next.focus({ preventScroll: true });
-  if (ctx && !reduced) frame = requestAnimationFrame(tick);
+  function syncMotion() {
+    // Keep the current page and star positions when the OS preference changes.
+    if (reduced()) {
+      cancelAnimationFrame(frame);
+      frame = 0;
+    } else if (ctx && !frame) {
+      last = performance.now();
+      frame = requestAnimationFrame(tick);
+    }
+  }
+  motion.addEventListener('change', syncMotion, { signal });
+  syncMotion();
   return cleanup;
 }

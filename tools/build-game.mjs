@@ -26,7 +26,8 @@ export function developerPage() {
     .replace('<!doctype html>', '<!doctype html>\n<!-- Generated from index.html by tools/build-game.mjs. -->');
 }
 
-if (import.meta.main) {
+// Node 24.0 and 24.1 predate import.meta.main. Keep imports side-effect free.
+if (import.meta.main ?? (process.argv[1] === import.meta.filename)) {
   try {
     const page = developerPage();
     const outputs = [compileGame(false), compileGame(true)];
