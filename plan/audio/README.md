@@ -1,6 +1,8 @@
 # Sound credits
 
-The team used OpenAI Sound in Codex to generate the original instrumental score, station ambience, effects and synthetic voices for Vega and Vesper. The [arrival film](../intro/Flight.mp4) keeps the existing flight narration and effects, with the new score mixed underneath. The game plays local files and needs no audio service or API key.
+The team used OpenAI Sound in Codex to generate the original instrumental score, station ambience, effects and synthetic voices for Vega and Vesper. The game plays local files and needs no audio service or API key.
+
+OpenAI Sound also supplied the five original recordings for the [arrival film](../intro/Flight.mp4). We edited the opening narration and return transmission to fit the shots, layered in the cabin, boost and landing sounds, then mixed the score underneath.
 
 OpenAI announced the feature in its [December 23, 2026 release notes](https://help.openai.com/en/articles/6825453-chatgpt-release-notes). Its [Sound guide](https://help.openai.com/en/articles/20001764-generating-sound-in-chatgpt-and-codex) covers instrumental music, effects, ambience and synthetic speech.
 

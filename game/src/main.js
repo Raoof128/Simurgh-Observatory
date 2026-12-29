@@ -746,7 +746,7 @@ function createFlight(destination) {
     flight.dispose();
     if (destination === 'moon') return enterDeck(true);
     startBriefing();
-  }, () => reduced, destination, qualityLow);
+  }, () => reduced, destination, qualityLow, controls.usingKeyboard);
   return flight;
 }
 function startBriefing() {

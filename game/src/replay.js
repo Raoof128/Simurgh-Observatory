@@ -215,7 +215,8 @@ function illuminate(scene, camera, lunar, shadows) {
   scene.add(camera, arch, sun, fill);
 }
 
-export function createReplay(renderer, environment, audio, onDock, still, destination = 'station', low = false) {
+export function createReplay(renderer, environment, audio, onDock, still, destination = 'station',
+    low = false, usingKeyboard = () => true) {
   let flight = initialFlight(destination);
   const route = routes[destination], lunar = destination === 'moon';
   const root = document.getElementById('replay');
@@ -331,7 +332,10 @@ export function createReplay(renderer, environment, audio, onDock, still, destin
       next === 'missed' ? 'Retry approach' : 'Begin approach');
     ui.assist.hidden = docked || paused;
     change(next);
-    ui.action.focus({ preventScroll: true });
+    // Start each message at the top for swiping. Keyboard users need the
+    // focused command in view even when the instructions fill the panel.
+    ui.panel.scrollTop = 0;
+    ui.action.focus({ preventScroll: !usingKeyboard() });
   }
   function pause() {
     if (phase !== 'flying') return;

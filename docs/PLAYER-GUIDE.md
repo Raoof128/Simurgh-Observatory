@@ -21,6 +21,8 @@ Choose **Begin approach** to fly manually. Steer with WASD or the arrows to cent
 
 **Flight assist** can steer and brake for you on either leg. Select **Take control** to finish manually. Esc pauses a flight. If you miss the approach, retry it or choose assist. Both routes end at their assigned dock. Free flight is disabled.
 
+If the buttons sit below the instructions, swipe up inside the panel. With a keyboard, press **Tab** to move from **Begin approach** to **Flight assist** and **Enter** to launch. In Safari on Mac, try **Option + Tab** if Tab skips buttons.
+
 After docking, select **Enter observatory**. Read the briefing against the stars with **Next** and **Back**, then select **Enter station**. Walk forward to the **Main console**. The [fixed-view edition](../plan/prototype/index.html) offers the original investigation on browsers without 3D support. Progress lasts for this session. A reload starts a fresh shift.
 
 ## On foot

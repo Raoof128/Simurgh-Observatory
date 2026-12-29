@@ -1,4 +1,4 @@
-"""Check the film fallback, system motion, scaled HUD, map and Vega hint offline."""
+"""Check the film fallback, motion, flight focus, scaled HUD, map and Vega hint offline."""
 
 import argparse
 from pathlib import Path
@@ -213,6 +213,38 @@ def on_foot(page: Page) -> None:
     scaled_map(page)
 
 
+def scaled_flight_focus(page: Page) -> None:
+    """Long instructions should not hide the keyboard pilot's first action."""
+    page.set_viewport_size({"width": 320, "height": 568})
+    page.add_init_script(
+        "localStorage.setItem('simurgh.last-slot.settings', JSON.stringify({scale: 1.5}))"
+    )
+    page.goto(ENTRY.as_uri() + "?lang=fr", wait_until="domcontentloaded")
+    enter = page.locator("#enter")
+    expect(enter).to_be_enabled()
+    enter.press("Enter")
+    panel = page.locator(".flight-panel")
+    start = panel.locator('[data-flight="start"]')
+    assist = panel.locator('[data-flight="assist"]')
+    expect(start).to_be_focused()
+    assert panel.evaluate("el => el.scrollHeight > el.clientHeight")
+    expect(start).to_be_in_viewport(ratio=0.99)
+    page.keyboard.press("Tab")
+    expect(assist).to_be_focused()
+    expect(assist).to_be_in_viewport(ratio=0.99)
+    page.keyboard.press("Shift+Tab")
+    expect(start).to_be_focused()
+    expect(start).to_be_in_viewport(ratio=0.99)
+
+    # A pointer launch should leave the beginning of the instructions in view.
+    page.reload(wait_until="domcontentloaded")
+    enter.click()
+    expect(panel).to_be_visible()
+    expect(panel).to_have_js_property("scrollTop", 0)
+    expect(panel.locator("h2")).to_be_in_viewport(ratio=0.99)
+    print("Keyboard and pointer flight launch at 150% scale passed", flush=True)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--browser", type=Path)
@@ -234,6 +266,7 @@ def main() -> None:
             recovery(page)
             on_foot(page)
             compact_objective(page)
+            scaled_flight_focus(page)
             assert not errors, errors
         finally:
             browser.close()

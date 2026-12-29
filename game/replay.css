@@ -125,7 +125,7 @@
 /* Ready, paused and the two results share one plate. A result fills it. */
 .flight-panel {
   position:absolute; bottom:var(--sill); left:50%; transform:translateX(-50%); width:min(100% - var(--port) - var(--starboard),64rem);
-  max-height:calc(100svh - 13.5rem); overflow:auto; touch-action:pan-y;
+  max-height:calc(100svh - 13.5rem); overflow:auto; touch-action:pan-y; scroll-padding-block:8px;
   display:flex; align-items:safe center; gap:1.6rem; padding:1.3rem 1.7rem;
   background:var(--plate); border:1px solid var(--brass); border-radius:var(--cut) 3px; corner-shape:bevel; box-shadow:0 1rem 3rem #0009
 }

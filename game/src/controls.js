@@ -15,6 +15,7 @@ export function createControls(canvas, { active, look, use, interact, map, guide
   if (survey) shortcuts.set('KeyP', survey);
   let drag = null;
   let mouseInput = matchMedia('(pointer: fine)').matches;
+  let keyboardInput = true;
   let mouseLook = true, captured = false, denied = false;
   let pending = null, lastMouse = null, resumeAfterExit = false;
 
@@ -123,6 +124,9 @@ export function createControls(canvas, { active, look, use, interact, map, guide
   }
 
   window.addEventListener('keydown', event => {
+    // The title can disappear before the cockpit finishes loading. Remember
+    // what the pilot used, even when walking controls are inactive.
+    if (!event.metaKey && !event.ctrlKey && !event.altKey && !event.isComposing) keyboardInput = true;
     // macOS may swallow keyup for keys released while Command is down.
     // Drop keyboard holds only, leaving concurrent touches undisturbed.
     if (event.metaKey) return keys.clear();
@@ -154,6 +158,7 @@ export function createControls(canvas, { active, look, use, interact, map, guide
   // Track the actual device used to enter a deck, including on a laptop
   // that has both a touchscreen and a trackpad.
   window.addEventListener('pointerdown', event => {
+    keyboardInput = false;
     mouseInput = event.pointerType === 'mouse';
     if (!mouseInput) unlock();
   }, true);
@@ -275,5 +280,5 @@ export function createControls(canvas, { active, look, use, interact, map, guide
     };
   }
 
-  return { reset, resume, update };
+  return { reset, resume, update, usingKeyboard: () => keyboardInput };
 }

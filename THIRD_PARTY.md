@@ -26,7 +26,22 @@ The [orbital panorama](game/src/earth.js) uses cropped, reprojected and compress
 
 - **Land and coastlines.** NASA Earth Observatory, Reto Stöckli, [Blue Marble: Next Generation](https://science.nasa.gov/earth/earth-observatory/blue-marble-next-generation/), December 2004. The game uses tile C1 of the base map and the version with topography and bathymetry.
 - **City lights.** NASA Earth Observatory, [Black Marble 2016](https://science.nasa.gov/earth/earth-observatory/earth-at-night/maps/), grayscale tile C1. Joshua Stevens processed Suomi NPP VIIRS data from Miguel Román, NASA Goddard Space Flight Center.
-- **Cloud cover and sea colour.** NASA EOSDIS [Global Imagery Browse Services and Worldview](https://ntrs.nasa.gov/api/citations/20240000826/downloads/APAN%20Worldview.pdf#page=4). The cloud mask compares imagery from 27 January 2024 with a composite of 13 dates from 2020 to 2024.
+- **Cloud cover and sea colour.** NASA EOSDIS [Global Imagery Browse Services](https://nasa-gibs.github.io/gibs-api-docs/available-visualizations/) supplied [Suomi NPP VIIRS corrected reflectance in true colour](https://worldview.earthdata.nasa.gov/?l=VIIRS_SNPP_CorrectedReflectance_TrueColor&t=2024-01-27&v=8,10,54,56). NASA Worldview lists MODAPS SIPS as the data centre for the layer `VIIRS_SNPP_CorrectedReflectance_TrueColor`.
+
+To estimate cloud cover, we compared the view on 27 January 2024 with a clearer composite of the same region (8°–54° E, 10°–56° N). The composite also supplied the sea colour.
+
+<details>
+<summary>Dates of the 13 images in the composite</summary>
+
+| Year | Observation dates |
+|---|---|
+| 2020 | 18 September |
+| 2021 | 20 March |
+| 2022 | 20 February, 8 October, 27 December |
+| 2023 | 20 January, 22 January, 12 April, 3 October, 5 November |
+| 2024 | 10 February, 9 March, 2 April |
+
+</details>
 
 The [Earth seen from the Moon](game/src/home-grid.js) uses separate global grids from the same Blue Marble and Black Marble teams. The [conversion](tools/moon/home.mjs) reads the 1280 × 640 previews of the [December 2004 base map](https://assets.science.nasa.gov/dynamicimage/assets/science/esd/eo/images/bmng/bmng-base/december/world.200412.3x5400x2700.jpg) and [2016 night lights](https://assets.science.nasa.gov/dynamicimage/assets/science/esd/eo/images/imagerecords/144000/144897/BlackMarble_2016_01deg_gray.jpg). The game adds its own cloud layer and atmospheric light.
 
@@ -47,6 +62,6 @@ Poly Haven provides [Moon 04](https://polyhaven.com/a/moon_04) and [Metal Plate 
 
 ## Art and sound
 
-The [art register](plan/art/REFERENCES.md) credits the generated concept plates and links to the artists studied during development. The [sound credits](plan/audio/README.md) describe the synthetic speech, score, effects and pre-existing flight audio.
+The [art register](plan/art/REFERENCES.md) credits the generated concept plates and links to the artists studied during development. The [sound credits](plan/audio/README.md) describe the synthetic speech, score, effects and five original OpenAI Sound recordings used in the arrival film.
 
 These notices describe individual components. They grant no additional license for the game or its media.
