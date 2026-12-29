@@ -6,6 +6,7 @@ import { report } from './report.js';
 import { available, stations } from './stations.js';
 import { lunarStops } from './lunar-motion.js';
 import { slotStatus, stationEvent } from './slot.js';
+import { tr } from './locale.js';
 
 export const VIEW = 120; // Degrees of the deck on the engraved scale.
 const DEG = 180 / Math.PI;
@@ -23,14 +24,18 @@ export function offset(turn, reach, last = 0) {
   return turn < -reach ? -reach : turn > reach ? reach : turn;
 }
 
-const seats = { held: 'Held', frozen: 'Frozen', spent: 'Spent' };
+const seats = {
+  held: ['Held', 'Your last slot, held by {0}'],
+  frozen: ['Frozen', 'Your last slot, frozen with {0}'],
+  spent: ['Spent', 'Your last slot, spent on {0}'],
+};
 // Only A and B can ever hold the slot. Anything else shows no seat at all,
 // because an empty one would already claim that the slot is free.
 export function slotView(slot) {
   const { holder, status } = slot ?? {};
   if (!['A', 'B'].includes(holder) || !Object.hasOwn(seats, status)) return null;
-  const by = status === 'spent' ? 'on ' : status === 'held' ? 'by ' : 'with ';
-  return { holder, status, word: seats[status], label: 'Your last slot, ' + status + ' ' + by + holder };
+  const [word, label] = seats[status];
+  return { holder, status, word: tr(word), label: tr(label, holder) };
 }
 
 const plates = {
@@ -55,7 +60,7 @@ export function eventView(words, place) {
 export const steps = { station: 8, moon: 3 };
 export function stepView(stage, total) {
   const [, number, place] = /^(?:(\d+)|[^/]+?)\s*\/\s*(.+)$/.exec(stage) ?? [];
-  return { step: number ? 'Step ' + Number(number) + ' of ' + total : '', place: place ?? stage };
+  return { step: number ? tr('Step {0} of {1}', Number(number), total) : '', place: tr(place ?? stage) };
 }
 
 // Which arrangement fits. Sizes are in rem, so a larger interface scale moves
@@ -228,7 +233,7 @@ export function createScale({ tape, waypoint, distance }) {
       const metres = Math.round(range[goal]);
       if (metres !== shown[2]) {
         shown[2] = metres;
-        distance.data = metres + ' m';
+        distance.data = tr('{0} m', metres);
       }
       return true;
     },
@@ -265,14 +270,16 @@ export function createHud({ panel, reduced }, doc = document) {
     return el;
   }
   const engrave = (host, place) => host.replaceChildren(...[glyph(place, doc)].filter(Boolean));
-  function show({ words, text, token, tone, mark, status = '' }) {
+  function show({ text, token, tone, mark, status = '' }) {
     Object.assign(slab.dataset, { tone, status, holder: token });
     const sign = element('span', 'sign');
     if (token) sign.append(report(token, doc));
     else engrave(sign, mark);
-    slab.replaceChildren(sign, element('strong', '', text));
+    // The queue uses the original text to group events and retract stale plates.
+    const message = tr(text);
+    slab.replaceChildren(sign, element('strong', '', message));
     slab.hidden = false;
-    $('event').textContent = words;
+    $('event').textContent = token ? message + ' · ' + token : message;
   }
   function hide() {
     slab.hidden = true;
@@ -313,7 +320,8 @@ export function createHud({ panel, reduced }, doc = document) {
   // reticle is measured only because its size follows the interface scale.
   const coarse = doc.defaultView.matchMedia('(pointer: coarse)');
   let touch = coarse.matches;
-  let width = 0, height = 0, edge = 0, clearX = 0, clearY = 0;
+  const tools = $('tools'), compass = $('bearing');
+  let width = 0, height = 0, edge = 0, clearX = 0, clearY = 0, toolsWidth = 0;
   function useTouch(next) {
     if (touch === next) return;
     touch = next;
@@ -333,6 +341,12 @@ export function createHud({ panel, reduced }, doc = document) {
     edge = Math.min(.92, 1 - 2.7 * rem / width);
     clearX = Math.max(.09, 5.5 * rem / width);
     clearY = Math.max(.26, 5.5 * rem / height);
+    // Text scale, language and font loading change the width of the controls.
+    // Reserve their measured span before computing the degrees per pixel.
+    if (tools.offsetWidth && toolsWidth !== tools.offsetWidth) {
+      toolsWidth = tools.offsetWidth;
+      compass.style.setProperty('--controls-width', toolsWidth + 'px');
+    }
     // Whole pixels keep the cuts on the scale even.
     const strip = tape.parentElement.clientWidth;
     if (!strip) return;
@@ -342,7 +356,7 @@ export function createHud({ panel, reduced }, doc = document) {
     scale.fit(step, 1.95 * rem, Math.max(.5, strip / 2 - 1.6 * rem) / step);
   }
   const sizes = new ResizeObserver(arrange);
-  for (const el of [root, tape.parentElement, $('reticle')]) sizes.observe(el);
+  for (const el of [root, tools, tape.parentElement, $('reticle')]) sizes.observe(el);
   coarse.addEventListener('change', () => useTouch(coarse.matches));
   // A laptop's primary pointer may still be fine during a touchscreen swipe.
   // Let a HUD button finish its click before moving controls underneath it.

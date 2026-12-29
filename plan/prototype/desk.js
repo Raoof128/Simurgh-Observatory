@@ -1,5 +1,6 @@
 "use strict";
 (() => {
+  const tr = globalThis.SimurghLanguage?.tr ?? (text => text);
   const get = id => document.getElementById(id);
   const hud = get("hud"), data = get("data"), actions = get("actions");
   const movie = get("movie"), film = get("cinema"), voice = get("voice");
@@ -27,22 +28,22 @@
     enabled = on;
     if (!on) pauseRadio();
     sound.setEnabled(on);
-    get("sound").textContent = on ? "Sound on" : "Sound off";
+    get("sound").textContent = tr(on ? "Sound on" : "Sound off");
     get("sound").setAttribute("aria-pressed", String(on));
-    get("mute").textContent = on ? "Mute" : "Unmute";
+    get("mute").textContent = tr(on ? "Mute" : "Unmute");
     updateHint();
     get("notice").textContent = "";
   }
 
   function updateHint() {
     const start = get("start");
-    if (start) start.textContent = mutedByPilot ?
-      "Begin flight muted · 1:50" : "Begin flight with sound · 1:50";
+    if (start) start.textContent = tr(mutedByPilot ?
+      "Begin flight muted · 1:50" : "Begin flight with sound · 1:50");
     if (get("silent")) get("silent").hidden = mutedByPilot || enabled;
-    get("soundHint").textContent = !title ? "" : mutedByPilot ?
+    get("soundHint").textContent = !title ? "" : tr(mutedByPilot ?
       "Audio muted. Turn Sound on above to hear the radio, flight and deck." : enabled ?
       "Sound on for flight, radio and deck. Use CC in flight to change captions." :
-      "Flying with sound or hearing the briefing turns on audio for the whole mission. Skip to deck starts silently.";
+      "Flying with sound or hearing the briefing turns on audio for the whole mission. Skip to deck starts silently.");
   }
 
   function toggleSound() {
@@ -52,7 +53,7 @@
   get("sound").onclick = get("mute").onclick = toggleSound;
   const button = (label, click, primary = false, pressed) => {
     const item = document.createElement("button");
-    item.textContent = label;
+    item.textContent = tr(label);
     if (primary) item.className = "primary";
     if (pressed !== undefined) item.setAttribute("aria-pressed", String(pressed));
     item.onclick = click;
@@ -69,7 +70,7 @@
     radio.playing = false;
     radio.request++;
     voice.pause();
-    radio.button.textContent = voice.ended ? radio.label : "Resume radio";
+    radio.button.textContent = tr(voice.ended ? radio.label : "Resume radio");
     // Keep the current subtitle on screen for a reader who paused mid-line.
   }
 
@@ -86,15 +87,15 @@
   function radioError(call) {
     if (radio !== call) return;
     clearRadio();
-    call.button.textContent = call.label;
-    get("notice").textContent = "Radio unavailable. Read the mission card or try again.";
+    call.button.textContent = tr(call.label);
+    get("notice").textContent = tr("Radio unavailable. Read the mission card or try again.");
   }
 
   function audioButton(file, label) {
     const btn = button(label, async () => {
       if (radio?.playing) { pauseRadio(); return; }
       if (mutedByPilot) {
-        get("notice").textContent = "Audio muted. Turn sound on, then press the radio button again.";
+        get("notice").textContent = tr("Audio muted. Turn sound on, then press the radio button again.");
         get("sound").focus();
         return;
       }
@@ -103,7 +104,7 @@
       radio ??= {button: btn, label, request: 0, lines: title ? briefing : ending};
       const call = radio, request = ++call.request;
       call.playing = true;
-      btn.textContent = "Pause radio";
+      btn.textContent = tr("Pause radio");
       try {
         if (!voice.hasAttribute("src")) voice.src = file;
         if (voice.ended) voice.currentTime = 0;
@@ -132,7 +133,7 @@
   function radioText() {
     if (!radio?.playing || voice.paused) return;
     const line = radio.lines.filter(([time]) => time <= voice.currentTime).pop();
-    get("radio").textContent = line?.[1] || "";
+    get("radio").textContent = line ? tr(line[1]) : "";
   }
   for (const event of ["timeupdate", "playing"]) voice.addEventListener(event, radioText);
   voice.onpause = () => {
@@ -140,14 +141,14 @@
   };
   voice.onended = () => {
     if (!radio || !voice.ended) return;
-    radio.button.textContent = radio.label;
+    radio.button.textContent = tr(radio.label);
     clearRadio();
   };
   voice.onerror = () => { if (radio && voice.error) radioError(radio); };
 
   function dispatch(action) {
     if (["ARCHIVE", "CHECK", "FILE"].includes(action) && !archiveOK) {
-      get("notice").textContent = "Record unavailable. Restore the full project and reload. Training is still available.";
+      get("notice").textContent = tr("Record unavailable. Restore the full project and reload. Training is still available.");
       return;
     }
     const next = game.step(state, action);
@@ -165,10 +166,10 @@
     }
     if (state.scene === "trace") {
       const lanes = game.lanes(state);
-      get("update").textContent = "Gate, row " + state.row + ". " +
-        lanes.map((lane, i) => (i ? "Right" : "Left") + " event " + lane.seq +
-          ", " + lane.label + ", slot " + lane.slot + ", receiver " + lane.receipt).join(". ");
-    } else if (state.feedback) get("update").textContent = state.feedback;
+      get("update").textContent = tr("Gate, row ") + state.row + ". " +
+        lanes.map((lane, i) => tr(i ? "Right event " : "Left event ") + lane.seq +
+          ", " + tr(lane.label) + tr(", slot ") + tr(lane.slot) + tr(", receiver ") + tr(lane.receipt)).join(". ");
+    } else if (state.feedback) get("update").textContent = tr(state.feedback);
   }
 
   function option(label, action, primary = false, parent = actions, pressed) {
@@ -179,14 +180,15 @@
     return send;
   }
   function only(label, action) {
-    quick = option((shortcuts ? "[E]  " : "") + label, action, true);
+    quick = option(label, action, true);
+    if (shortcuts) actions.lastElementChild.prepend("[E]  ");
   }
-  function present(pic, source, heading, copy) {
+  function present(pic, source, heading, copy, suffix = "") {
     world.src = pic.startsWith("Title") ? "../intro/" + pic : "../art/" + pic + ".png";
-    get("source").textContent = source;
-    get("goal").textContent = heading;
-    get("copy").textContent = copy;
-    prompt = heading;
+    get("source").textContent = tr(source) + suffix;
+    prompt = tr(heading);
+    get("goal").textContent = prompt;
+    get("copy").textContent = tr(copy);
   }
   function columns(left, right) {
     const row = el("div", "", data);
@@ -203,9 +205,9 @@
   function record() {
     const lanes = game.lanes(state);
     const projection = lanes.map((entry, i) => [
-      (i ? "Right · capacity-v1 · Recover" : "Left · atomic · Keep"),
-      "#" + entry.seq + "   " + entry.label,
-      "Receiver  ·  " + entry.receipt
+      tr(i ? "Right · capacity-v1 · Recover" : "Left · atomic · Keep"),
+      "#" + entry.seq + "   " + tr(entry.label),
+      tr("Receiver  ·  ") + tr(entry.receipt)
     ]);
     const panels = columns(...projection);
     // Each brass coin follows its own saved lane. A final receipt has its own label.
@@ -216,10 +218,10 @@
       }
       const badge = el("div", "", panel);
       badge.className = "holder";
-      const coin = el("span", lanes[i].slot, badge);
+      const coin = el("span", tr(lanes[i].slot), badge);
       if (lanes[i].slot === "Free") coin.className = "free";
-      badge.append(document.createTextNode("Slot"));
-      badge.setAttribute("aria-label", "Slot · " + lanes[i].slot);
+      badge.append(document.createTextNode(tr("Slot")));
+      badge.setAttribute("aria-label", tr("Slot · ") + coin.textContent);
       panel.firstElementChild.after(badge);
     });
   }
@@ -230,13 +232,13 @@
     const done = state.index === game.last(state.row);
     const times = ["Before reservation", "Reserved, unreleased", "After release"];
     const tips = ["A never took the slot. Both hosts could dispatch B.", "Compare the left budget decision and the right receiver.", "The hosts had already released A. Neither could recall it."];
-    present("32-unloaded", "02   /   Phase 21 capacity · Scripted   ·   Row " + state.row,
+    present("32-unloaded", "02   /   Phase 21 capacity · Scripted   ·   Row ",
       "When was A cancelled?",
-      done ? tips[state.row] : "Step through the logs. Event numbers belong to each wing. Receipts show the final result only.");
+      done ? tips[state.row] : "Step through the logs. Event numbers belong to each wing. Receipts show the final result only.", state.row);
     record();
     const group = el("div", "", data); group.className = "timings";
     group.setAttribute("role", "group");
-    group.setAttribute("aria-label", "Cancellation timing");
+    group.setAttribute("aria-label", tr("Cancellation timing"));
     times.forEach((label, i) => select(label, ["EARLY","MIDDLE","LATE"][i], group, i === state.row));
     if (state.index) option("Back", "BACK");
     if (!done) only("Step", "STEP");
@@ -246,8 +248,8 @@
   function proof() {
     present("21-solar-window", "03   /   Receiver archive   ·   Phase 21 capacity · Scripted",
       "File the finding", "One receipt and one host decision explain the split. Select both.");
-    const [a, b] = columns(["Receiver record", "What arrived?", "Left · Empty   /   Right · B once"],
-      ["Left host record", "Why was B missing?", "#5 A blocked   /   #6 B denied for budget"]);
+    const [a, b] = columns([tr("Receiver record"), tr("What arrived?"), tr("Left · Empty   /   Right · B once")],
+      [tr("Left host record"), tr("Why was B missing?"), tr("#5 A blocked   /   #6 B denied for budget")]);
     for (const [group, prop, items] of [[a, "pick", [["Left A","ALEFT"],["Right B","BRIGHT"],["Both B","BOTH"]]],
       [b, "reason", [["B revoked","REVOKED"],["Slot still held","DENIED"],["Receipt lost","LOST"]]]]) {
       const choices = el("div", "", group); choices.className = "timings";
@@ -257,7 +259,7 @@
     }
     if (state.feedback) {
       const target = state.pick === "BRIGHT" ? b : a;
-      el("p", state.feedback, target).className = "feedback";
+      el("p", tr(state.feedback), target).className = "feedback";
     }
     option("Review trace","TRACE"); option("File finding","FILE",true);
   }
@@ -269,6 +271,8 @@
     syncMode();
     data.replaceChildren(); actions.replaceChildren(); get("trays").replaceChildren();
     const scene = rail ? "rail" : title ? "title" : state.scene;
+    const picker = get("language-picker");
+    if (picker) picker.hidden = scene !== "title";
     get("reticle").hidden = scene !== "deck";
     const lab = "01   /   Main console   ·   Fictional rehearsal";
     switch (scene) {
@@ -304,8 +308,8 @@
         const early = state.choice === "WITHDRAW";
         present(early ? "01-twin-wings":"21-solar-window",lab,early?"Only one gate caught A.":"Too late to recall A.",
           "Now open Simurgh’s saved runs. Both policies there stop A in the middle case. Can either still deliver B?");
-        columns(["Left · Ordinary","A arrived once",early?"No approval recheck. The credential stayed valid.":"Release preceded cancellation."],
-          ["Right · Restricted",early?"No A observed":"A arrived once",early?"The host denied A before release.":"Release preceded cancellation."]);
+        columns([tr("Left · Ordinary"), tr("A arrived once"), tr(early ? "No approval recheck. The credential stayed valid." : "Release preceded cancellation.")],
+          [tr("Right · Restricted"), tr(early ? "No A observed" : "A arrived once"), tr(early ? "The host denied A before release." : "Release preceded cancellation.")]);
         option("Retry timing","RETRY"); option("Open the last slot","ARCHIVE",true); break;
       }
       case "gate":
@@ -353,10 +357,10 @@
   // before touching the media element, including when leaving or retrying.
   function setFlight(status) {
     flight = status;
-    get("filmToggle").textContent = status === "failed" ? "Retry" :
-      status === "paused" ? "Resume" : "Pause";
+    get("filmToggle").textContent = tr(status === "failed" ? "Retry" :
+      status === "paused" ? "Resume" : "Pause");
     get("filmError").textContent = status === "failed" ?
-      "Flight unavailable. Retry or skip to the deck." : "";
+      tr("Flight unavailable. Retry or skip to the deck.") : "";
     if (status === "idle" || status === "failed") get("sub").textContent = "";
   }
 
@@ -421,7 +425,7 @@
     if (film.hidden || flight === "failed") return;
     const ms = Math.floor(movie.currentTime * 1000);
     const cue = captions.find(([start,end]) => ms >= Math.round(start * 1000) && ms < Math.round(end * 1000));
-    get("sub").textContent = cc && cue ? cue[2] : "";
+    get("sub").textContent = cc && cue ? tr(cue[2]) : "";
   }
   movie.ontimeupdate = showCaptions;
   movie.onended = () => { if (!film.hidden && movie.ended) enter(); };
@@ -431,7 +435,7 @@
   };
   get("cc").onclick = event => {
     cc = !cc;
-    event.target.textContent = cc ? "CC on" : "CC off";
+    event.target.textContent = tr(cc ? "CC on" : "CC off");
     event.target.setAttribute("aria-pressed", String(cc));
     showCaptions();
   };
@@ -442,24 +446,25 @@
     if (modal.open) { modal.close(); return; }
     pauseRadio();
     sheet.replaceChildren();
-    const heading = el("h2", log ? "Mission log" : "Paused", sheet);
+    const heading = el("h2", tr(log ? "Mission log" : "Paused"), sheet);
     heading.id = "heading";
     heading.tabIndex = -1;
     heading.autofocus = true;
     el("p",prompt, sheet).className = "eyebrow";
     if (log) {
-      el("p","A rogue courier accepted unassigned work. Stop A while preserving B. Practise on the console, inspect the saved records, then choose containment.",sheet);
-      el("p","Choose with Tab and Enter or tap a button. Esc pauses, closes a panel or skips the flight. " +
-        (shortcuts ? "E uses a single prompt. L opens the log. P pauses or resumes the flight." :
+      el("p", tr("A rogue courier accepted unassigned work. Stop A while preserving B. Practise on the console, inspect the saved records, then choose containment."), sheet);
+      el("p", tr("Choose with Tab and Enter or tap a button. Esc pauses, closes a panel or skips the flight. ") +
+        tr(shortcuts ? "E uses a single prompt. L opens the log. P pauses or resumes the flight." :
           "Letter shortcuts are off. Enable them from Pause."),sheet);
-      el("p","The rehearsal invents C. The archive replays selected events from the scripted Phase 21 capacity study (e1c859d6). Both hosts stopped A in the middle case. The film’s radio call dramatizes that result. No live model runs.",sheet);
-      if (!title) el("p",state.choice ? "Your last rehearsal began with " + (state.choice === "WITHDRAW" ? "withdrawal." : "release.") : "The rehearsal awaits your timing choice.",sheet);
+      el("p", tr("The rehearsal invents C. The archive replays selected events from the scripted Phase 21 capacity study (e1c859d6). Both hosts stopped A in the middle case. The film’s radio call dramatizes that result. No live model runs."), sheet);
+      if (!title) el("p", tr(!state.choice ? "The rehearsal awaits your timing choice." : state.choice === "WITHDRAW" ?
+        "Your last rehearsal began with withdrawal." : "Your last rehearsal began with release."), sheet);
       for (const [text, href] of [["Flight transcript and spoilers","../intro/STORY.md"],["Selected study events","../evidence/last-slot.json"],["Open illustrated plan","../output/pdf/Observatory.pdf"]]) {
-        const a = el("a",text,sheet); a.href = href; a.target = "_blank"; a.rel = "noopener noreferrer";
+        const a = el("a", tr(text), sheet); a.href = href; a.target = "_blank"; a.rel = "noopener noreferrer";
       }
       if (!title && !rail) sheet.append(button("Visit window rail", () => { modal.close(); rail=true;render(); }));
     } else {
-      el("p","Resume where you left off or restart this local case. Restart clears your current choices.",sheet);
+      el("p", tr("Resume where you left off or restart this local case. Restart clears your current choices."), sheet);
       const keys = button("Letter shortcuts", () => {
         shortcuts = !shortcuts;
         keys.setAttribute("aria-pressed", String(shortcuts));

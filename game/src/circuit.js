@@ -1,3 +1,5 @@
+import { tr } from './locale.js';
+
 // Contacts are N, E, S, W in clockwise order. The battery enters from the west.
 const NORTH = 1, EAST = 2, SOUTH = 4, WEST = 8;
 const initial = [10, 14, 10, 5, 9, 12, 3, 10, 12];
@@ -24,7 +26,7 @@ export function powered(masks) {
 function advise(i, reason) {
   const row = Math.floor(i / 3) + 1;
   const column = i % 3 + 1;
-  return 'Turn row ' + row + ', column ' + column + ' once. ' + reason;
+  return tr('Turn row {0}, column {1} once. {2}', row, column, tr(reason));
 }
 
 function coach(masks) {
@@ -42,7 +44,7 @@ function coach(masks) {
   if (masks[4] !== (NORTH | EAST)) return advise(4, 'Route power from above to the right.');
   if (masks[5] !== (WEST | SOUTH)) return advise(5, 'Bend the line from the left down toward the lab.');
   if (masks[8] !== (NORTH | EAST)) return advise(8, 'Aim the bend up and right to feed the lab.');
-  return 'The lab is connected and Vesper is isolated. Engage power.';
+  return tr('The lab is connected and Vesper is isolated. Engage power.');
 }
 
 export function createCircuit() {

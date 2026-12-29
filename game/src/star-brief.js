@@ -1,4 +1,5 @@
 import { glyph } from './glyphs.js';
+import { tr } from './locale.js';
 
 const pages = [
   {
@@ -143,7 +144,7 @@ export function showStarBrief(host, reduced, finish, behind) {
   let page = 0, frame = 0, last = 0, elapsed = 0;
   host.replaceChildren();
   host.hidden = false;
-  host.setAttribute('aria-label', 'Arrival briefing');
+  host.setAttribute('aria-label', tr('Arrival briefing'));
   // The deck is already there behind the story. Nothing can reach it yet.
   if (behind) behind.inert = true;
   function add(parent, tag, name, text = '') {
@@ -163,7 +164,7 @@ export function showStarBrief(host, reduced, finish, behind) {
   script.setAttribute('aria-live', 'polite');
   script.setAttribute('aria-atomic', 'true');
   script.setAttribute('role', 'region');
-  script.setAttribute('aria-label', 'Dispatch story');
+  script.setAttribute('aria-label', tr('Dispatch story'));
   script.id = 'brief-story';
   const source = add(script, 'div', 'brief-source');
   const mark = add(source, 'span', 'brief-mark');
@@ -175,11 +176,11 @@ export function showStarBrief(host, reduced, finish, behind) {
   const body = add(script, 'p', 'brief-story');
   const order = add(script, 'p', 'brief-order');
   const controls = add(host, 'nav', 'brief-controls');
-  controls.setAttribute('aria-label', 'Briefing controls');
-  const back = add(controls, 'button', 'brief-back', 'Back');
-  const next = add(controls, 'button', 'brief-next prime', 'Next');
+  controls.setAttribute('aria-label', tr('Briefing controls'));
+  const back = add(controls, 'button', 'brief-back', tr('Back'));
+  const next = add(controls, 'button', 'brief-next prime', tr('Next'));
   next.setAttribute('aria-describedby', script.id);
-  const enter = add(controls, 'button', 'brief-enter', 'Enter station');
+  const enter = add(controls, 'button', 'brief-enter', tr('Enter station'));
   enter.id = 'brief-finish';
   for (const button of [back, next, enter]) button.type = 'button';
 
@@ -241,12 +242,12 @@ export function showStarBrief(host, reduced, finish, behind) {
     page = index;
     const item = pages[page];
     mark.replaceChildren(glyph(item.place));
-    origin.textContent = item.source;
-    steps.setAttribute('aria-label', 'Page ' + (page + 1) + ' of ' + pages.length);
+    origin.textContent = tr(item.source);
+    steps.setAttribute('aria-label', tr('Page {0} of {1}', page + 1, pages.length));
     [...steps.children].forEach((step, i) => step.classList.toggle('on', i === page));
-    heading.textContent = item.title;
-    body.textContent = item.body;
-    order.textContent = item.order || '';
+    heading.textContent = tr(item.title);
+    body.textContent = tr(item.body);
+    order.textContent = item.order ? tr(item.order) : '';
     order.hidden = !item.order;
     const focused = document.activeElement;
     back.disabled = page === 0;

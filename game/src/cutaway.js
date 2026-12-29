@@ -1,3 +1,5 @@
+import { tr } from './locale.js';
+
 // The trace shows the station's real instrument, not a second diagram of it.
 // Each settled frame is copied from the WebGL canvas straight after it renders,
 // so the drawing buffer never needs to be preserved.
@@ -53,8 +55,9 @@ export function createCutaway() {
 }
 
 export function reading(lane, side, spent = false) {
-  const slot = lane.slot === 'Free' ? 'Slot free' : (spent ? 'Slot spent on ' : 'Slot kept by ') + lane.slot;
-  return (side ? 'Right' : 'Left') + ' #' + lane.seq + '  ' + lane.label + '. ' + slot + '.';
+  const slot = lane.slot === 'Free' ? tr('Slot free')
+    : tr(spent ? 'Slot spent on {0}' : 'Slot kept by {0}', lane.slot);
+  return tr('{0} #{1}  {2}. {3}.', tr(side ? 'Right' : 'Left'), lane.seq, tr(lane.label), slot);
 }
 
 // Give each receiver 2.5% clearance from the brass frame, including when the

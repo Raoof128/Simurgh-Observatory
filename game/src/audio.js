@@ -1,5 +1,6 @@
 import { lines } from './lines.js';
 import { vesperLines } from './vesper.js';
+import { tr } from './locale.js';
 
 const effects = Object.freeze({
   press: .55, step: .55, deny: .57, free: 1, reserve: .65, send: .72,
@@ -241,7 +242,9 @@ export function createAudio(movie, caption) {
     const replies = Array.isArray(next) ? next : next ? [next] : [];
     const message = { key, enemy, replies };
     speech = message;
-    caption(enemy ? 'Vesper' : 'Vega', text, key);
+    // Radio and history share the translated caption. The original script
+    // still sets the reply clock, and replay uses the original speaker and key.
+    caption(enemy ? 'Vesper' : 'Vega', tr(text), key);
     const lunar = enemy && key.startsWith('lunar-');
     const station = enemy && !lunar;
     // The station signal is a mechanical effect. The two speakers share Voice

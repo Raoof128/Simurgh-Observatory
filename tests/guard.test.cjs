@@ -58,6 +58,7 @@ test('offline page loads deferred dependencies in order and restricts network ac
     'game/style.css', 'game/title.css', 'game/hud.css', 'game/journal.css', 'game/mixer.css',
     'game/mission.css', 'game/detent.css', 'game/breach.css', 'game/replay.css',
     'game/star-brief.css', 'game/lunar.css', 'game/lunar-chart.css', 'game/chart.css', 'game/survey.css',
+    'game/languages.css',
   ]);
   const scripts = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)];
   assert.deepEqual(scripts.map(([, attrs, body]) => {
@@ -65,7 +66,7 @@ test('offline page loads deferred dependencies in order and restricts network ac
     assert.doesNotMatch(attrs, /\b(?:async|module)\b/);
     assert.equal(body.trim(), '');
     return attrs.match(/\bsrc="([^"]+)"/)?.[1];
-  }), ['plan/prototype/model.js', 'plan/evidence/record.js', 'plan/prototype/archive.js',
+  }), ['plan/prototype/languages.js', 'plan/prototype/model.js', 'plan/evidence/record.js', 'plan/prototype/archive.js',
     'plan/prototype/sound.js', bundle]);
   const refs = [...html.matchAll(/\b(?:src|href|poster)=["']([^"']+)["']/gi)].map(m => m[1]);
   for (const name of ['plan/intro/Flight.mp4', 'plan/intro/Title.jpg', 'plan/prototype/index.html']) {

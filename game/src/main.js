@@ -1,3 +1,4 @@
+import { tr } from './locale.js';
 import { renderChart } from './chart.js';
 import { briefing, interaction, readyToCheck } from './brief.js';
 import { Vector3 } from 'three';
@@ -57,7 +58,7 @@ small.addEventListener('change', () => {
 });
 let focused = true;
 let time = 0, previous = 0, dirty = false, animating = false, locationCue = '', gestureUntil = 0, clearUntil = 0, previewed = false;
-$('intro').textContent = intro;
+$('intro').textContent = tr(intro);
 
 const active = () => mode === 'play' && !panel.open && !shutdownUntil;
 const controls = createControls(canvas, {
@@ -67,7 +68,7 @@ const controls = createControls(canvas, {
     if (near) use();
   },
   mouseHint(looking) {
-    $('mouse-action').textContent = looking ? 'Free cursor' : 'Mouse look';
+    $('mouse-action').textContent = tr(looking ? 'Free cursor' : 'Mouse look');
   },
   look(horizontal, vertical) {
     yaw = (yaw + horizontal) % (2 * Math.PI);
@@ -75,9 +76,9 @@ const controls = createControls(canvas, {
   },
 });
 
-function label(tag, text, parent = content) {
+function label(tag, text, parent = content, ...values) {
   const el = document.createElement(tag);
-  el.textContent = text;
+  el.textContent = tr(text, ...values);
   parent.append(el);
   return el;
 }
@@ -113,7 +114,7 @@ const audio = createAudio(movie, (name, text, key) => {
     if (el.id === 'comms') el.dataset.clip = key ?? '';
     if (name) {
       label('b', name, el);
-      label('span', text, el);
+      el.appendChild(document.createElement('span')).textContent = text;
     }
   }
   $('radio').setAttribute('aria-hidden', String(panel.open));
@@ -145,7 +146,7 @@ function toggleSound() {
   audio.enable(sound);
   prefs.set({ sound });
   for (const el of document.querySelectorAll('[data-sound]')) {
-    el.textContent = sound ? 'Sound on' : 'Sound off';
+    el.textContent = tr(sound ? 'Sound on' : 'Sound off');
     el.setAttribute('aria-pressed', String(sound));
   }
 }
@@ -159,7 +160,7 @@ function updateMission() {
   const transfer = state.scene === 'solved' && !breach;
   const [id, , , key] = objective(state.scene, breach, found);
   const [stage, goal, detail] = transfer
-    ? ['08   /   Aircraft', 'Fly to the Moon', 'The handover cleared your ship. Find Vesper at the lunar data centre.']
+    ? ['08   /   Aircraft', tr('Fly to the Moon'), tr('The handover cleared your ship. Find Vesper at the lunar data centre.')]
     : briefing(state, breach, id, found);
   target = transfer ? 'plane' : id;
   guideKey = transfer ? (found.has('plane') ? null : 'plane') : key;
@@ -169,7 +170,7 @@ function updateMission() {
   $('goal').textContent = goal;
   $('detail').textContent = detail;
   $('journal').classList.toggle('has-logs', found.size > 0);
-  $('journal').setAttribute('aria-label', 'Log · ' + found.size + ' of 4 found');
+  $('journal').setAttribute('aria-label', tr('Log · {0} of 4 found', found.size));
   setLock('port', !!breach);
   setLock('starboard', !!breach);
   world.configure(state, model.lanes(state), target, !!breach);
@@ -207,7 +208,7 @@ function updatePrompt() {
   $('use').hidden = !near;
   $('hud').classList.toggle('in-reach', !!near);
   $('use').querySelector('span').textContent = !near ? '' :
-    lunarWorld ? lunarStops[near].name : interaction(near, target, breach);
+    lunarWorld ? tr(lunarStops[near].name) : interaction(near, target, breach);
 }
 function updateMarker() {
   if (!hud.sight(player.x, player.z, yaw, pitch) || !target) return;
@@ -218,9 +219,9 @@ function updateMarker() {
   const behind = (fx - player.x) * Math.sin(yaw) + (fz - player.z) * Math.cos(yaw) >= 0;
   hud.point(markerPoint.x, markerPoint.y, behind || target === near);
 }
-function openPanel(name, wide = false, face = '') {
+function openPanel(name, wide = false, face = '', ...values) {
   controls.reset();
-  $('heading').textContent = name;
+  $('heading').textContent = tr(name, ...values);
   // Every console names a place, so its mark needs no extra argument.
   const [place] = [...entries, ...Object.entries(lunarStops)].find(([, spot]) => spot.name === name) ?? [];
   $('place').replaceChildren(glyph(place) ?? emblem);
@@ -301,7 +302,7 @@ function map() {
     renderLunarChart(content, { player, yaw, target, near, jump, reduced });
     return;
   }
-  openPanel('Deck map. ' + found.size + ' of 4 logs found', true, 'map');
+  openPanel('Deck map. {0} of 4 logs found', true, 'map', found.size);
   renderChart(content, { player, yaw, target, near, found, breach, jump, reduced });
 }
 function jump(id) {
@@ -332,7 +333,7 @@ function showMemory(play = false, parent = content) {
 function historyEntry({ name, text, key }) {
   const item = document.createElement('li');
   label('b', name, item);
-  label('p', text, item);
+  item.appendChild(document.createElement('p')).textContent = text;
   const replayLine = button('Replay', () => {
     replaying = true;
     try {
@@ -341,7 +342,7 @@ function historyEntry({ name, text, key }) {
     } finally { replaying = false; }
   }, item);
   replayLine.dataset.speaker = name;
-  replayLine.setAttribute('aria-label', 'Replay ' + name + ' · ' + text);
+  replayLine.setAttribute('aria-label', tr('Replay {0} · {1}', name, text));
   return item;
 }
 function radioHistory(parent = content) {
@@ -364,7 +365,7 @@ function appendDecisions(record, entries) {
   for (const entry of entries.slice(displayed)) {
     const row = label('p', '', record);
     label('strong', entry.title + ' ', row);
-    row.append(entry.body);
+    row.append(tr(entry.body));
   }
   record.querySelector('summary span').textContent = String(entries.length);
 }
@@ -609,7 +610,7 @@ function intercom() {
   row.className = 'row';
   button('Offer credential', () => {
     shift.notice('OFFER');
-    status.textContent = 'Vega stopped the handover. Your key also authorizes every other dispatch. Can we open the door without sharing it?';
+    status.textContent = tr('Vega stopped the handover. Your key also authorizes every other dispatch. Can we open the door without sharing it?');
     audio.cue('deny');
     say('key');
   }, row);
@@ -633,8 +634,8 @@ function updateLunar() {
   guideKey = null;
   const [stage, goal, detail] = orders[phase];
   hud.moon(target, stage);
-  $('goal').textContent = goal;
-  $('detail').textContent = detail;
+  $('goal').textContent = tr(goal);
+  $('detail').textContent = tr(detail);
   $('hud').classList.toggle('danger', incident());
   audio.context(incident(), panel.open);
   dirty = true;
@@ -830,7 +831,7 @@ function use() {
       rover: 'This battery can power the lab in an emergency.',
     }[id]);
     if (id === 'archive') drills();
-    if (target) label('small', 'Next stop  /  ' + stations[target].name);
+    if (target) label('small', 'Next stop  /  {0}', content, tr(stations[target].name));
   }
 }
 
@@ -973,7 +974,7 @@ function unavailable() {
   $('title').dataset.state = 'unavailable';
   $('enter').disabled = true;
   $('watch').disabled = true;
-  $('status').textContent = '3D is unavailable. Try the fixed-view edition or reload with WebGL 2 enabled.';
+  $('status').textContent = tr('3D is unavailable. Try the fixed-view edition or reload with WebGL 2 enabled.');
   $('status').after($('fixed'));
   $('fixed').focus({ preventScroll: true });
 }
@@ -1012,7 +1013,7 @@ async function enter() {
   mode = 'loading';
   $('title').hidden = false;
   $('title').dataset.state = 'loading';
-  $('status').textContent = 'Bringing the observatory online…';
+  $('status').textContent = tr('Bringing the observatory online…');
   $('enter').disabled = $('watch').disabled = true;
   audio.mode('title');
   audio.enable(sound);
@@ -1039,8 +1040,8 @@ function filmFailure() {
   if (mode !== 'film') return;
   filmFailed = true;
   movie.pause();
-  $('hold').textContent = 'Resume';
-  $('cc').textContent = 'Playback unavailable. Choose Begin approach to fly to the station.';
+  $('hold').textContent = tr('Resume');
+  $('cc').textContent = tr('Playback unavailable. Choose Begin approach to fly to the station.');
 }
 function playMovie() {
   try {
@@ -1066,13 +1067,13 @@ $('watch').onclick = () => {
   playMovie();
 };
 $('hold').onclick = () => filmFailed || movie.paused ? playMovie() : movie.pause();
-movie.onplay = () => { $('hold').textContent = 'Pause'; };
-movie.onpause = () => { $('hold').textContent = 'Resume'; };
+movie.onplay = () => { $('hold').textContent = tr('Pause'); };
+movie.onpause = () => { $('hold').textContent = tr('Resume'); };
 function updateCaptions() {
   if (mode !== 'film' || filmFailed) return;
   const t = movie.currentTime;
   $('cinema').style.setProperty('--played', t / (movie.duration || 110));
-  $('cc').textContent = captions.find(([start, end]) => t >= start && t < end)?.[2] ?? '';
+  $('cc').textContent = tr(captions.find(([start, end]) => t >= start && t < end)?.[2] ?? '');
 }
 movie.ontimeupdate = updateCaptions;
 movie.onplaying = () => {

@@ -12,9 +12,10 @@ export function report(key, doc = document) {
   return mark;
 }
 
-// Swap standalone report letters for their marks and leave the words alone.
+// A report letter can touch a CJK particle or Cyrillic word. Keep it plain
+// inside Latin words (including accented letters) and identifiers.
 export function splitReports(text) {
-  return text.split(/\b([ABC])\b/).filter(Boolean);
+  return text.split(/(?<![\p{Script=Latin}\d_])([ABC])(?![\p{Script=Latin}\d_])/u).filter(Boolean);
 }
 export function marked(text) {
   return splitReports(text).map(part => keys.includes(part) ? report(part) : part);

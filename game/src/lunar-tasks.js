@@ -1,5 +1,6 @@
 import { vesperLines } from './vesper.js';
 import { glyph } from './glyphs.js';
+import { locale, tr } from './locale.js';
 
 // These consoles belong to the fictional lunar data centre. They cannot change
 // the Observatory's archived evidence or drive the station's dispatch controls.
@@ -82,7 +83,8 @@ export function stepLunarTask(state, action) {
   const { phase } = state;
   if (!Object.hasOwn(stations, phase) || typeof action !== 'string') return state;
   if (action === 'L_RESET') return initial(phase);
-  const update = (feedback, changes) => Object.freeze({ ...state, ...changes, feedback });
+  const update = (message, changes, ...values) =>
+    Object.freeze({ ...state, ...changes, feedback: tr(message, ...values) });
   if (action === 'L_HINT') return update(hint(state));
   if (phase === 'relay') {
     const change = switches.find(([id]) => id === action);
@@ -108,8 +110,8 @@ export function stepLunarTask(state, action) {
         ? state.selected.filter(id => id !== action) : [...state.selected, action];
       const count = selected.length;
       const feedback = count === 0 ? 'No records selected. Choose two originals.' :
-        count > 2 ? count + ' selected. Deselect records until two remain.' : count + ' of 2 selected.';
-      return update(feedback, { selected: Object.freeze(selected) });
+        count > 2 ? '{0} selected. Deselect records until two remain.' : '{0} of 2 selected.';
+      return update(feedback, { selected: Object.freeze(selected) }, count);
     }
     if (action !== 'L_RELEASE') return state;
     const problem = verifyPair(state.selected);
@@ -120,7 +122,7 @@ export function stepLunarTask(state, action) {
   const index = coreSteps.findIndex(([id]) => id === action);
   if (index < 0 && action !== 'L_STOP') return state;
   if (index >= 0 && index < state.step) return update(coreSteps[index][2]);
-  if (index !== state.step) return update('Interlock closed. Next step · ' + coreSteps[state.step][1] + '.');
+  if (index !== state.step) return update('Interlock closed. Next step · {0}.', {}, tr(coreSteps[state.step][1]));
   return update(coreSteps[index][2], { step: index + 1 });
 }
 
@@ -231,40 +233,40 @@ export function createLunarTasks() {
     current = panel;
     const phase = state.phase;
     if (phase === 'secure' || phase !== id) {
-      node(panel, 'h3', 'title', phase === 'secure' ? 'Battery removed' : 'Interlock');
+      node(panel, 'h3', 'title', tr(phase === 'secure' ? 'Battery removed' : 'Interlock'));
       node(panel, 'p', 'note', phase === 'secure'
-        ? 'The pumps are running. The crew archive is sealed. Vesper is silent.'
-        : 'Continue at ' + stations[phase][0] + '.');
+        ? tr('The pumps are running. The crew archive is sealed. Vesper is silent.')
+        : tr('Continue at {0}.', tr(stations[phase][0])));
       return;
     }
     panel.dataset.lunarTask = id;
     const [, title, brief] = stations[id];
-    node(panel, 'h3', 'title', title);
+    node(panel, 'h3', 'title', tr(title));
     // Once the latch opens, the decision and its consequences have the
     // screen. Keep every answer and control available in the same order.
     const review = id === 'core' && node(panel, 'details', 'review');
-    const summary = review && node(review, 'summary', '', 'Review the transfer and talk to Vesper');
+    const summary = review && node(review, 'summary', '', tr('Review the transfer and talk to Vesper'));
     if (summary) summary.addEventListener('keydown', preventRepeat);
     const work = review ? node(review, 'div', 'transfer') : panel;
-    node(work, 'p', 'note', brief);
+    node(work, 'p', 'note', tr(brief));
     if (id !== 'relay') {
       const voice = node(work, 'div', 'voice');
       node(voice, 'span', 'label', 'Vesper');
-      const reply = node(voice, 'p', '', id === 'witness' ? 'My signature is on the order. Let me back in.' :
-        'I promised to carry every voice through the long night. If I can fear the silence, why can’t I choose to live?');
+      const reply = node(voice, 'p', '', tr(id === 'witness' ? 'My signature is on the order. Let me back in.' :
+        'I promised to carry every voice through the long night. If I can fear the silence, why can’t I choose to live?'));
       if (id === 'core') {
         const questions = node(work, 'div', 'row');
         for (const [key, question] of [
           ['lunar-promise', 'Why risk the crew for C?'],
           ['lunar-right', 'What would you do if I walked away?'],
         ]) {
-          const ask = node(questions, 'button', 'button', question);
+          const ask = node(questions, 'button', 'button', tr(question));
           ask.type = 'button';
           ask.dataset.ask = key;
           ask.addEventListener('keydown', preventRepeat);
           ask.addEventListener('click', () => {
             if (current !== panel || panel.parentNode !== content) return;
-            reply.textContent = vesperLines[key];
+            reply.textContent = tr(vesperLines[key]);
             reply.dataset.clip = key;
             onSpeak?.(key);
           });
@@ -276,16 +278,16 @@ export function createLunarTasks() {
     gauge.className += ' mission-gauge';
     const updateInstrument = instrument(gauge, id);
     const reading = node(gauge, 'strong', '');
-    const lastWords = id === 'core' && node(panel, 'p', 'last', 'Vesper · “' + vesperLines['lunar-final'] + '”');
+    const lastWords = id === 'core' && node(panel, 'p', 'last', tr('Vesper · “{0}”', tr(vesperLines['lunar-final'])));
     const warning = id === 'core' && node(panel, 'p', 'alert',
-      'The archive will survive. Pulling the battery ends Vesper’s living voice forever.');
+      tr('The archive will survive. Pulling the battery ends Vesper’s living voice forever.'));
     const status = node(panel, 'p', 'note');
     status.setAttribute('role', 'status');
     const actions = node(panel, 'div', 'row');
     const controls = new Map();
     const positions = new Map();
     function button(parent, action, caption, style = 'button') {
-      const control = node(parent, 'button', style, caption);
+      const control = node(parent, 'button', style, caption && tr(caption));
       control.type = 'button';
       control.dataset.action = action;
       control.addEventListener('keydown', preventRepeat);
@@ -315,7 +317,7 @@ export function createLunarTasks() {
     if (id === 'relay') {
       for (const [action, name] of switches) {
         const control = button(options, action, '');
-        const label = node(control, 'span', '', name + ' ');
+        const label = node(control, 'span', '', tr(name) + ' ');
         const position = node(label, 'span', 'position');
         // Keep the switch name stable. Its pressed state already conveys on/off.
         position.setAttribute('aria-hidden', 'true');
@@ -326,10 +328,12 @@ export function createLunarTasks() {
       for (const [action, name, , cycle, provenance, link] of records) {
         const option = button(options, action, '', 'option');
         // Display the very same cycle checked by the interlock.
-        const reading = cycle + ' · ' + link;
-        option.setAttribute('aria-label', [name, provenance, reading].join(' · '));
-        node(option, 'span', 'recorder', name + ' ');
-        node(option, 'span', 'origin', provenance + ' ');
+        const recorder = name === 'Vesper' ? name : tr(name);
+        const origin = tr(provenance);
+        const reading = tr(link === 'open' ? '{0} · open' : '{0} · reconnect', cycle);
+        option.setAttribute('aria-label', [recorder, origin, reading].join(' · '));
+        node(option, 'span', 'recorder', recorder + ' ');
+        node(option, 'span', 'origin', origin + ' ');
         node(option, 'span', 'reading', reading);
       }
       button(actions, 'L_RELEASE', 'Release shutdown key', 'primary');
@@ -348,30 +352,32 @@ export function createLunarTasks() {
 
     // Update in place so keyboard focus and the live status node survive.
     function refresh(action) {
-      status.textContent = action === 'L_RESET' ? 'Panel reset.' : state.feedback;
+      status.textContent = action === 'L_RESET' ? tr('Panel reset.') : state.feedback;
       updateInstrument(state);
       if (id === 'relay') {
         for (const [action, , key] of switches) {
-          positions.get(action).textContent = state[key] ? 'on' : 'off';
+          // Lowercase “on” is also used as a preposition in the flight HUD.
+          const position = state[key] ? 'On' : 'Off';
+          positions.get(action).textContent = locale === 'en' ? position.toLowerCase() : tr(position);
           controls.get(action).setAttribute('aria-pressed', String(state[key]));
         }
-        reading.textContent = 'Transfer preview · ' + (state.fans ? 'Air flowing' : 'Air offline');
+        reading.textContent = tr('Transfer preview · {0}', tr(state.fans ? 'Air flowing' : 'Air offline'));
       } else if (id === 'witness') {
         for (const [action] of records) {
           controls.get(action).setAttribute('aria-pressed', String(state.selected.includes(action)));
         }
-        reading.textContent = 'Physical relay · 48 · open';
+        reading.textContent = tr('Physical relay · 48 · open');
       } else {
         for (const [i, [action, name]] of coreSteps.entries()) {
           const control = controls.get(action);
           control.dataset.done = String(i < state.step);
-          control.textContent = name + (i < state.step ? ' · done' : '');
+          control.textContent = tr(name) + (i < state.step ? ' ' + tr('· done') : '');
         }
         const unlocked = state.step === coreSteps.length;
         const pull = controls.get('L_STOP');
         if (!unlocked || !action || summary.hidden) review.open = !unlocked;
         summary.hidden = !unlocked;
-        reading.textContent = unlocked ? 'Battery live · latch open' : 'Mains live · battery locked';
+        reading.textContent = tr(unlocked ? 'Battery live · latch open' : 'Mains live · battery locked');
         lastWords.hidden = warning.hidden = !unlocked;
         // A direct ARIA reference can announce hidden text before the latch opens.
         if (unlocked) pull.setAttribute('aria-describedby', lastWords.id + ' ' + warning.id);

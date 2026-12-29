@@ -1,6 +1,7 @@
 // Fittings shared by the recorder, orrery, pumps and rover. Every size is in
 // metres, and every device faces +z in its own frame.
 import * as THREE from 'three';
+import { locale, tr } from './locale.js';
 import { keyBezel } from './key-bezel.js';
 import { frieze } from './girih.js';
 
@@ -31,6 +32,11 @@ export const flank = (side, x, y, z) => new THREE.Matrix4().makeRotationY(side *
 
 const font = (size, weight = 600) => `${weight} ${size.toFixed(1)}px Outfit, system-ui, sans-serif`;
 
+// The same captions appear in the wiring puzzle. Only the engraving is uppercase.
+const legends = {
+  BATTERY: 'battery', LAB: 'Lab', 'BACKUP POWER': 'Backup power', 'ENGAGE POWER': 'Engage power',
+};
+
 // One printed sheet holds every label of a prop. The cells are fixed, so a face
 // that loads late repaints them without moving any geometry.
 export function createSheet(width, height) {
@@ -42,11 +48,21 @@ export function createSheet(width, height) {
     art[name] = [x / width, 1 - (y + h) / height, (x + w) / width, 1 - y / height, w / em, h / em];
     cells.push([x, y, w, h, draw]);
   }
-  function text(value, x, y, size, colour, { align = 'center', weight = 600, tracking = .08 } = {}) {
+  function text(value, x, y, size, colour, { align = 'center', weight = 600, tracking = .08, room = 2 * x } = {}) {
     ctx.font = font(size, weight);
-    ctx.letterSpacing = tracking * size + 'px';
     ctx.textAlign = align;
     ctx.fillStyle = colour;
+    // Keep the atlas cells and UVs in their original positions. Paint the
+    // translation within the existing cell, leaving room for vowel marks.
+    if (locale !== 'en') {
+      const caption = tr(legends[value] ?? value).toLocaleUpperCase(locale);
+      ctx.letterSpacing = '0px';
+      ctx.textBaseline = 'middle';
+      ctx.direction = locale === 'ar' ? 'rtl' : 'ltr';
+      ctx.fillText(caption, x, y, room - 4);
+      return;
+    }
+    ctx.letterSpacing = tracking * size + 'px';
     ctx.fillText(value, x + (align === 'center' ? tracking * size / 2 : 0), y + size * .35);
     ctx.letterSpacing = '0px';
   }
@@ -57,7 +73,8 @@ export function createSheet(width, height) {
       const left = name[0] === '<', value = left ? name.slice(1) : name;
       const w = Math.ceil(value.length * EM * .82 + 16);
       if (x + w > width) { x = 0; y += 54; }
-      cell(name, x, y, w, 48, () => text(value, left ? 0 : w / 2, 24, EM, colour, { align: left ? 'left' : 'center' }), EM);
+      cell(name, x, y, w, 48, () => text(value, left ? 0 : w / 2, 24, EM, colour,
+        { align: left ? 'left' : 'center', room: w }), EM);
       x += w + 6;
     }
   }

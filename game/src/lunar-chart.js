@@ -3,6 +3,7 @@ import { lunarSunDirection } from './lunar-light.js';
 import { horizonSlopes } from './lunar-bake.js';
 import { domeProfile, westSites, eastSites, collectorBank, collectorYaw, collectorPitch } from './lunar-site.js';
 import { lens, fit, pen, limbPlate, stars, spark, openChart } from './chart.js';
+import { tr } from './locale.js';
 
 const { PI, sin, cos, round, min, max } = Math;
 const TAU = 2 * PI;
@@ -16,15 +17,26 @@ const circuits = Object.freeze({
 });
 export const lunarOrder = Object.freeze(Object.keys(circuits));
 
+// Keep the account in English for callers inspecting the route. Only the
+// interactive chart formats progress in the pilot's language.
+function progress(order, previous) {
+  return `Step\u00a0${order}\u00a0of\u00a0${lunarOrder.length}.` + (previous ? ` It comes after ${previous}.` : '');
+}
+
+function chartProgress(order, previous) {
+  return tr('Step\u00a0{0}\u00a0of\u00a0{1}.', order, lunarOrder.length) +
+    (previous ? tr(' It comes after {0}.', tr(previous)) : '');
+}
+
 // Without a target every console is finished.
-export function lunarAccount(id, { target, near }) {
+export function lunarAccount(id, { target, near }, describe = progress) {
   const step = lunarOrder.indexOf(id), phase = lunarOrder.indexOf(target);
   const state = step === phase ? 'target' : phase < 0 || step < phase ? 'done' : 'later';
   const status = { target: 'Objective', done: circuits[id].completed, later: 'Pending' }[state];
-  const before = state === 'later' ? ` It comes after ${lunarStops[lunarOrder[step - 1]].name}.` : '';
+  const previous = state === 'later' ? lunarStops[lunarOrder[step - 1]].name : '';
   const here = id === near;
   return { state, order: step + 1, status: status + (here ? ', you are here' : ''), kind: status, what: circuits[id].what,
-    go: here ? 'You are here.' : 'Choose it to go there.', now: `Step\u00a0${step + 1}\u00a0of\u00a0${lunarOrder.length}.` + before };
+    go: here ? 'You are here.' : 'Choose it to go there.', now: describe(step + 1, previous) };
 }
 
 // The regolith falls away behind the domes, a little past the first of them.
@@ -513,7 +525,7 @@ function moonDeck(now, target) {
 export function renderLunarChart(content, { player, yaw, target, near, jump, reduced }) {
   const places = lunarOrder.map(id => {
     const { fx, fz } = lunarStops[id];
-    return { ...lunarAccount(id, { target, near }), id, name: lunarStops[id].name, stop: lunarStops[id],
+    return { ...lunarAccount(id, { target, near }, chartProgress), id, name: lunarStops[id].name, stop: lunarStops[id],
       foot: [fx, fz - 1.15, rackTop], disabled: false, current: id === target };
   });
   openChart(content, {

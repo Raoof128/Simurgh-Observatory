@@ -3,6 +3,7 @@ import { mergeGeometries, toCreasedNormals } from 'three/addons/utils/BufferGeom
 import { keyBezel } from './key-bezel.js';
 import { frieze } from './girih.js';
 import { CONTACT, DONE, glowAt, strokeAt } from './hands.js';
+import { locale, tr } from './locale.js';
 
 const TAU = Math.PI * 2;
 const { sin, cos } = Math;
@@ -86,6 +87,8 @@ function makeRelief() {
 }
 
 const font = (size, weight = 600) => `${weight} ${size.toFixed(1)}px Outfit, system-ui, sans-serif`;
+// Extra tracking can break joining and conjuncts in the fallback fonts.
+const spacing = (size, tracking) => (locale === 'ar' || locale === 'hi' ? 0 : tracking * size) + 'px';
 // Canvas text ignores a face that is still loading, so draw again once it is in.
 function lettered(draw) {
   draw();
@@ -142,23 +145,29 @@ function printPage(ctx) {
     draw(w, h);
     ctx.restore();
   };
-  const text = (value, x, y, size, color, align = 'left', weight = 600, tracking = 0) => {
+  const text = (value, x, y, size, color, { align = 'left', weight = 600, tracking = 0, room } = {}) => {
     ctx.font = font(size, weight);
-    ctx.letterSpacing = tracking * size + 'px';
+    ctx.letterSpacing = spacing(size, tracking);
     ctx.textAlign = align;
     ctx.fillStyle = color;
-    ctx.fillText(value, x, y);
+    if (room && locale !== 'en') ctx.fillText(value, x, y, room);
+    else ctx.fillText(value, x, y);
     ctx.letterSpacing = '0px';
   };
-  for (const name of words) at(name, (w, h) => text(name, w / 2, h / 2 + EM * .35, EM, paint.ivory, 'center', 600, .08));
+  // Keep the English texture cells and UVs fixed. Only the ink changes.
+  for (const name of words) at(name, (w, h) => {
+    if (locale !== 'en') ctx.textBaseline = 'middle';
+    const y = h / 2 + (locale === 'en' ? EM * .35 : 0);
+    text(tr(name), w / 2, y, EM, paint.ivory, { align: 'center', tracking: .08, room: w - 12 });
+  });
   at('order', (w, h) => {
-    text('ORDER', 34, h * .62, 34, paint.ink, 'left', 700, .1);
+    text(tr('ORDER'), 34, h * .62, 34, paint.ink, { weight: 700, tracking: .1, room: 164 });
     ctx.fillStyle = '#8b8069';
     for (const x of [214, 618]) ctx.fillRect(x, 16, 2, h - 32);
     badge(ctx, 'A', 280, h / 2, 60, paint.ink);
-    text('cancelled', 334, h * .65, 48, paint.ink);
+    text(tr('cancelled'), 334, h * .65, 48, paint.ink, { room: 266 });
     badge(ctx, 'B', 684, h / 2, 60, paint.ink);
-    text('approved', 738, h * .65, 48, paint.ink);
+    text(tr('approved'), 738, h * .65, 48, paint.ink, { room: w - 754 });
   });
   at('girih', (w, h) => {
     const unit = w / KNOTS;
@@ -174,9 +183,9 @@ function printPage(ctx) {
     }
   });
   for (const letter of ['A', 'B']) {
-    at('letter ' + letter, (w, h) => text(letter, w / 2, h * .77, 76, paint.ink, 'center', 700));
+    at('letter ' + letter, (w, h) => text(letter, w / 2, h * .77, 76, paint.ink, { align: 'center', weight: 700 }));
     at('report ' + letter, (w, h) => {
-      text('REPORT', 26, 50, 28, paint.ink, 'left', 700, .1);
+      text(tr('REPORT'), 26, 50, 28, paint.ink, { weight: 700, tracking: .1, room: w - 52 });
       ctx.fillStyle = '#8b8069';
       ctx.fillRect(26, 66, w - 52, 3);
       badge(ctx, letter, 84, 148, 112, paint.ink);
@@ -490,7 +499,7 @@ function makeDisplay(width, height, pixels) {
     ctx.textAlign = align;
     ctx.fillStyle = color;
     ctx.font = font(size, weight);
-    ctx.letterSpacing = tracking * size + 'px';
+    ctx.letterSpacing = spacing(size, tracking);
     const long = ctx.measureText(value)?.width ?? 0;
     if (long > room) {
       ctx.letterSpacing = '0px';
@@ -506,11 +515,12 @@ function makeDisplay(width, height, pixels) {
   }
   // Saved evidence is a solid plate with one cut corner. A rehearsal is an open
   // rounded outline. No record is only words.
-  function tag(value, x, y, size, accent) {
-    if (value === 'NO RECORD OPEN') return void print(value, x, y + size * .36, size, '#87a0ad', { tracking: .06 });
+  function tag(value, x, y, size, accent, room) {
+    const label = tr(value);
+    if (value === 'NO RECORD OPEN') return void print(label, x, y + size * .36, size, '#87a0ad', { tracking: .06, room });
     ctx.font = font(size, 700);
-    ctx.letterSpacing = size * .06 + 'px';
-    const long = (ctx.measureText(value)?.width ?? 0) + size * 1.1, half = size * .82;
+    ctx.letterSpacing = spacing(size, .06);
+    const long = Math.min(room, (ctx.measureText(label)?.width ?? 0) + size * 1.1), half = size * .82;
     ctx.beginPath();
     if (value === 'SAVED RECORD') {
       ctx.moveTo(x, y - half);
@@ -527,7 +537,8 @@ function makeDisplay(width, height, pixels) {
       ctx.lineWidth = 3;
       ctx.stroke();
     }
-    print(value, x + size * .55, y + size * .36, size, value === 'SAVED RECORD' ? paint.ink : accent, { weight: 700, tracking: .06 });
+    print(label, x + size * .55, y + size * .36, size, value === 'SAVED RECORD' ? paint.ink : accent,
+      { weight: 700, tracking: .06, room: room - size * 1.1 });
   }
   // A leading report letter becomes its badge.
   function phrase(value, x, y, size, color, room) {
@@ -541,7 +552,7 @@ function makeDisplay(width, height, pixels) {
       ctx.stroke();
     }
     const shift = letter || value === 'FREE' ? size * 1.36 : 0;
-    print(rest, x + shift, y, size, color, { room: room - shift });
+    print(rest === '×1' ? rest : tr(rest), x + shift, y, size, color, { room: room - shift });
   }
 
   function draw({ title, tag: mark, line, note, lanes, lit }, main, active) {
@@ -549,7 +560,7 @@ function makeDisplay(width, height, pixels) {
     ctx.fillStyle = paint.glass;
     ctx.fillRect(0, 0, w, h);
     ctx.fillStyle = paint.line;
-    const split = main ? 474 : 420, first = split + 44;
+    const split = main ? 474 : 420, first = split + 44, room = split - edge - 16;
     ctx.fillRect(split, edge, 2, h - 2 * edge);
     // The bottom edge points to the physical star key. Its shoulders span
     // the socket, even on the two smaller consoles.
@@ -571,27 +582,27 @@ function makeDisplay(width, height, pixels) {
       ctx.fill();
     }
     if (main) {
-      print(title, edge, h / 2 - 12, 66, paint.white, { tracking: .04 });
-      tag(mark, edge, h / 2 + 46, 40, accent);
-      print(line, first, note ? h / 2 - 4 : h / 2 + 33, note ? 84 : 94, accent, { room: w - first - edge });
+      print(tr(title), edge, h / 2 - 12, 66, paint.white, { tracking: .04, room });
+      tag(mark, edge, h / 2 + 46, 40, accent, room);
+      print(tr(line), first, note ? h / 2 - 4 : h / 2 + 33, note ? 84 : 94, accent, { room: w - first - edge });
       if (note) phrase(note, first, h / 2 + 66, 54, paint.white, w - first - edge);
       texture.needsUpdate = true;
       return;
     }
-    print(title, edge, edge + 44, 62, paint.white, { tracking: .04 });
-    tag(mark, edge, h - edge - 26, 32, accent);
+    print(tr(title), edge, edge + 44, 62, paint.white, { tracking: .04, room });
+    tag(mark, edge, h - edge - 26, 32, accent, room);
     if (lanes) {
-      print(note, edge, h / 2 + 18, 38, accent, { tracking: .05 });
+      print(tr(note), edge, h / 2 + 18, 38, accent, { tracking: .05, room });
       const long = (w - first - edge - 40) / 2;
       lanes.forEach(({ label, value }, i) => {
         const x = first + i * (long + 40), [side, seq] = label.split(/\s+/);
-        print(side, x, edge + 38, 38, paint.ice, { tracking: .05 });
+        print(tr(side), x, edge + 38, 38, paint.ice, { tracking: .05, room: long - seq.length * 38 * .62 - 12 });
         figures(seq, x + long, edge + 38, 38, paint.ice);
         ctx.fillStyle = paint.line;
         ctx.fillRect(x, edge + 62, long, 2);
         phrase(value, x, h - edge - 16, 82, paint.white, long);
       });
-    } else print(line, first, h / 2 + 30, 86, accent, { room: w - first - edge });
+    } else print(tr(line), first, h / 2 + 30, 86, accent, { room: w - first - edge });
     texture.needsUpdate = true;
   }
   return { mesh, draw };

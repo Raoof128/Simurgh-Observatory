@@ -1,6 +1,7 @@
 import { stations, available, objective } from './stations.js';
 import { logs } from './logs.js';
 import { glyph } from './glyphs.js';
+import { tr } from './locale.js';
 
 const { PI, sin, cos, hypot, min, max, round } = Math;
 const TAU = 2 * PI;
@@ -502,7 +503,12 @@ function dart(parent) {
 
 const arrows = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] };
 
-export function openChart(content, { kind, view, art, places, player, yaw, first, key, reduced, jump }) {
+export function openChart(content, { kind, view, art, places: stops, player, yaw, first, key, reduced, jump }) {
+  // Each chart supplies its own formatted progress line. Share the remaining
+  // translations between the button descriptions and the selected place.
+  const places = stops.map(place => ({
+    ...place, name: tr(place.name), kind: tr(place.kind), what: tr(place.what), go: tr(place.go),
+  }));
   const chart = document.createElement('div');
   chart.className = 'chart ' + kind + '-chart' + (reduced ? ' still' : '');
   const stage = add(chart, 'div', 'chart-stage');
@@ -510,7 +516,7 @@ export function openChart(content, { kind, view, art, places, player, yaw, first
   const plan = layers[2], drawing = add(plan, 'div', 'chart-drawing');
   const marks = add(plan, 'div', 'chart-places'), over = add(plan, 'div', 'chart-over');
   const detail = add(chart, 'section', 'chart-detail');
-  detail.setAttribute('aria-label', 'Selected place');
+  detail.setAttribute('aria-label', tr('Selected place'));
   const emblem = add(detail, 'span', 'chart-emblem'), title = add(detail, 'h3', '');
   const status = add(detail, 'p', 'chart-status'), words = add(detail, 'p', 'chart-what'), go = add(detail, 'p', 'chart-go');
   const legend = add(chart, 'ul', 'chart-key');
@@ -519,7 +525,7 @@ export function openChart(content, { kind, view, art, places, player, yaw, first
     if (shape === 'you') dart(item);
     else if (shape === 'read' || shape === 'waiting') page(item, shape);
     else if (shape) plate(item, shape);
-    item.append(text);
+    item.append(tr(text));
   }
 
   const buttons = new Map(), byId = new Map(places.map(place => [place.id, place]));
@@ -574,9 +580,11 @@ export function openChart(content, { kind, view, art, places, player, yaw, first
     if (place.order) add(mark, 'b', 'chart-order', place.order + ' ');
     const name = add(item, 'span', 'chart-name', place.name);
     name.append(' ');
-    const [status, ...rest] = place.status.split(', ');
-    const note = add(name, 'small', place.quiet ? 'quiet' : '', status);
-    if (rest.length) add(note, 'span', 'chart-aside', ', ' + rest.join(', '));
+    // The current-location aside can collapse independently on narrow maps.
+    // Split the source, since other languages use different punctuation.
+    const [status, aside] = place.status.split(', ');
+    const note = add(name, 'small', place.quiet ? 'quiet' : '', tr(status));
+    if (aside) add(note, 'span', 'chart-aside', tr(', ' + aside));
     item.addEventListener('click', () => jump(place.id));
     item.addEventListener('focus', () => {
       held = place.id;
@@ -691,7 +699,7 @@ export function renderChart(content, { player, yaw, target, near, found, breach,
   const crowded = player.x > 2.5 && player.z > seam && player.z < 2.5;
   const places = deckOrder.map(id => {
     const facts = account(id, pilot), [x, z] = flags[id];
-    return { ...facts, id, name: stations[id].name, stop: stations[id], foot: seats[id] && [x, z, seats[id]],
+    return { ...facts, id, name: stations[id].name, now: tr(facts.now), stop: stations[id], foot: seats[id] && [x, z, seats[id]],
       disabled: facts.state === 'sealed', quiet: !facts.state, side: id === 'main' && crowded ? 'port' : undefined };
   });
   const key = [['you', 'You'], ['target', 'Objective'], ['waiting', 'Flight log'], ['read', 'Log read']];

@@ -21,6 +21,8 @@
   <link rel="stylesheet" href="game/lunar-chart.css">
   <link rel="stylesheet" href="game/chart.css">
   <link rel="stylesheet" href="game/survey.css">
+  <link rel="stylesheet" href="game/languages.css">
+  <script defer src="plan/prototype/languages.js"></script>
   <script defer src="plan/prototype/model.js"></script>
   <script defer src="plan/evidence/record.js"></script>
   <script defer src="plan/prototype/archive.js"></script>
@@ -40,11 +42,19 @@
   <main id="title">
     <div class="title-art" aria-hidden="true"><div class="title-view"><div class="painting"></div><div id="wings"></div></div></div>
     <div class="title-tools">
+      <label id="language-picker" hidden>
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+          <circle cx="12" cy="12" r="9.25"/><ellipse cx="12" cy="12" rx="4.3" ry="9.25"/>
+          <path d="M3 9h18M3 15h18"/>
+        </svg>
+        <span></span>
+        <select id="language" aria-label="Game language"></select>
+      </label>
       <button data-sound>Sound on</button>
       <a id="fixed" href="plan/prototype/index.html">Fixed-view edition</a>
     </div>
     <div class="title-body">
-      <h1 aria-label="Simurgh"><span>SIM</span><span>U</span><span>RGH</span></h1>
+      <h1 dir="ltr" aria-label="Simurgh"><span>SIM</span><span>U</span><span>RGH</span></h1>
       <div class="title-row">
         <div class="title-story">
           <p class="subtitle">The Last Slot</p>

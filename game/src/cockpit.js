@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { locale, tr } from './locale.js';
 import { compassSeat } from './key-bezel.js';
 import { MARKERS } from './approach.js';
 import { lunarSunDirection } from './lunar-light.js';
@@ -874,7 +875,7 @@ function dialSheet() {
   const size = 512, canvas = document.createElement('canvas');
   canvas.width = canvas.height = size * 2;
   const ctx = canvas.getContext('2d');
-  if (!ctx) throw new Error('Cockpit instruments require Canvas 2D.');
+  if (!ctx) throw new Error(tr('Cockpit instruments require Canvas 2D.'));
   function ramp(inner, outer, stops, x = 0, y = 0) {
     const fill = ctx.createRadialGradient(x, y, inner, 0, 0, outer);
     stops.forEach(([at, colour]) => fill.addColorStop(at, colour));
@@ -943,7 +944,9 @@ function dialSheet() {
       }
       ctx.fillStyle = '#e0ad66';
       ctx.font = '600 30px ui-monospace, Menlo, monospace';
-      ctx.fillText(kind === 'brake' ? 'BRK %' : 'G', 0, 128);
+      // Keep the brake caption between the 0 and 100 tick labels.
+      if (kind === 'brake' && locale !== 'en') ctx.fillText(tr('BRK %'), 0, 128, 108);
+      else ctx.fillText(kind === 'brake' ? 'BRK %' : 'G', 0, 128);
     }
     ctx.restore();
   }

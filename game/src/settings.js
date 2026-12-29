@@ -1,5 +1,6 @@
 import { createMixer, channels } from './mixer.js';
 import { lead, part } from './rack.js';
+import { tr } from './locale.js';
 
 // What the pilot prefers, kept on this computer only. It never holds a word
 // about the shift itself: no progress, no answers, no recordings, no time.
@@ -80,18 +81,18 @@ export function createPreferences({
 let serial = 0;
 function option(parent, name) {
   const row = part('div', 'opt', '', parent), id = 'opt-' + ++serial;
-  part('strong', '', name, row).id = id;
+  part('strong', '', tr(name), row).id = id;
   return { row, id };
 }
 function group(parent, name) {
   const set = part('section', 'set', '', parent), id = 'set-' + ++serial;
   const top = part('div', 'set-top', '', set);
-  part('h4', '', name, top).id = id;
+  part('h4', '', tr(name), top).id = id;
   set.setAttribute('aria-labelledby', id);
   return { set, top };
 }
 function press(parent, name, act, text = '') {
-  const el = part('button', name, text, parent);
+  const el = part('button', name, text && tr(text), parent);
   el.type = 'button';
   el.addEventListener('click', act);
   return el;
@@ -101,23 +102,24 @@ function press(parent, name, act, text = '') {
 function lever(parent, name, said, words, high, flip) {
   const el = press(parent, 'lever', () => { flip(); show(); });
   // The full name reads “Motion · Full”. The words beside it already say “Motion”.
-  if (said) part('span', 'said', name + ' · ', el);
+  const prefix = tr(name) + ' · ';
+  if (said) part('span', 'said', prefix, el);
   const state = part('span', '', '', el);
   function show() {
     el.dataset.on = String(high());
-    state.textContent = (said ? '' : name + ' · ') + words[high() ? 0 : 1];
+    state.textContent = (said ? '' : prefix) + tr(words[high() ? 0 : 1]);
   }
   show();
   return el;
 }
 function explain(parent, text, el) {
-  const note = part('p', 'note', text, parent);
+  const note = part('p', 'note', tr(text), parent);
   note.id = 'note-' + ++serial;
   el.setAttribute('aria-describedby', note.id);
 }
 // The whole row is the switch, so it stays easy to hit in a compact list.
 function toggle(parent, name, on, flip) {
-  const el = press(parent, 'lever', () => { flip(); show(); }), title = part('span', '', name, el);
+  const el = press(parent, 'lever', () => { flip(); show(); }), title = part('span', '', tr(name), el);
   const state = part('span', 'state', '', el);
   title.id = 'opt-' + ++serial;
   el.setAttribute('role', 'switch');
@@ -125,7 +127,7 @@ function toggle(parent, name, on, flip) {
   function show() {
     el.dataset.on = String(on());
     el.setAttribute('aria-checked', String(on()));
-    state.textContent = on() ? 'On' : 'Off';
+    state.textContent = tr(on() ? 'On' : 'Off');
   }
   show();
   return el;
@@ -148,7 +150,7 @@ function caps(parent, names) {
     const cap = part('kbd', '', name, parent);
     if (own(arrows, name)) {
       cap.setAttribute('role', 'img');
-      cap.setAttribute('aria-label', arrows[name]);
+      cap.setAttribute('aria-label', tr(arrows[name]));
     }
   }
 }
@@ -157,15 +159,15 @@ function keyChart(parent) {
   for (const [names, text] of [[['W', 'A', 'S', 'D'], 'Walk'], [['↑', '←', '↓', '→'], 'Look, or move the mouse']]) {
     const pair = part('div', '', '', clusters);
     caps(part('dt', 'cluster', '', pair), names);
-    part('dd', '', text, pair);
+    part('dd', '', tr(text), pair);
   }
   const list = part('dl', 'keys', '', parent);
   for (const [names, text] of keys) {
     const pair = part('div', '', '', list);
     caps(part('dt', '', '', pair), names);
-    part('dd', '', text, pair);
+    part('dd', '', tr(text), pair);
   }
-  part('p', 'note touch-note', 'On a touchscreen, hold the arrow buttons to walk and swipe the view to look.', parent);
+  part('p', 'note touch-note', tr('On a touchscreen, hold the arrow buttons to walk and swipe the view to look.'), parent);
 }
 
 // The settings cover the display they change, so a sample of it stands here: the
@@ -220,10 +222,10 @@ function preview(parent, room) {
 export function renderSettings(content, { prefs, audio, sound, resume, restart, detail, motion, room, survey }) {
   const screen = part('div', 'folio settings', '', content);
   const { words, actions } = lead(screen, {
-    title: 'Shift paused', detail: 'Your progress lasts until you restart or reload.',
+    title: tr('Shift paused'), detail: tr('Your progress lasts until you restart or reload.'),
   });
   // It stands with the title, so it is in view at every size without a scroll.
-  part('p', 'fine', 'Fictional incident. Vega and Vesper use scripted dialogue and synthetic voices. Replay their messages in the Log under Radio history.', words);
+  part('p', 'fine', tr('Fictional incident. Vega and Vesper use scripted dialogue and synthetic voices. Replay their messages in the Log under Radio history.'), words);
   press(actions, 'prime', resume, 'Resume');
   if (survey) press(actions, '', survey, 'Survey lens').setAttribute('aria-keyshortcuts', 'P');
   press(actions, '', restart, 'Restart…');
@@ -247,7 +249,7 @@ export function renderSettings(content, { prefs, audio, sound, resume, restart, 
   const move = group(left, 'Motion');
   // Keep the stored choice intact while the system temporarily overrides it.
   move.set.dataset.motion = '';
-  part('p', 'system-motion', 'Reduced motion is on in your device settings.', move.set);
+  part('p', 'system-motion', tr('Reduced motion is on in your device settings.'), move.set);
   explain(move.set, 'Reduced stops drift, sway and banking.',
     lever(move.top, 'Motion', true, ['Full', 'Reduced'], () => !motion.requested(), motion.toggle));
 
@@ -255,7 +257,7 @@ export function renderSettings(content, { prefs, audio, sound, resume, restart, 
   view.sample = preview(face, room);
   const { refresh } = view.sample;
   const sizes = part('fieldset', 'sizes', '', face);
-  part('legend', '', 'Interface size', sizes);
+  part('legend', '', tr('Interface size'), sizes);
   for (const scale of scales) {
     const label = part('label', '', '', sizes), dot = part('input', '', '', label);
     dot.type = 'radio';

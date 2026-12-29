@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { locale, tr } from './locale.js';
 import { createFinish, createRig, galleryLight, paint, paints } from './vega.js';
 
 const { clamp, damp, lerp, smoothstep } = THREE.MathUtils;
@@ -224,9 +225,10 @@ function noticeMaterial() {
     ctx.font = '600 78px Outfit, Arial, sans-serif';
     ctx.fillText('VESPER', 186, 136, 540);
     ctx.fillStyle = '#dccfb4';
-    ctx.letterSpacing = '4px';
+    // Keep the wordmark fixed, but leave joined scripts unspaced on the notice.
+    ctx.letterSpacing = locale === 'en' ? '4px' : '0px';
     ctx.font = '600 106px Outfit, Arial, sans-serif';
-    ctx.fillText('LAB SEALED', 46, 266, 676);
+    ctx.fillText(tr('Lab sealed').toLocaleUpperCase(locale), 46, 266, 676);
     map.needsUpdate = true;
   }
   draw();

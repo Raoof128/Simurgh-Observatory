@@ -4,6 +4,7 @@
 
 ## Unreleased
 
+- **Languages.** Choose a language with the globe on either title screen. Spanish, Simplified Chinese, Hindi, Arabic, Brazilian Portuguese, French, German, Japanese, Korean and Russian join English. The offline files include translated controls, instruments, puzzle clues, captions and endings.
 - **Survey lens.** Press **P** on foot or choose **Pause → Survey lens**. Look around, zoom up to 4× and save a local PNG with or without Vega. Closing the lens restores your original heading.
 - **Lunar landscape.** Laser heights from Taurus–Littrow and the Apennines shape the ridges. The approach follows stepped cliffs into a basin of ejecta fans, impact pits and fractured basalt. The two skies now draw on the [NASA maps](THIRD_PARTY.md#lunar-imagery-and-topography).
 - **Base hardware.** The dish, pressure shelters, service drums and vehicle lock have distinct supports and fittings. The ramp now carries tread plates. Sunlight falls across the landings, and recessed fittings retain their shading on Low.

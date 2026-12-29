@@ -30,6 +30,14 @@ Test before rebuilding. The suite compares the checked-in bundle and its licence
 
 The game source uses ES modules. The fixed-view model also supports CommonJS tests and loads as a classic script in the browser. Keep the module declaration scoped to `game/src`. Both editions depend on files in `plan`. Keep the directory intact when distributing the game.
 
+## Editing a translation
+
+Both editions load the same [offline language pack](../plan/prototype/languages.js). Edit the [catalogs](../game/locales/) and rebuild with `npm run build`. The [compiler](../tools/build-languages.mjs) matches the English messages in `en.json` against the keys of each translation. It rejects missing or extra entries and checks the placeholders.
+
+Use complete messages. For dynamic text, call `tr('Step {0} of {1}', step, total)` when displaying the value. Translations can reorder the numbered fields. Keep stable identifiers in game state and preserve recorded evidence verbatim. Insert translated text with text nodes or canvas drawing commands. The [language menu](../game/src/language-menu.js) translates static labels before either controller starts.
+
+Open either entry point with `?lang=ar` for Arabic or `?lang=pt-BR` for Brazilian Portuguese. The URL takes priority over the saved setting. A fresh profile falls back to English. Test both the title and the cockpit after changing a label. Some labels are drawn on 3D surfaces when the scene loads.
+
 ## Rebuilding the star key
 
 The standard build uses the checked-in [sector mesh](../game/src/detent-mesh.js). To change its geometry, install Marmor 0.8.0 and edit the [bezel profile](../tools/atelier/detent.marmor). Run these commands from the repository root.
@@ -95,12 +103,15 @@ python tests/checkpoint.py
 python tests/campaign.py
 python tests/campaign.py --voiced
 python tests/campaign.py --width 390 --height 844 --reduced
+python tests/campaign.py --lang ar --width 390 --height 844 --reduced
+python tests/fixed_languages.py
 ```
 
 - **Route** exercises both lockdowns, the evidence filing, all three station outcomes and four recordings. Try `--low` or `--width 390 --height 844` separately.
 - **Landing** deliberately misses the first approach, retries with manual steering and verifies the aircraft is locked.
 - **Checkpoint** covers film recovery, system motion preferences, Vega’s clue and the map at 150% text size.
 - **Campaign** flies both assisted approaches, checks the lunar interlocks and restarts after shutdown. The voiced run checks playback events and speaker order. The narrow run emulates touch.
+- **Fixed languages** plays all three fixed-view outcomes at desktop and phone widths in every language. Use `--locale ja --viewport phone` to repeat one case.
 
 On macOS, add `--metal` to the Chromium route and campaign commands to request hardware rendering. The landing test selects Metal automatically on macOS. To repeat the station route in other engines, omit `--metal` and run the following commands.
 
@@ -138,7 +149,7 @@ Choose a new directory for each review. To refresh the named captures and report
 ## Release checklist
 
 1. Check a clean checkout with `npm ci` and `npm test`. Inspect failures and skips. The [GitHub workflow](../.github/workflows/checks.yml) covers Node tests and bundle reproduction. Browser and studio checks run separately.
-2. Run `npm run build` and `git diff --exit-code -- game/dist`. Investigate any difference before distributing the bundle.
+2. Run `npm run build` and `git diff --exit-code -- game/dist plan/prototype/languages.js`. Investigate any difference before distributing the bundle.
 3. Run the browser tests from the extracted candidate. Check the title, both editions, manual docking, keyboard controls, muted and voiced campaigns, all station outcomes and restart.
 4. Verify the ZIP contains the full folder, assets, recorded evidence and notices. Exclude development dependencies, local environments and test output.
 5. Check release notes and download links against the intended tag. Record which browser engines and physical devices were tested. Touch emulation, audio events and automated focus checks alone cannot establish the experience on a phone, with headphones or with a screen reader.

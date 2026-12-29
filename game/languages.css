@@ -1,0 +1,130 @@
+/* Native picker, with a globe so the menu stays recognizable in any script. */
+#title .title-tools #language-picker {
+  position:relative; margin-inline-end:auto; gap:.52em; cursor:pointer;
+  color:var(--paper); min-height:44px; min-width:44px; justify-content:center
+}
+#language-picker svg {color:var(--gold); flex:none}
+#language-picker::after {
+  content:""; width:.4em; height:.4em; border:solid currentColor; border-width:0 1.5px 1.5px 0;
+  transform:translateY(-.12em) rotate(45deg); margin-inline-end:.3em
+}
+#language {
+  position:absolute; inset:0; width:100%; height:100%; opacity:0; cursor:pointer;
+  font:400 max(16px,1rem)/1.4 system-ui,sans-serif; color-scheme:dark
+}
+#language-picker:focus-within {outline:2px solid var(--ice); outline-offset:3px}
+#language-picker:hover span {color:var(--gold)}
+#title[data-state="loading"] #language-picker {visibility:hidden}
+html:not(:lang(en)) #intro {text-wrap:pretty}
+html:not(:lang(en)) .subtitle {line-height:1.12; overflow-wrap:anywhere}
+html:not(:lang(en)) :is(#enter,#watch,#tools button,#views button,#fixed) {
+  min-width:0; overflow-wrap:anywhere; text-wrap:balance
+}
+html:not(:lang(en)) #tools button {line-height:1.15}
+html:not(:lang(en)) :is(.radio span, #detail, #goal, #panel h2) {overflow-wrap:anywhere}
+html:lang(hi) :is(#title button, #tools button, #views button, #goal, #panel h2) {line-height:1.45}
+html:is(:lang(zh),:lang(ko),:lang(ja)) :is(.subtitle,#goal,#detail,.radio span) {line-height:1.4}
+html[dir="rtl"] #title h1 {justify-self:center}
+html[dir="rtl"] #title .title-row {text-align:start}
+html[dir="rtl"] #title #enter .title-sign {transform:scaleX(-1)}
+html[dir="rtl"] #title .title-tools {direction:ltr}
+html[dir="rtl"] #title .title-tools > * {direction:rtl}
+html[dir="rtl"] #title #language-picker {margin-inline:0 auto}
+html[dir="rtl"] #title #watch small {unicode-bidi:isolate; direction:ltr}
+@media (max-width:760px) {
+  #title .title-tools #language-picker {gap:.45em; margin-inline-end:0}
+  #language-picker span {display:none}
+  #title .title-tools {gap:clamp(.4rem,2vw,1.2rem)}
+  #title .title-tools > :is(a,button) {line-height:1.24; white-space:normal; min-width:0}
+  #title .title-tools button::before {flex-shrink:0}
+  #title .title-tools > :is(a,button) {font-size:clamp(.9rem,4vw,1rem)}
+  #title .title-tools a {text-align:end}
+  html:not(:lang(en)) .subtitle {font-size:min(8vw,2.4rem)}
+}
+@media (max-height:500px) and (orientation:landscape) {
+  html:not(:lang(en)) .subtitle {font-size:1.65rem}
+  html:not(:lang(en)) #intro {font-size:1rem}
+}
+/* Arabic prose inherits the document direction. Physical axes, instrument
+   readings and evidence keep the order used by the controls and recordings. */
+html[dir="rtl"] :is(.folio, .mission-console, .mission-option, .breach-panel),
+html[dir="rtl"] .breach-panel button.breach-record,
+html[dir="rtl"] .switches .lever {text-align:start}
+html[dir="rtl"] :is(#hud, #panel, #replay, #briefing) :is(kbd, .report, svg text) {
+  direction:ltr; unicode-bidi:isolate
+}
+html[dir="rtl"] :is(#goal, #heading, #slab strong, .mission-title, .lead h3, .breach-heading),
+html[dir="rtl"] #briefing .brief-heading {letter-spacing:normal; line-height:1.25}
+html[dir="rtl"] .radio b {unicode-bidi:isolate}
+html[dir="rtl"] .radio b::before {margin-inline:0 .55em}
+html[dir="rtl"] #panel #close,
+html[dir="rtl"] #briefing .brief-steps,
+html[dir="rtl"] .ledger summary span {margin-inline:auto 0}
+
+/* The narrow HUD reserves space on the right for the tools and on the
+   left for the thumb pad. Never mirror steering, the tape or either map. */
+html[dir="rtl"] :is(#hud .mast, #hud .field, #bearing, #pad, .flight-meter,
+  .flight-pad, .chart, .lens-strip > div) {direction:ltr}
+html[dir="rtl"] :is(#tools, #mission, #radio, #slab, #bottom, #slot,
+  .flight-course, .flight-call, .flight-gauge > span, .lens-strip .prime,
+  .chart-name, .chart-key, .chart-detail) {direction:rtl}
+html[dir="rtl"] :is(.flight-gauge b, #waypoint b, .chart-order) {unicode-bidi:isolate}
+html[dir="rtl"] #skip span {display:inline-block; transform:scaleX(-1)}
+html[dir="rtl"] #briefing :is(.brief-controls, .brief-steps) {direction:ltr}
+html[dir="rtl"] #briefing .brief-order {
+  padding-inline:.8em 0; border-left:0; border-inline-start:1px solid var(--gold)
+}
+
+/* The open journal page uses the selected tile's physical left offset.
+   Keep the recordings in sequence even when they wrap to a second row. */
+html[dir="rtl"] :is(.rack-row, .held, .cluster, .keys dt, .sizes,
+  .audio-mixer input, .audio-mixer label span) {direction:ltr}
+html[dir="rtl"] :is(.rack-row .entry-name, .rack-row .page,
+  .discovery .held span:last-child, .sizes legend) {direction:rtl; text-align:start}
+html[dir="rtl"] details.entry b::after {margin-inline:.55em 0}
+html[dir="rtl"] .lead .hint::before {transform:rotate(-135deg)}
+html[dir="rtl"] .switches .state {margin-inline:auto 0}
+html[dir="rtl"] .lever::before {direction:ltr}
+html[dir="rtl"] .lever:not([role="switch"])::before {margin-left:auto; margin-right:0}
+@container (width >= 34rem) {
+  html[dir="rtl"] .rack-top .note {margin-inline:auto 0}
+}
+html[dir="rtl"] .audio-mixer summary::after {margin-inline:auto .4rem}
+html[dir="rtl"] .audio-mixer[open] summary {margin-inline:0 6rem}
+html[dir="rtl"] .audio-mixer button {right:auto; inset-inline-end:0}
+
+/* Tile 0 is west of tile 1. The physical leads and arrow-key increments
+   require the same west-to-east order in every language. */
+html[dir="rtl"] :is(.breach-rack, .breach-grid, .breach-time, .breach-scope) {direction:ltr}
+html[dir="rtl"] .breach-scope {text-align:left}
+html[dir="rtl"] .breach-rack strong {overflow-wrap:anywhere}
+html[dir="rtl"] [data-lunar-task="relay"] .mission-row:has([aria-pressed]),
+html[dir="rtl"] [data-lunar-task="core"] .mission-row:has([data-done]) {direction:ltr}
+html[dir="rtl"] [data-lunar-task="relay"] [aria-pressed] > span,
+html[dir="rtl"] [data-lunar-task="core"] .mission-row:has([data-done]) button {direction:rtl}
+
+/* Left host, cutaway, right host. Preserve the slot-to-inbox arrow, the
+   early-to-late controls and the back/step keys even in the folded trace. */
+html[dir="rtl"] :is(.mission-bench, .mission-pair, .mission-meters, .mission-receipts .mission-option,
+  .mission-timings, .mission-steps, .mission-console[data-scene="trace"]) {direction:ltr}
+html[dir="rtl"] .mission-pair > :is(.mission-card, .mission-option),
+html[dir="rtl"] [data-scene="trace"] > :is(.mission-note, .mission-stamp, details),
+html[dir="rtl"] :is(.mission-verdict, .mission-stopped, .mission-events, .mission-slot,
+  .mission-receipt, .mission-steps > *, .mission-timings > *, .mission-receipts .mission-option > span) {
+  direction:rtl
+}
+html[dir="rtl"] :is(.mission-raw, .mission-policy, .mission-log, .mission-seq,
+  .mission-receipt[data-final="true"] strong, [data-scene="pair"] .mission-value) {
+  direction:ltr; unicode-bidi:isolate
+}
+html[dir="rtl"] .mission-stamp span::before {left:auto; inset-inline-start:-.75em}
+html[dir="rtl"] .mission-receipts .mission-option span + span {
+  padding-inline:0 .8em; border-inline:0; border-inline-end:1px solid #7fa9b880
+}
+@container (width < 18rem) {
+  html[dir="rtl"] .mission-receipts .mission-option span + span {padding-inline:0; border:0}
+}
+/* The final panel sits over the left-hand shade, clear of the battery cradle. */
+@media (min-width:75rem) and (min-height:43rem) and (min-aspect-ratio:3/2) {
+  html[dir="rtl"] dialog.compact:has([data-lunar-end]) {margin-inline:auto var(--inset)}
+}

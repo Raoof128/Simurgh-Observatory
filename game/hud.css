@@ -168,6 +168,12 @@
 /* A landscape notch can push the controls inward past the usual margin. */
 [data-fit~="mid"] #bearing {width:calc(100vw - max(35rem,2*var(--inset) + 30.4rem))}
 
+/* The compass is centred in the viewport, so reserve the same margin at
+   either end until the layout puts the control strip on its own row. */
+#hud:not([data-fit~="tall"],[data-fit~="tight"]) #bearing {
+  max-width:calc(100% - 2 * (var(--inset) + var(--controls-width, 0px) + .8rem))
+}
+
 /* Spend the space between labels on their hit areas when keycaps are absent. */
 :is([data-fit~="pad"],[data-fit~="mid"]) #tools {
   gap:.5rem; padding:0 .6rem;
@@ -254,7 +260,9 @@
   .field {grid-template:"mission radio radio" auto "mission slab slab" auto "mission . ." 1fr "pad . slot" auto "pad . use" var(--key)/minmax(0,16rem) minmax(0,1fr) auto}
   #pad {--pad:52px}
 }
-[data-fit~="tight"] #bearing {width:auto; margin:0; left:calc(var(--inset) + 2.9rem); right:calc(var(--inset) + 15.2rem)}
+[data-fit~="tight"] #bearing {width:auto; margin:0; left:calc(var(--inset) + 2.9rem); right:calc(var(--inset) + max(15.2rem, var(--controls-width, 0px) + .7rem))}
+/* The insignia is hidden on short screens. Give its space to the compass. */
+[data-fit~="tight"][data-fit~="tiny"] #bearing {left:var(--inset)}
 [data-fit~="slim"] {
   .insignia,#mark {display:none}
   .mast {justify-content:center}

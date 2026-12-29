@@ -1,3 +1,5 @@
+import { tr } from './locale.js';
+
 export const channels = Object.freeze({ voice: 'Voice', music: 'Music', effects: 'Effects', ambience: 'Ambience' });
 
 // The settings are rebuilt each time. Read the session mix without changing
@@ -8,13 +10,13 @@ export function createMixer(parent, audio, changed) {
   mixer.className = 'audio-mixer';
   mixer.open = true;
   const summary = document.createElement('summary');
-  summary.textContent = 'Levels';
+  summary.textContent = tr('Levels');
   mixer.append(summary);
 
   const reset = document.createElement('button');
   reset.type = 'button';
-  reset.textContent = 'Reset';
-  reset.setAttribute('aria-label', 'Reset audio levels');
+  reset.textContent = tr('Reset');
+  reset.setAttribute('aria-label', tr('Reset audio levels'));
 
   for (const [key, name] of Object.entries(channels)) {
     const label = document.createElement('label');
@@ -57,7 +59,7 @@ export function createMixer(parent, audio, changed) {
       apply();
       pending = false;
     });
-    label.append(name, slider, reading);
+    label.append(tr(name), slider, reading);
     mixer.append(label);
   }
   reset.addEventListener('click', () => changed?.(audio.levels()));

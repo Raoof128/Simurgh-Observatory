@@ -9,8 +9,10 @@ A first-person mystery aboard an orbital observatory. Control cancelled a report
 ## Play offline
 
 1. Extract the **entire ZIP**. Keep the `game` and `plan` folders beside `index.html`.
-2. Open `index.html` in a desktop browser with WebGL 2. Select **Fly to the Observatory**.
+2. Open `index.html` in a desktop browser with WebGL 2. Choose your language using the globe on the title screen, then select **Fly to the Observatory**.
 3. Choose **Flight assist** for automatic docking or **Begin approach** to fly manually. After docking, enter the station and meet Vega at the Main console.
+
+Both editions in this folder offer English, Spanish, Simplified Chinese, Hindi, Arabic, Brazilian Portuguese, French, German, Japanese, Korean and Russian. Voices are in English with translated captions. The published v1.0.0 download predates the language menu.
 
 Use **WASD** to walk, **E** to interact and **M** for the map. Press **V** to face your next objective. The [player guide](docs/PLAYER-GUIDE.md) covers both flights, mouse and touch controls, accessibility settings and a separate spoiler walkthrough.
 

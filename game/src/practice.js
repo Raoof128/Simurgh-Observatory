@@ -1,5 +1,6 @@
 import { createRelay } from './relay.js';
 import { marked } from './report.js';
+import { tr } from './locale.js';
 
 // The journal and the physical archive open the same in-memory exercise.
 // There is deliberately no reference to the mission dispatcher or saved cases.
@@ -10,17 +11,18 @@ const questions = {
   late: 'How do you protect the crew after launch?',
 };
 
-function part(tag, style, text = '') {
+// Keep the relay's snapshots in English for the receipt checks and sound cues.
+function part(tag, style, text = '', ...values) {
   const element = document.createElement(tag);
   if (style) element.className = 'mission-' + style;
-  element.textContent = text;
+  element.textContent = text ? tr(text, ...values) : '';
   return element;
 }
 
 function readout(name, value, detail) {
   const card = part('div', 'card');
   const reading = part('strong', 'value');
-  reading.append(...marked(value));
+  reading.append(...marked(tr(value)));
   card.append(part('span', 'label', name), reading, part('p', 'note', detail));
   return card;
 }
@@ -128,7 +130,7 @@ export function createPractice({ content, openPanel, journal, cue }) {
       history.append(part('summary', '', 'Dispatch record'));
       for (const entry of state.entries) history.append(part('p', 'note', entry));
       if (previous.has(state.id)) {
-        history.append(part('p', 'note', 'Previous attempt · ' + previous.get(state.id)));
+        history.append(part('p', 'note', 'Previous attempt · {0}', tr(previous.get(state.id))));
       }
       root.append(history);
       if (update) {

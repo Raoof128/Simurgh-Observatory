@@ -138,3 +138,33 @@ dialog button {margin:6px 10px 6px 0}
 .tracking #frame {z-index:-1}
 .tracking #frame #world {z-index:auto}
 .tracking header {position:relative;z-index:1}
+
+#language-picker {
+  display:inline-flex; align-items:center; gap:.5em; color:var(--gold);
+  position:relative; justify-content:center; min-width:44px; min-height:44px; cursor:pointer
+}
+#language-picker[hidden] {display:none}
+#language-picker:focus-within {outline:3px solid var(--ice); outline-offset:2px}
+#language {
+  position:absolute; inset:0; width:100%; height:100%; opacity:0; cursor:pointer;
+  font:400 max(16px,1rem)/1.4 system-ui,sans-serif; color-scheme:dark
+}
+html:not(:lang(en)) :is(#actions button, nav button, #goal, #copy, #data, #filmbar button) {
+  overflow-wrap:anywhere; min-width:0
+}
+html[dir="rtl"] :is(.wordmark,.eyebrow,#goal) {letter-spacing:normal; line-height:1.35}
+html[dir="rtl"] .wordmark b {border:0; padding-inline:0}
+html[dir="rtl"] :is(.timings, .tracking #data, #trays, kbd) {direction:ltr}
+html[dir="rtl"] .tracking #data > * {direction:rtl}
+@media (max-width:900px) {
+  #language-picker span {display:none}
+  nav:has(#language-picker:not([hidden])) {flex-wrap:wrap}
+  html:not(:lang(en)) nav kbd {display:none}
+}
+
+@media (max-width:480px) {
+  nav:has(#language-picker:not([hidden])) {gap:3px; flex-wrap:nowrap}
+  nav:has(#language-picker:not([hidden])) :is(button,#sound) {
+    padding-inline:4px; text-wrap:balance; font-size:.94rem; line-height:1.2
+  }
+}

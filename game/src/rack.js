@@ -1,4 +1,5 @@
 import { glyph } from './glyphs.js';
+import { tr } from './locale.js';
 import { logs } from './logs.js';
 import { stations, available } from './stations.js';
 
@@ -89,8 +90,8 @@ export function page({ id, title, body }, level = 'h4') {
   const mark = glyph(id);
   mark.classList.add('page-mark');
   sheet.append(mark);
-  part(level, '', title, sheet);
-  part('p', '', body, sheet);
+  part(level, '', tr(title), sheet);
+  part('p', '', tr(body), sheet);
   return sheet;
 }
 
@@ -102,7 +103,7 @@ export function discovery(parent, { id, found, still }) {
   sheet.firstChild.replaceWith(tile(id, true));
   const tally = part('div', 'held', '', sheet);
   for (const other of order) tally.append(tile(other, found.has(other)));
-  part('span', '', found.size + ' of ' + order.length + ' flight recordings', tally);
+  part('span', '', tr('{0} of {1} flight recordings', found.size, order.length), tally);
   parent.append(sheet);
 }
 
@@ -111,20 +112,22 @@ export function rack(parent, { found, breach, away, open, find, still }) {
   shelf.classList.toggle('still', still);
   shelf.setAttribute('aria-labelledby', 'rack-name');
   const top = part('div', 'rack-top', '', shelf);
-  part('h3', '', 'Flight recordings', top).id = 'rack-name';
-  part('span', 'tally', found.size + ' OF ' + order.length, top);
+  part('h3', '', tr('Flight recordings'), top).id = 'rack-name';
+  part('span', 'tally', tr('{0} OF {1}', found.size, order.length), top);
   const row = part('div', 'rack-row', '', shelf);
   for (const item of recordings(found, breach, away)) {
-    const { id, name } = item;
+    const { id } = item;
+    const name = tr(item.name);
     if (!item.found) {
+      const where = tr(item.where);
       const place = part(item.reachable ? 'button' : 'div', 'entry empty', '', row);
       place.append(tile(id, false));
       const words = part('span', 'entry-name', '', place);
       part('b', '', name, words);
-      part('span', '', item.where, words);
+      part('span', '', where, words);
       if (item.reachable) {
         place.type = 'button';
-        place.setAttribute('aria-label', name + '. Not found yet. ' + item.where + '. Show on the map');
+        place.setAttribute('aria-label', tr('{0}. Not found yet. {1}. Show on the map', name, where));
         place.addEventListener('click', () => find(id));
       }
       continue;
@@ -133,7 +136,7 @@ export function rack(parent, { found, breach, away, open, find, still }) {
     const summary = part('summary', '', '', entry);
     summary.append(tile(id, true));
     const words = part('span', 'entry-name', '', summary);
-    part('b', '', item.title, words);
+    part('b', '', tr(item.title), words);
     part('span', '', name, words);
     entry.append(page(item));
     entry.open = id === open;
@@ -144,7 +147,7 @@ export function rack(parent, { found, breach, away, open, find, still }) {
       for (const other of row.querySelectorAll('details[open]')) if (other !== entry) other.open = false;
     });
   }
-  if (row.querySelector('button')) part('p', 'note', 'Choose an empty place to see it on the map', top);
+  if (row.querySelector('button')) part('p', 'note', tr('Choose an empty place to see it on the map'), top);
   return shelf;
 }
 

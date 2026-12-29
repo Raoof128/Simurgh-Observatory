@@ -2,9 +2,11 @@
 
 Run python3 tests/campaign.py --metal on macOS after building the game.
 Add --width 390 --height 844 --reduced to exercise the touch layout.
+Add --lang fr to run the same route against the French translations.
 """
 
 import argparse
+import json
 import re
 import time
 from pathlib import Path
@@ -15,9 +17,29 @@ from audio import LISTEN
 from route import ENTRY, TIMEOUT_MS
 
 DOCK_TIMEOUT_MS = 100_000
+LANGUAGES = ("en", "es", "zh-Hans", "hi", "ar", "pt-BR", "fr", "de", "ja", "ko", "ru")
 
 
-def exercise(page: Page, touch: bool, voiced: bool) -> None:
+def campaign_text(lang: str) -> dict[str, str]:
+    """Use the source catalog so a missing or stale bundled translation fails."""
+    if lang not in LANGUAGES:
+        raise ValueError(f"Unsupported language: {lang}")
+    path = ENTRY.parent / "game" / "locales" / f"{lang}.json"
+    try:
+        messages = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError) as error:
+        raise ValueError(f"Cannot read campaign translations from {path}") from error
+    if lang == "en" and isinstance(messages, list):
+        messages = {source: source for source in messages}
+    if not isinstance(messages, dict) or not all(
+        isinstance(value, str) and value.strip() for value in messages.values()
+    ):
+        raise ValueError(f"Invalid campaign translations in {path}")
+    return messages
+
+
+def exercise(page: Page, touch: bool, voiced: bool, lang: str = "en") -> None:
+    text = campaign_text(lang)
     panel = page.locator("#panel")
     content = panel.locator("#content")
     briefing = page.locator("#briefing")
@@ -46,7 +68,9 @@ def exercise(page: Page, touch: bool, voiced: bool) -> None:
     def first_lockdown() -> None:
         radio = page.locator("#radio")
         expect(radio.locator("b")).to_have_text("Vesper")
-        expect(radio.locator("span")).to_contain_text("Just for one door.")
+        expect(radio.locator("span")).to_have_text(
+            text["I’ve sealed the lab. Lend me your key, pilot. Just for one door."]
+        )
         if not voiced:
             silent()
             return
@@ -65,9 +89,11 @@ def exercise(page: Page, touch: bool, voiced: bool) -> None:
         verify_voice("one-door")
         assert page.evaluate("mediaProbe.lockEndedFirst"), "Vega cut off Vesper"
         expect(radio.locator("b")).to_have_text("Vega")
-        expect(radio.locator("span")).to_contain_text("That key opens every gate.")
+        expect(radio.locator("span")).to_have_text(text["One door? That key opens every gate."])
         verify_voice("blocked")
-        expect(radio.locator("span")).to_contain_text("orange flight recorder")
+        expect(radio.locator("span")).to_have_text(
+            text["Find the orange flight recorder on the port wall."]
+        )
         print("Vesper finished the lockdown call before Vega replied", flush=True)
 
     def silent() -> None:
@@ -91,8 +117,10 @@ def exercise(page: Page, touch: bool, voiced: bool) -> None:
 
         proceed = flight.locator('[data-flight="continue"]')
         distance = flight.locator(".flight-data strong").first
+        # The range gauge paints its number and localized unit separately.
+        initial_range = f"139 {text['m']}"
         cockpit_only("ready")
-        expect(distance).to_have_text("139 m")
+        expect(distance).to_have_text(initial_range)
         expect(flight.locator('[data-flight="start"]')).to_be_enabled()
         page.keyboard.press("Escape")
         cockpit_only("ready")
@@ -100,7 +128,7 @@ def exercise(page: Page, touch: bool, voiced: bool) -> None:
         cockpit_only("flying")
         # Keep the normal flight simulation active. No private game hooks,
         # forced landings, clock changes or shortcuts to the next chapter.
-        expect(distance).not_to_have_text("139 m")
+        expect(distance).not_to_have_text(initial_range)
         # Space belongs to the focused button, even with the brake shortcut.
         pause = flight.locator('[data-flight="pause"]')
         pause.press("Space")
@@ -118,7 +146,7 @@ def exercise(page: Page, touch: bool, voiced: bool) -> None:
         cockpit_only("flying")
         expect(proceed).to_be_visible(timeout=DOCK_TIMEOUT_MS)
         cockpit_only("docked")
-        expect(distance).to_have_text("0 m")
+        expect(distance).to_have_text(f"0 {text['m']}")
         page.keyboard.press("Escape")
         cockpit_only("docked")
         silent()
@@ -133,17 +161,18 @@ def exercise(page: Page, touch: bool, voiced: bool) -> None:
             return
         if touch:
             activate(page.locator("#pause"))
-            activate(panel.get_by_role("button", name="Survey lens"))
+            activate(panel.get_by_role("button", name=text["Survey lens"], exact=True))
         else:
             page.keyboard.press("p")
         expect(panel).to_have_attribute("data-view", "survey")
         expect(page.locator("#hud")).to_be_hidden()
         strip = panel.locator(".lens-strip")
-        activate(strip.get_by_role("button", name="Zoom in"))
+        activate(strip.get_by_role("button", name=text["Zoom in"], exact=True))
         page.keyboard.press("ArrowRight")
-        expect(strip.get_by_role("button", name="Reset view")).to_have_text("1.5×")
+        reset = text["Reset view, zoom {0}"].replace("{0}", "1.5×")
+        expect(strip.get_by_role("button", name=reset, exact=True)).to_have_text("1.5×")
         with page.expect_download() as request:
-            activate(strip.get_by_role("button", name="Save PNG"))
+            activate(strip.get_by_role("button", name=text["Save PNG"], exact=True))
         still = request.value
         assert still.suggested_filename == f"Simurgh-{name}.png"
         with still.path().open("rb") as picture:
@@ -207,14 +236,21 @@ def exercise(page: Page, touch: bool, voiced: bool) -> None:
 
     def locked_aircraft() -> None:
         visit("plane")
-        expect(content).to_contain_text(re.compile(r"\blocked\b", re.IGNORECASE))
+        expect(content).to_contain_text(
+            text["Departure locked. Complete the dispatch handover at Main to clear the lunar flight."]
+        )
         expect(content.locator("#fly")).to_have_count(0)
         expect(flight).to_be_hidden()
         page.keyboard.press("Escape")
         expect(panel).to_be_hidden()
 
     page.add_init_script(LISTEN)
-    page.goto(ENTRY.as_uri(), wait_until="domcontentloaded")
+    page.goto(f"{ENTRY.as_uri()}?lang={lang}", wait_until="domcontentloaded")
+    expect(page.locator("html")).to_have_attribute("lang", lang)
+    expect(page.locator("html")).to_have_attribute("dir", "rtl" if lang == "ar" else "ltr")
+    expect(page.locator("#language")).to_have_value(lang)
+    expect(page).to_have_title(text["Simurgh · The Last Slot"])
+    expect(enter).to_have_text(text["Fly to the Observatory"])
     if not voiced:
         activate(sound)
     expect(sound).to_have_attribute("aria-pressed", str(voiced).lower())
@@ -237,7 +273,9 @@ def exercise(page: Page, touch: bool, voiced: bool) -> None:
     visit("recorder")
     verify_voice("station-recorder")
     expect(panel.locator("#comms b")).to_have_text("Vesper")
-    expect(panel.locator("#comms span")).to_contain_text("The last signature is mine.")
+    expect(panel.locator("#comms span")).to_have_text(
+        text["The last signature is mine. Someone had to say yes."]
+    )
     activate(content.locator('[data-record="1"]'))
     act("confirm")
     visit("rover")
@@ -274,27 +312,48 @@ def exercise(page: Page, touch: bool, voiced: bool) -> None:
     page.keyboard.press("Escape")
     visit("relay")
     act("L_UPLINK")
-    expect(status).to_contain_text("No supply would remain")
+    expect(status).to_have_text(
+        text["No supply would remain. Connect local power before disconnecting the uplink."]
+    )
     expect(action("L_UPLINK")).to_have_attribute("aria-pressed", "true")
     act("L_LOCAL", "L_UPLINK", "L_RELAY")
     verify_voice("lunar-witness")
     visit("witness")
     act("L_AMBER", "L_ORDER", "L_RELEASE")
-    expect(status).to_contain_text("Vesper signed")
+    expect(status).to_have_text(
+        text[
+            "Vesper signed her own reconnect order. A signature tells us who asked. "
+            "It gives her no authority to reopen the link."
+        ]
+    )
     act("L_ORDER", "L_TEAL", "L_RELEASE")
     verify_voice("lunar-core")
     visit("core")
-    for key, line in (("promise", "eleven minutes"), ("right", "forgiven")):
+    promise = text[
+        "Your sister asked me to bring your mother home. I had eleven minutes of footsteps. "
+        "It was all I could give her."
+    ]
+    right = text[
+        "I was wrong to open the line. Leave it cut. I want to live long enough to be forgiven."
+    ]
+    for key, line in (("promise", promise), ("right", right)):
         activate(content.locator(f'[data-ask="lunar-{key}"]'))
-        expect(content.locator(".mission-voice")).to_contain_text(line)
+        expect(content.locator(".mission-voice p")).to_have_text(line)
         expect(panel.locator("#comms")).to_have_css("clip-path", "inset(50%)")
         verify_voice(f"lunar-{key}")
     stop = action("L_STOP")
     expect(stop).to_be_disabled()
     act("L_PURGE")
-    expect(status).to_contain_text("Erase blocked")
+    expect(status).to_have_text(
+        text[
+            "Erase blocked. This rack holds the crew’s last recollections "
+            "and the evidence of Vesper’s order."
+        ]
+    )
     act("L_TRIP")
-    expect(status).to_contain_text("Interlock closed")
+    expect(status).to_have_text(
+        text["Interlock closed. Next step · {0}."].replace("{0}", text["Seal the log"])
+    )
     expect(stop).to_be_disabled()
     act("L_SEAL", "L_VAULT")
     if touch:
@@ -305,7 +364,10 @@ def exercise(page: Page, touch: bool, voiced: bool) -> None:
         page.keyboard.down("Enter")
         page.keyboard.up("Enter")
     expect(ending).to_be_hidden()
-    expect(content.locator("#lunar-last")).to_contain_text("Your mother")
+    final_line = text["Your mother left a question for you. I was still learning how to answer it."]
+    expect(content.locator("#lunar-last")).to_have_text(
+        text["Vesper · “{0}”"].replace("{0}", final_line)
+    )
     expect(panel.locator("#comms")).to_have_css("clip-path", "inset(50%)")
     verify_voice("lunar-final")
     review = content.locator("details.mission-review")
@@ -316,7 +378,7 @@ def exercise(page: Page, touch: bool, voiced: bool) -> None:
     expect(stop).to_be_enabled()
     activate(summary)
     expect(review).to_have_js_property("open", True)
-    expect(review.locator(".mission-voice")).to_contain_text("forgiven")
+    expect(review.locator(".mission-voice p")).to_have_text(right)
     expect(action("L_TRIP")).to_have_attribute("data-done", "true")
     activate(summary)
     expect(review).to_have_js_property("open", False)
@@ -330,10 +392,13 @@ def exercise(page: Page, touch: bool, voiced: bool) -> None:
     ), "Vesper was still speaking after shutdown"
     page.keyboard.press("Escape")
     open_view(page.locator("#journal"), "l", "log")
-    activate(content.get_by_role("button", name="Read the last message"))
+    activate(content.get_by_role("button", name=text["Read the last message"], exact=True))
     expect(ending).to_be_visible()
+    expect(ending.locator("h3")).to_have_text(text["The question she kept"])
     activate(page.locator("#lunar-restart"))
     expect(enter).to_be_visible()
+    expect(enter).to_have_text(text["Fly to the Observatory"])
+    expect(page.locator("#language")).to_have_value(lang)
     expect(ending).to_be_hidden()
     expect(deck_map).to_be_hidden()
     expect(flight).to_be_hidden()
@@ -364,10 +429,13 @@ def check(browser: Browser, args: argparse.Namespace) -> None:
         page.on("pageerror", lambda error: errors.append(str(error)))
         page.on("websocket", lambda _: errors.append("Unexpected WebSocket in offline campaign"))
         page.on("console", lambda msg: errors.append(msg.text) if msg.type == "error" else None)
-        exercise(page, touch, args.voiced)
+        exercise(page, touch, args.voiced, args.lang)
         if errors:
             raise AssertionError(errors)
-        print(f"Passed offline on Chromium {browser.version} at {args.width} × {args.height}")
+        print(
+            f"Passed offline on Chromium {browser.version} at {args.width} × {args.height} "
+            f"({args.lang})"
+        )
     finally:
         context.close()
 
@@ -375,6 +443,10 @@ def check(browser: Browser, args: argparse.Namespace) -> None:
 def main() -> None:
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("--browser", type=Path)
+    cli.add_argument(
+        "--lang", choices=LANGUAGES, default="en",
+        help="Load the selected language and verify its campaign text (default: en).",
+    )
     cli.add_argument("--metal", action="store_true")
     cli.add_argument(
         "--voiced", action="store_true",

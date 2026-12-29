@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { tr } from './locale.js';
 import { createLunarEnvironment } from './lunar-environment.js';
 import { createSky } from './sky.js';
 import { createCockpit, flightFov } from './cockpit.js';
@@ -104,8 +105,8 @@ function guidance(root, route) {
     parent.append(node);
     return node;
   }
-  root.setAttribute('aria-label', route.name + ' flight controls');
-  const pause = add('button', 'flight-pause', 'Pause');
+  root.setAttribute('aria-label', tr('{0} flight controls', tr(route.name)));
+  const pause = add('button', 'flight-pause', tr('Pause'));
   pause.dataset.flight = 'pause';
   pause.setAttribute('aria-keyshortcuts', 'Escape');
   add('kbd', '', 'Esc', pause);
@@ -115,10 +116,10 @@ function guidance(root, route) {
   // Range and speed read the same way: a figure, a bar with one notch, a call.
   function gauge(name, label, unit, notch) {
     const box = add('div', 'flight-gauge flight-' + name, '', data);
-    add('span', '', label, box);
+    add('span', '', tr(label), box);
     const reading = add('strong', '', '', box);
     const figure = add('b', '', '', reading);
-    reading.append(' ' + unit);
+    reading.append(' ' + tr(unit));
     const track = add('div', 'flight-track', '', box);
     track.setAttribute('aria-hidden', 'true');
     track.style.setProperty('--notch', 100 * notch + '%');
@@ -142,19 +143,19 @@ function guidance(root, route) {
   for (const [key, use] of [['WASD', 'or arrows to steer'], ['Space', 'Hold to brake']]) {
     const hint = add('span', '', '', hints);
     add('kbd', '', key, hint);
-    hint.append(' ' + use);
+    hint.append(' ' + tr(use));
   }
   const pad = add('div', 'flight-pad', '', controls);
   const buttons = [];
   for (const [id, label] of [['up', '↑'], ['left', '←'], ['down', '↓'], ['right', '→'], ['brake', 'Brake']]) {
-    const button = add('button', '', label, id === 'brake' ? controls : pad);
+    const button = add('button', '', id === 'brake' ? tr(label) : label, id === 'brake' ? controls : pad);
     button.dataset.fly = id;
-    button.setAttribute('aria-label', id === 'brake' ? 'Hold to brake' : 'Steer ' + id);
+    button.setAttribute('aria-label', tr(id === 'brake' ? 'Hold to brake' : 'Steer ' + id));
     buttons.push(button);
   }
-  const manual = add('button', 'flight-manual', 'Flight assist is on. ');
+  const manual = add('button', 'flight-manual', tr('Flight assist is on.') + ' ');
   manual.dataset.flight = 'manual';
-  add('b', '', 'Take control', manual);
+  add('b', '', tr('Take control'), manual);
 
   const panel = add('div', 'flight-panel');
   add('div', 'flight-seal', '', panel).setAttribute('aria-hidden', 'true');
@@ -166,7 +167,7 @@ function guidance(root, route) {
   const body = add('p', '', '', message);
   const commands = add('div', 'flight-commands', '', panel);
   const action = add('button', 'prime', '', commands);
-  const assist = add('button', 'flight-assist', 'Flight assist', commands);
+  const assist = add('button', 'flight-assist', tr('Flight assist'), commands);
   assist.dataset.flight = 'assist';
   action.setAttribute('aria-describedby', 'flight-instructions');
   body.id = 'flight-instructions';
@@ -283,12 +284,12 @@ export function createReplay(renderer, environment, audio, onDock, still, destin
   function panel(next, title, message) {
     clearInputs();
     const docked = next === 'docked', paused = next === 'paused';
-    ui.heading.textContent = title;
+    ui.heading.textContent = tr(title);
     ui.body.textContent = message;
     ui.checks.hidden = !docked && next !== 'missed';
     ui.action.dataset.flight = docked ? 'continue' : paused ? 'resume' : 'start';
-    ui.action.textContent = docked ? route.clearance : paused ? 'Resume' :
-      next === 'missed' ? 'Retry approach' : 'Begin approach';
+    ui.action.textContent = tr(docked ? route.clearance : paused ? 'Resume' :
+      next === 'missed' ? 'Retry approach' : 'Begin approach');
     ui.assist.hidden = docked || paused;
     change(next);
     ui.action.focus({ preventScroll: true });
@@ -296,15 +297,15 @@ export function createReplay(renderer, environment, audio, onDock, still, destin
   function pause() {
     if (phase !== 'flying') return;
     panel('paused', 'Approach paused', flight.assisted ?
-      'Flight assist is holding your course. Resume to continue the approach.' : instructions());
+      tr('Flight assist is holding your course. Resume to continue the approach.') : instructions());
     audio.stop();
   }
   function instructions() {
     const touch = matchMedia('(any-pointer: coarse), (max-width: 760px)').matches;
-    const steer = touch ? 'the arrows' : 'WASD or arrows';
-    const brake = touch ? 'Brake' : 'Space';
-    return 'Use ' + steer + ' to centre the wings in the ring. At ' + route.brakeAt +
-      ' m, hold ' + brake + ' to slow to ' + route.limit + ' m/s or less. Flight assist can fly this leg for you.';
+    const prompt = touch ?
+      'Use the arrows to centre the wings in the ring. At {0} m, hold Brake to slow to {1} m/s or less. Flight assist can fly this leg for you.' :
+      'Use WASD or arrows to centre the wings in the ring. At {0} m, hold Space to slow to {1} m/s or less. Flight assist can fly this leg for you.';
+    return tr(prompt, route.brakeAt, route.limit);
   }
   function fly(assisted = false) {
     if (document.hidden || !['ready', 'missed', 'paused'].includes(phase)) return;
@@ -353,30 +354,40 @@ export function createReplay(renderer, environment, audio, onDock, still, destin
     setText(ui.range.figure, String(Math.ceil(f.range)));
     // Round up so a speed just above clearance never reads as safe.
     setText(ui.speed.figure, (Math.ceil(f.speed * 10) / 10).toFixed(1));
-    setText(ui.speed.call, !fix.safe ? 'Limit ' + route.limit + ' m/s' :
-      fix.aligned ? 'Safe to dock' : 'Speed safe');
-    setText(ui.course, fix.course);
-    setText(ui.brake, !capture ? 'Brake at ' + route.brakeAt + ' m' :
-      !f.range ? (fix.safe ? 'Speed safe' : 'Too fast') :
-        f.braking ? (fix.safe ? 'Keep braking' : 'Braking') : 'Hold brake');
+    setText(ui.speed.call, !fix.safe ? tr('Limit {0} m/s', route.limit) :
+      tr(fix.aligned ? 'Safe to dock' : 'Speed safe'));
+    setText(ui.course, tr(fix.course));
+    setText(ui.brake, !capture ? tr('Brake at {0} m', route.brakeAt) :
+      tr(!f.range ? (fix.safe ? 'Speed safe' : 'Too fast') :
+        f.braking ? (fix.safe ? 'Keep braking' : 'Braking') : 'Hold brake'));
     if (phase !== 'flying' || f.range > 0) return;
-    const closing = ui.speed.figure.textContent + ' m/s';
+    const closing = ui.speed.figure.textContent;
+    // The verdict describes where the wings are, opposite the steering cue.
+    const position = fix.aligned ? 'Wings inside the ring' : {
+      left: 'Wings right of the ring', right: 'Wings left of the ring',
+      up: 'Wings below the ring', down: 'Wings above the ring',
+    }[steer];
     for (const [i, [passed, text]] of [
-      [fix.aligned, 'Wings ' + (fix.aligned ? 'inside' :
-        { left: 'right of', right: 'left of', up: 'below', down: 'above' }[steer]) + ' the ring'],
-      [fix.safe, closing + (fix.safe ? ', safe speed' : ', too fast')],
+      [fix.aligned, tr(position)],
+      [fix.safe, tr(fix.safe ? '{0} m/s, safe speed' : '{0} m/s, too fast', closing)],
     ].entries()) {
       ui.verdicts[i].className = passed ? 'pass' : 'fail';
       ui.verdicts[i].textContent = text;
     }
-    const feedback = !fix.aligned && !fix.safe ?
-      'Centre the wings and hold the brake from ' + route.brakeAt + ' m.' :
-      !fix.aligned ? 'Closing speed was safe. Keep the wings inside the ring at docking.' :
-        'You were aligned. Hold the brake from ' + route.brakeAt + ' m until docking.';
+    let feedback;
+    if (fix.docked) {
+      feedback = tr('Clamps locked at {0} m/s.', closing) + ' ' +
+        tr(lunar ? 'Vesper’s control room is on the far side of the pad.' : 'Welcome aboard, pilot.');
+    } else if (fix.aligned) {
+      feedback = tr('You were aligned. Hold the brake from {0} m until docking.', route.brakeAt);
+    } else if (fix.safe) {
+      feedback = tr('Closing speed was safe. Keep the wings inside the ring at docking.');
+    } else {
+      feedback = tr('Centre the wings and hold the brake from {0} m.', route.brakeAt);
+    }
     panel(fix.docked ? 'docked' : 'missed',
       fix.docked ? (lunar ? 'Lunar docking complete' : 'Docking complete') : 'Approach waved off',
-      fix.docked ? 'Clamps locked at ' + closing + '. ' +
-        (lunar ? 'Vesper’s control room is on the far side of the pad.' : 'Welcome aboard, pilot.') : feedback);
+      feedback);
     audio.cue(fix.docked ? 'dock' : 'error');
   }
   function keydown(event) {

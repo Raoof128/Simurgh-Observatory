@@ -4,6 +4,12 @@
 
 Open the top-level `index.html` from the extracted folder. Choose **Fly to the Observatory** to start in the cockpit or **Arrival film** for the optional 110-second introduction. The title screen has a sound switch.
 
+## Choosing a language
+
+Select the globe on either title screen before starting a shift. Each language appears under its own name. Changing the language reloads the title. The browser remembers your choice when local storage is available. In a private window you can bookmark the resulting address instead. The link to the fixed-view edition carries your selection across.
+
+The radio and film keep their English voices. Read the captions in your chosen language. The dispatch log preserves the original event codes alongside translated explanations. In Arabic, reading order runs right to left while steering, map directions and the order of the time controls stay the same.
+
 ## Flying the two approaches
 
 Choose **Begin approach** to fly manually. Steer with WASD or the arrows to centre the wings in the ring. Hold **Space** from the indicated distance until docking. Touch devices and narrow windows also show steering arrows and a **Brake** button.

@@ -1,4 +1,5 @@
 import { PerspectiveCamera } from 'three';
+import { tr } from './locale.js';
 
 // Take the view from the pilot's eyes. Only the spare camera can turn, never
 // the player, Vega, the clock or the pointer-lock controls. The same renderer
@@ -52,7 +53,7 @@ function saveView(canvas, draw, name, save, hint) {
   save.disabled = true;
   const failed = () => {
     save.disabled = false;
-    hint.textContent = 'Couldn’t save this view. Try a screenshot with the controls hidden.';
+    hint.textContent = tr('Couldn’t save this view. Try a screenshot with the controls hidden.');
   };
   try {
     draw();
@@ -85,14 +86,14 @@ export function openSurvey({ panel, content, canvas, yaw, pitch, draw, name, cha
   surface.className = 'viewfinder';
   const strip = element('div', content);
   strip.className = 'lens-strip';
-  const hint = element('span', strip, 'Drag or use the arrows to look. Tap the view to hide controls.');
+  const hint = element('span', strip, tr('Drag or use the arrows to look. Tap the view to hide controls.'));
   hint.setAttribute('role', 'status');
   const group = element('div', strip);
   const command = (text, label, act) => {
     const button = element('button', group, text);
     button.type = 'button';
-    button.title = label;
-    button.setAttribute('aria-label', label);
+    button.title = tr(label);
+    button.setAttribute('aria-label', button.title);
     button.addEventListener('click', act, events);
     return button;
   };
@@ -101,13 +102,13 @@ export function openSurvey({ panel, content, canvas, yaw, pitch, draw, name, cha
   const reset = command('', 'Reset view', () => { aim.reset(); refresh(); });
   const plus = command('+', 'Zoom in', () => zoom(.5));
   const figure = command('Vega', 'Show Vega', () => { view.vega = !view.vega; refresh(); });
-  const save = command('Save PNG', 'Save PNG', () => saveView(canvas, render, name, save, hint));
+  const save = command(tr('Save PNG'), 'Save PNG', () => saveView(canvas, render, name, save, hint));
   save.className = 'prime';
   function refresh() {
     minus.disabled = view.zoom === 1;
     plus.disabled = view.zoom === 4;
     reset.textContent = view.zoom.toFixed(1) + '×';
-    reset.setAttribute('aria-label', 'Reset view, zoom ' + reset.textContent);
+    reset.setAttribute('aria-label', tr('Reset view, zoom {0}', reset.textContent));
     figure.setAttribute('aria-pressed', String(view.vega));
     changed();
   }

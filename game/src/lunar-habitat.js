@@ -1,3 +1,4 @@
+import { addLunarInscriptions } from './lunar-inscriptions.js';
 import * as THREE from 'three';
 import { earthDirection } from './lunar-light.js';
 import { domeProfile, westSites, eastSites, collectorBank, collectorYaw, collectorPitch } from './lunar-site.js';
@@ -1411,6 +1412,7 @@ export function createLunarHabitat(scene) {
   const interiors = createLunarInteriors(root);
   const optics = createVesperLens();
   const battery = batteryDrawer(root, latch, live, metal);
+  addLunarInscriptions(root, battery);
   const close = aperture(root, optics.material, optics.pupil);
   const trace = new THREE.Color(0x50e6ff);
   const cold = new THREE.Color(0x1c3039);

@@ -1,4 +1,5 @@
 import { createCircuit } from './circuit.js';
+import { tr } from './locale.js';
 
 function add(parent, tag, name, text = '') {
   const element = document.createElement(tag);
@@ -27,22 +28,23 @@ const records = [
 ];
 
 function recorder(panel, report, guard) {
-  add(panel, 'h3', 'heading', 'Recover the signed order');
-  add(panel, 'p', 'copy', 'Vesper added C at the owner’s request just before lockdown. Match the signature, revision and assigned slots to the seal stored on tape.');
-  add(panel, 'p', 'seal', 'Trusted seal  /  ' + seal.signer + '  ·  Rev ' + seal.revision + '  ·  ' + seal.scope);
+  const trustedSigner = tr(seal.signer);
+  add(panel, 'h3', 'heading', tr('Recover the signed order'));
+  add(panel, 'p', 'copy', tr('Vesper added C at the owner’s request just before lockdown. Match the signature, revision and assigned slots to the seal stored on tape.'));
+  add(panel, 'p', 'seal', tr('Trusted seal  /  {0}  ·  Rev {1}  ·  {2}', trustedSigner, seal.revision, seal.scope));
   const list = add(panel, 'div', 'records');
   let selected, lastIssue;
   function select(index) {
     selected = records[index];
     choices.forEach((item, i) => item.setAttribute('aria-pressed', String(i === index)));
-    report(selected ? 'Tape ' + selected.time + ' selected. Check it against the seal.' : 'Select a record to compare.');
+    report(selected ? tr('Tape {0} selected. Check it against the seal.', selected.time) : tr('Select a record to compare.'));
   }
   const choices = records.map((record, index) => {
     const item = button(list, 'record', '', guard(() => select(index)));
     item.dataset.record = String(index);
     add(item, 'span', 'time', record.time);
-    add(item, 'strong', 'signer', record.signer);
-    add(item, 'span', 'revision', 'Rev ' + record.revision);
+    add(item, 'strong', 'signer', record.signer === seal.signer ? trustedSigner : record.signer);
+    add(item, 'span', 'revision', tr('Rev {0}', record.revision));
     add(item, 'span', 'scope', record.scope);
     return item;
   });
@@ -55,24 +57,24 @@ function recorder(panel, report, guard) {
     reset,
     hint() {
       if (lastIssue === 'SIGNER') {
-        return 'Who had authority to change the order? Check the signer before the timestamp.';
+        return tr('Who had authority to change the order? Check the signer before the timestamp.');
       }
       if (lastIssue === 'STALE') {
-        return 'Control signed more than one order. Which revision does the seal still recognise?';
+        return tr('Control signed more than one order. Which revision does the seal still recognise?');
       }
-      return 'Read the seal first. Compare who signed, which revision is current and what it covers.';
+      return tr('Read the seal first. Compare who signed, which revision is current and what it covers.');
     },
     check() {
-      if (!selected) return { message: 'Select one of the three records first.' };
+      if (!selected) return { message: tr('Select one of the three records first.') };
       if (selected.signer !== seal.signer) {
         lastIssue = 'SIGNER';
-        return { event: lastIssue, message: 'Signer mismatch. Vesper can carry an order. Only Control can add C.' };
+        return { event: lastIssue, message: tr('Signer mismatch. Vesper can carry an order. Only Control can add C.') };
       }
       if (selected.revision !== seal.revision) {
         lastIssue = 'STALE';
-        return { event: lastIssue, message: 'This copy is out of date. Control signed it, then revised the order.' };
+        return { event: lastIssue, message: tr('This copy is out of date. Control signed it, then revised the order.') };
       }
-      if (selected.scope !== seal.scope) return { message: 'The assigned slots differ from the seal.' };
+      if (selected.scope !== seal.scope) return { message: tr('The assigned slots differ from the seal.') };
       return null;
     },
   };
@@ -82,15 +84,17 @@ function recorder(panel, report, guard) {
 const directions = ['north', 'east', 'south', 'west'];
 
 function rover(panel, report, guard, circuit) {
-  add(panel, 'h3', 'heading', 'Restore backup power');
-  add(panel, 'p', 'copy', 'Route the rover battery to the lab. Keep Vesper off the circuit. Click a tile or press Enter to turn it clockwise.');
+  add(panel, 'h3', 'heading', tr('Restore backup power'));
+  add(panel, 'p', 'copy', tr('Route the rover battery to the lab. Keep Vesper off the circuit. Click a tile or press Enter to turn it clockwise.'));
   const rack = add(panel, 'div', 'rack');
-  add(rack, 'strong', 'battery', 'Battery →');
+  add(rack, 'strong', 'battery', tr('Battery →'));
   const grid = add(rack, 'div', 'grid');
   grid.setAttribute('role', 'group');
-  grid.setAttribute('aria-label', 'Power routing. Use arrows to move and Enter or Space to rotate.');
-  const port = add(rack, 'strong', 'port', '← Vesper');
-  const lab = add(rack, 'strong', 'lab', '← Lab');
+  grid.setAttribute('aria-label', tr('Power routing. Use arrows to move and Enter or Space to rotate.'));
+  const port = add(rack, 'strong', 'port', tr('← Vesper'));
+  const lab = add(rack, 'strong', 'lab', tr('← Lab'));
+  const sources = { 0: tr('battery'), 2: 'Vesper', 8: tr('lab') };
+  const contacts = directions.map(direction => tr(direction));
   const tiles = circuit.snapshot().masks.map((_, i) => {
     const tile = button(grid, 'tile', '', guard(() => {
       if (circuit.turn(i)) draw(null, 'detent');
@@ -115,16 +119,16 @@ function rover(panel, report, guard, circuit) {
     port.classList.toggle('breach-danger', rogue);
     lab.classList.toggle('breach-live', online);
     tiles.forEach((tile, i) => {
-      const ends = directions.filter((direction, d) => {
+      const ends = contacts.filter((direction, d) => {
         const connected = !!(masks[i] & (1 << d));
         tile.children[d].hidden = !connected;
         return connected;
       });
       tile.classList.toggle('breach-live', live.has(i));
-      const source = ['battery', '', 'Vesper', '', '', '', '', '', 'lab'][i];
       tile.setAttribute('aria-label', [
-        'Row ' + (1 + Math.floor(i / 3)) + ', column ' + (1 + i % 3),
-        source, ends.join(' and '), live.has(i) ? 'powered' : 'unpowered', 'Rotate clockwise',
+        tr('Row {0}, column {1}', 1 + Math.floor(i / 3), 1 + i % 3),
+        sources[i], ends.join(tr(' and ')),
+        tr(live.has(i) ? 'powered' : 'unpowered'), tr('Rotate clockwise'),
       ].filter(Boolean).join(', '));
     });
     // Keep focus on Undo for consecutive turns. On the final turn, return to
@@ -133,7 +137,9 @@ function rover(panel, report, guard, circuit) {
       tiles[masks.findIndex((mask, i) => mask !== beforeUndo[i])]?.focus();
     }
     undo.disabled = !canUndo;
-    report('Lab ' + (online ? 'connected' : 'offline') + '  ·  Vesper ' + (rogue ? 'connected' : 'isolated'), sound);
+    const labStatus = tr(online ? 'Lab connected' : 'Lab offline');
+    const portStatus = tr(rogue ? 'Vesper connected' : 'Vesper isolated');
+    report(labStatus + '  ·  ' + portStatus, sound);
   }
 
   return {
@@ -147,8 +153,8 @@ function rover(panel, report, guard, circuit) {
     hint: () => circuit.hint(),
     check() {
       const { rogue, online } = circuit.snapshot();
-      if (rogue) return { event: 'BREAKER', message: 'Breaker tripped. Disconnect Vesper before switching on.' };
-      if (!online) return { event: 'OPEN', message: 'Open circuit. Follow the battery line to its first unpowered tile.' };
+      if (rogue) return { event: 'BREAKER', message: tr('Breaker tripped. Disconnect Vesper before switching on.') };
+      if (!online) return { event: 'OPEN', message: tr('Open circuit. Follow the battery line to its first unpowered tile.') };
       return null;
     },
   };
@@ -188,7 +194,7 @@ export function renderBreach(container, id, onSuccess, cue, { circuit = createCi
     onSuccess();
   }
   function action(name, label, run) {
-    button(actions, name, label, guard(run)).dataset.action = name;
+    button(actions, name, tr(label), guard(run)).dataset.action = name;
   }
   action('hint', 'Hint', hint);
   if (puzzle.undo) {

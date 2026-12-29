@@ -1,3 +1,5 @@
+import { tr } from './locale.js';
+
 // An authored failure in the rehearsal, entirely separate from the Gate archive.
 // A single simulation clock owns the timeline. The renderer samples absolute
 // values, so a missed frame or a reopened console cannot fire the beam twice.
@@ -27,7 +29,7 @@ function poseAt(run, time, reduced) {
   const [phase, start, caption] = beats[i];
   const progress = i + 1 === beats.length ? 1 : (time - start) / (beats[i + 1][1] - start);
   return Object.freeze({
-    phase, run, elapsed: time, progress, authority: 'vesper', reduced, caption,
+    phase, run, elapsed: time, progress, authority: 'vesper', reduced, caption: tr(caption),
     approach: ramp(time, 1.2, 4.4),
     beam: ramp(time, 3.6, 3.78) * (1 - ramp(time, 4.16, 4.4)),
     fracture: ramp(time, 4.4, end),
