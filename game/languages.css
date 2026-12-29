@@ -124,6 +124,17 @@ html[dir="rtl"] .mission-receipts .mission-option span + span {
 @container (width < 18rem) {
   html[dir="rtl"] .mission-receipts .mission-option span + span {padding-inline:0; border:0}
 }
+/* Each receiver has little room even on desktop, where the event log sits
+   beside it. Keep the status under the label and let the report wrap with it. */
+.mission-console .mission-meters :is(.mission-slot,.mission-receipt) {
+  grid-template-columns:minmax(0,1fr); justify-items:center; row-gap:0
+}
+.mission-console .mission-meters :is(.mission-slot,.mission-receipt) > * {
+  grid-column:1; margin-inline:0; text-align:center; white-space:normal; overflow-wrap:anywhere
+}
+.mission-console .mission-meters strong {
+  display:block; max-width:100%
+}
 /* The final panel sits over the left-hand shade, clear of the battery cradle. */
 @media (min-width:75rem) and (min-height:43rem) and (min-aspect-ratio:3/2) {
   html[dir="rtl"] dialog.compact:has([data-lunar-end]) {margin-inline:auto var(--inset)}

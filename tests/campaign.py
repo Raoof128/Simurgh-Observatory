@@ -285,6 +285,19 @@ def exercise(page: Page, touch: bool, voiced: bool, lang: str = "en") -> None:
     visit("gate")
     act("UNSURE", "STEP", "STEP", "STEP", "STEP", "STEP", "CHECK")
     visit("archive")
+    # A long translation can cross into the other receiver even when the
+    # enclosing dialog still fits. Check the actual slot and inbox columns.
+    meters = content.locator(".mission-meters")
+    expect(meters).to_have_count(2)
+    overflow = meters.locator(".mission-slot, .mission-receipt").evaluate_all(
+        """async cells => {
+            await document.fonts.ready;
+            return cells.filter(cell => cell.scrollWidth > cell.clientWidth + 2)
+                .map(cell => cell.innerText);
+        }"""
+    )
+    if overflow:
+        raise AssertionError(f"Receiver labels overflow in {lang}: {overflow}")
     verify_voice("station-deceive")
     act("BRIGHT", "DENIED", "FILE")
     verify_voice("station-trade")
