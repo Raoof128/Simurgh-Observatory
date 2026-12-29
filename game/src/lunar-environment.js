@@ -11,8 +11,8 @@ function panorama() {
   const { smoothstep } = THREE.MathUtils;
   const ray = new THREE.Vector3();
   const color = new THREE.Vector3();
-  const gold = new THREE.Vector3(1, .60, .34);
-  const blue = new THREE.Vector3(.21, .61, 1);
+  const gold = new THREE.Vector3(1, .855, .67);
+  const blue = new THREE.Vector3(.58, .785, 1);
   const opaque = toHalfFloat(1);
   const phase = earth.dot(sun);
   // Blend the limb across one texel on either side of the sky's disc.
@@ -58,18 +58,21 @@ function panorama() {
       // The west gallery overhangs the bank by one bay. Reflect its hull,
       // without baking the switched room lights into the unpowered scene.
       if (galleryHeight > 6.5 && galleryHeight < 8.6) {
-        color.set(.049, .10, .16);
+        color.set(.062, .079, .097);
       } else if (h > 0 && h < roof) {
-        color.set(.048, .082, .134);
+        color.set(.032, .045, .058);
         const edge = Math.abs(h - cap);
         const rim = 1 - smoothstep(edge, .62, 1.13);
         const foot = 1 - smoothstep(h, .55, 1);
-        color.addScaledVector(gold, 5.9 * rim * pane);
-        color.addScaledVector(blue, 2.76 * foot * pane);
+        // Separate a slim overhead softbox from the hull. Its streak rolls
+        // across turned metal while the broad lower bounce lights paint.
+        const slit = 1 - smoothstep(edge, .045, .25);
+        color.addScaledVector(gold, (.46 * rim + 5.8 * slit) * pane);
+        color.addScaledVector(blue, .54 * foot * pane);
       } else if (y < horizon) {
         // The sunward faces of the far rim are seen opposite the Sun.
         const facing = Math.max(0, -sunlight);
-        const albedo = .18 + .17 * Math.abs(y) + .37 * facing;
+        const albedo = .13 + .27 * Math.abs(y) + .24 * facing;
         // Cool the reflected lee slopes and warm the exposed ridges. The
         // tint has near-zero linear sRGB luminance, preserving the fill
         // under the landing rails and in the unpowered battery recess.
@@ -87,7 +90,7 @@ function panorama() {
         }
       }
       // Outside this cone the glint falls below half-float precision.
-      if (sunlight > .976) color.addScaledVector(gold, 21 * Math.exp((sunlight - 1) * 820));
+      if (sunlight > .976) color.addScaledVector(gold, 61 * Math.exp((sunlight - 1) * 1360));
       const p = (j * width + i) * 4;
       pixels[p] = toHalfFloat(color.x);
       pixels[p + 1] = toHalfFloat(color.y);

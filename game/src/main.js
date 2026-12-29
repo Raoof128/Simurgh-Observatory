@@ -42,7 +42,7 @@ let replay, approach, dismissBrief, moonWindow, moonbase, lunarWorld;
 let shutdownUntil = 0, wasReducedAtStop = false;
 const tasks = createLunarTasks();
 const incident = () => lunarWorld ? tasks.phase() !== 'secure' : !!breach;
-const prefs = createPreferences();
+const prefs = createPreferences(__SIMURGH_DEV__ ? { storage: () => sessionStorage } : undefined);
 // Small touch devices can opt into the reflection and shadow passes in Settings.
 let qualityLow = prefs.detail ? prefs.detail === 'low' : matchMedia('(pointer:coarse)').matches && innerWidth < 900;
 const motion = matchMedia('(prefers-reduced-motion: reduce)');
@@ -60,7 +60,9 @@ let focused = true;
 let time = 0, previous = 0, dirty = false, animating = false, locationCue = '', gestureUntil = 0, clearUntil = 0, previewed = false;
 $('intro').textContent = tr(intro);
 
-const active = () => mode === 'play' && !panel.open && !shutdownUntil;
+let developer;
+const active = () => mode === 'play' && !panel.open && !shutdownUntil &&
+  (!__SIMURGH_DEV__ || !developer?.isOpen());
 const controls = createControls(canvas, {
   active, use, map, guide, pause, journal, survey,
   interact() {
@@ -673,7 +675,7 @@ function advanceLunar(phase) {
   }
 }
 
-function enterDeck(lunar) {
+function enterDeck(lunar, start) {
   try {
     if (lunar) lunarWorld = moonbase ?? createLunarWorld(world.renderer, world.environment, qualityLow, world.lendGloves);
     moonbase = undefined;
@@ -681,6 +683,14 @@ function enterDeck(lunar) {
     // Rest the reticle between the iris and the battery station's name.
     pitch = lunar ? .056 : 0;
     player.z = lunar ? 12 : 3.35;
+    if (__SIMURGH_DEV__ && start?.spot) {
+      const place = (lunar ? lunarStops : stations)[start.spot];
+      player.x = place.x;
+      player.z = place.z;
+      yaw = place.yaw;
+      pitch = place.pitch;
+      if (player.z > 5) locationCue = 'hangar';
+    }
     near = undefined;
     if (lunar) updateLunar();
     else updateMission();
@@ -692,8 +702,9 @@ function enterDeck(lunar) {
     previous = performance.now();
     canvas.inert = false;
     canvas.focus({ preventScroll: true });
-    controls.resume();
+    if (!__SIMURGH_DEV__ || !start?.open) controls.resume();
     audio.mode('play');
+    if (__SIMURGH_DEV__ && start?.spot) return;
     if (lunar) say('lunar-intro', true);
     else say('welcome');
   } catch (error) {
@@ -708,13 +719,16 @@ function createFlight(destination) {
     replay = undefined;
     flight.dispose();
     if (destination === 'moon') return enterDeck(true);
-    mode = 'briefing';
-    dismissBrief = showStarBrief($('briefing'), reduced, () => {
-      dismissBrief = undefined;
-      if (mode === 'briefing') enterDeck(false);
-    }, canvas);
+    startBriefing();
   }, () => reduced, destination, qualityLow);
   return flight;
+}
+function startBriefing() {
+  mode = 'briefing';
+  dismissBrief = showStarBrief($('briefing'), reduced, () => {
+    dismissBrief = undefined;
+    if (mode === 'briefing') enterDeck(false);
+  }, canvas);
 }
 // Once docked, the approach stands still. Use that moment to build the base.
 function prepareMoon() {
@@ -914,6 +928,7 @@ function veil() {
   $('title').classList.remove('live');
 }
 function updateFrame(now) {
+  if (__SIMURGH_DEV__ && developer?.isOpen()) return;
   const dt = Math.max(0, Math.min(.08, (now - previous) / 1000));
   previous = now;
   if (!lunarWorld && mode === 'play' && focused && !document.hidden) incursion.advance(dt, reduced);
@@ -942,7 +957,20 @@ function updateFrame(now) {
 function frame(now) {
   if (mode === 'unavailable') return;
   try {
-    updateFrame(now);
+    if (__SIMURGH_DEV__ && developer?.measuring() && world) {
+      // A frame can contain several passes. Count the whole picture instead
+      // of reporting only the final fullscreen colour correction.
+      const info = world.renderer.info;
+      const { autoReset } = info;
+      const before = info.render.frame;
+      info.autoReset = false;
+      info.reset();
+      try { updateFrame(now); } finally { info.autoReset = autoReset; }
+      developer.tick(now, info.render.frame !== before);
+    } else {
+      updateFrame(now);
+      if (__SIMURGH_DEV__) developer?.tick(now, false);
+    }
     requestAnimationFrame(frame);
   } catch (error) {
     // A render failure between scenes must not strand the player in a
@@ -1113,6 +1141,109 @@ window.addEventListener('pagehide', event => {
     for (const scene of [replay, approach, moonbase, lunarWorld, world]) scene?.dispose();
   }
 });
+// Only dev.html links this module. esbuild removes the entire branch from
+// the player entry, including the checkpoint recipes and keyboard handlers.
+if (__SIMURGH_DEV__) {
+  import('./developer.js').then(({ createDeveloper, prepareCheckpoint }) => {
+    async function start(id, nearby) {
+      if (mode === 'unavailable') throw new Error('Reload to retry the 3D renderer.');
+      // Do not replace the current run until the recorded fields are verified.
+      if (!['title', 'film', 'station-flight', 'briefing', 'station', 'main', 'pair', 'queue'].includes(id)) {
+        if (await globalThis.SimArchive?.ready !== true) throw new Error('The receiver archive could not be verified.');
+        archiveOK = true;
+      }
+      // A flight owns the controls in #replay. Release it before constructing
+      // another one, and invalidate any pending prewarm of the Moon.
+      movie.pause();
+      $('cinema').hidden = true;
+      dismissBrief?.();
+      dismissBrief = undefined;
+      replay?.dispose();
+      replay = undefined;
+      moonbase?.dispose();
+      moonbase = undefined;
+      audio.flight(null);
+      audio.stop();
+      if (world) resetShift();
+      else {
+        mode = 'title';
+        $('title').hidden = false;
+      }
+      if (id === 'title') return $('enter').focus();
+      if (id === 'film') return $('watch').click();
+      if (id === 'station-flight') return enter();
+
+      mode = 'loading';
+      $('title').dataset.state = 'loading';
+      $('status').textContent = tr('Bringing the observatory online…');
+      $('enter').disabled = $('watch').disabled = true;
+      audio.enable(sound);
+      try {
+        await open();
+      } catch (error) {
+        unavailable();
+        throw error;
+      }
+      if (mode !== 'loading') return;
+      approach?.dispose();
+      approach = undefined;
+      $('title').hidden = true;
+      delete $('title').dataset.state;
+      $('status').textContent = '';
+      $('enter').disabled = $('watch').disabled = false;
+      if (id === 'briefing') return startBriefing();
+
+      const point = prepareCheckpoint(id, { model, shift, circuit });
+      state = point.state;
+      crossed = point.crossed;
+      breach = point.breach;
+      for (const item of point.logs) found.add(item);
+      if (point.moon) {
+        world.standby();
+        tasks.reset(point.lunarActions);
+        $('journal').classList.toggle('has-logs', found.size > 0);
+        $('journal').setAttribute('aria-label', tr('Log · {0} of 4 found', found.size));
+      } else world.snapMood();
+      if (nearby && point.open && !point.action && id !== 'moon-flight') point.open = false;
+      enterDeck(point.moon, point);
+      if (mode !== 'play') return;
+      // Use the real console handlers to play dialogue and consequences.
+      if (point.open) use();
+      if (point.action) dispatch(point.action);
+      if (id === 'drills') practice.visit(true);
+      if (id === 'logs') journal();
+      if (id === 'moon-flight') beginFlight('moon');
+      if (id === 'ending') {
+        audio.silenceVesper();
+        endLunar();
+      }
+    }
+
+    developer = createDeveloper({
+      start,
+      suspend() {
+        controls.reset();
+        if (mode === 'film') movie.pause();
+        if (mode === 'replay') replay.pause();
+      },
+      resume() {
+        previous = performance.now();
+        dirty = true;
+        if (active()) controls.resume();
+      },
+      inspect() {
+        const stats = world?.renderer.info.render;
+        return {
+          mode, phase: mode === 'replay' ? $('replay').dataset.phase :
+            lunarWorld ? tasks.phase() : breach || state.scene,
+          area: lunarWorld ? 'Moon' : 'Station', logs: found.size, target, near,
+          x: player.x, z: player.z, qualityLow,
+          calls: stats?.calls, triangles: stats?.triangles,
+        };
+      },
+    });
+  }).catch(error => console.error('Developer controls failed', error));
+}
 requestAnimationFrame(frame);
 // Let the title settle first. Enter reports a failure, if there is one.
 setTimeout(() => {

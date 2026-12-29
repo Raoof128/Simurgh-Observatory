@@ -9,4 +9,6 @@
 *.css text eol=lf
 *.html text eol=lf
 game/dist/* linguist-generated=true
+dev.html linguist-generated=true
 plan/prototype/languages.js linguist-generated=true
+game/src/lunar-texels.js linguist-generated=true

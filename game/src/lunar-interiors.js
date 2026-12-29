@@ -12,11 +12,13 @@ const galleries = [
 ];
 const pitch = 3.96;
 const glassWidth = 3.66, glassHeight = 1.68;
+const bone = 0xe0dfd6, panel = 0xb7b9b6, alloy = 0x8a9091;
+const charcoal = 0x2e3336, ceramic = 0x121619, vermilion = 0xc44728;
 
 const vertexShader = /* glsl */ `
   attribute float bay;
   uniform float power;
-  varying vec3 circuit;
+  varying vec4 circuit;
   varying vec2 opening;
   varying vec3 sight;
   varying vec3 earth;
@@ -40,7 +42,8 @@ const vertexShader = /* glsl */ `
     // lockstep. Derive this once per vertex from the shared battery fade.
     float delay = .52 * smoothstep(-14.39, 0., instanceMatrix[3].z);
     float voltage = smoothstep(.52 - delay, 1. - delay, power);
-    circuit = vec3(bay * .57, step(.5, fract(bay * .41 + .19)), voltage);
+    // Mirror the protected lamp away from the service cover at each end.
+    circuit = vec4(bay * .57, step(.5, fract(bay * .41 + .19)), voltage, sign(instanceMatrix[3].x));
     #ifdef USE_SHADOWMAP
       // The relay transfers the pumps before isolation. Their speed follows
       // the motion clock only, never the voltage on Vesper's storage bus.
@@ -54,7 +57,7 @@ const vertexShader = /* glsl */ `
 const fragmentShader = /* glsl */ `
   uniform vec3 limits;
   uniform float clockTime;
-  varying vec3 circuit;
+  varying vec4 circuit;
   varying vec2 opening;
   varying vec3 sight;
   varying vec3 earth;
@@ -67,7 +70,7 @@ const fragmentShader = /* glsl */ `
   }
 
   // The High path renders a shadowed linear scene before the output pass.
-  // Low and direct-to-screen fallback keep the original glass shader.
+  // Only this path adds the moving pump behind the glass.
   #if defined(USE_SHADOWMAP) && !defined(TONE_MAPPING)
     varying vec2 rotor;
 
@@ -76,8 +79,8 @@ const fragmentShader = /* glsl */ `
       // Reuse that depth for the projecting spindle inside the intake.
       float approach = -dot(mouth, slope) / max(.0001, dot(slope, slope));
       float barrel = length(mouth + slope * clamp(approach, 0., .32));
-      vec3 enamel = mix(vec3(.021, .038, .058), vec3(.54, .51, .40), light);
-      vec3 brass = mix(vec3(.049, .029, .014), vec3(.58, .25, .078), light);
+      vec3 enamel = mix(vec3(.016, .019, .021), vec3(.43, .426, .385), light);
+      vec3 seal = mix(vec3(.006), vec3(.052, .054, .05), light);
       vec2 foot = mouth + .12 * slope;
       float seat = band(abs(foot.x) + .44 * foot.y - .274, .068, pixel)
                  * band(foot.y + .49, .161, pixel);
@@ -96,8 +99,8 @@ const fragmentShader = /* glsl */ `
       float blade = abs(sweep.x) > abs(sweep.y) ? sweep.y * sign(sweep.x) : -sweep.x * sign(sweep.y);
       float vane = 1. - smoothstep(-pixel, pixel, abs(blade) - .41 * r);
       float top = clamp(.51 + .83 * mouth.y - .31 * mouth.x, .0, 1.);
-      vec3 bearing = vec3(.57, .18, .032);
-      vec3 paddle = enamel * (.095 + .25 * top + .61 * smoothstep(-.12, .13, blade));
+      vec3 bearing = vec3(.54, .19, .04);
+      vec3 paddle = enamel * (.052 + .12 * top + .33 * smoothstep(-.12, .13, blade));
       paddle += bearing * max(0., .21 - .54 * r);
       vec3 duct = vec3(.003, .007, .013) + paddle * vane;
       duct = mix(duct, enamel * (.35 - .31 * top), smoothstep(.448 - pixel, .448 + pixel, r));
@@ -105,35 +108,37 @@ const fragmentShader = /* glsl */ `
       // The amber bearing cap stays lit on the protected air circuit.
       float axle = length(mouth + slope * clamp(approach, .038, .16));
       float cap = length(mouth + .038 * slope);
-      duct = mix(duct, brass * .29, 1. - smoothstep(.141 - pixel, .141 + pixel, axle));
-      duct = mix(duct, brass + bearing, 1. - smoothstep(.096 - pixel, .096 + pixel, cap));
-      vec3 lip = enamel * (.28 + .72 * top) + brass * band(radius - .57, .02, pixel);
+      duct = mix(duct, seal, 1. - smoothstep(.141 - pixel, .141 + pixel, axle));
+      duct = mix(duct, seal + bearing, 1. - smoothstep(.047 - pixel, .047 + pixel, cap));
+      vec3 lip = mix(seal, enamel * (.22 + .78 * top), smoothstep(.515 - pixel, .515 + pixel, radius));
       vec3 face = mix(duct, lip, smoothstep(.486 - pixel, .486 + pixel, radius));
-      vec3 shell = enamel * (.062 + .19 * top) + brass * band(barrel - .592, .025, pixel);
+      vec3 shell = enamel * (.062 + .19 * top);
       face = mix(face, shell, smoothstep(.613 - pixel, .613 + pixel, radius));
       return mix(face, room, smoothstep(.62 - pixel, .62 + pixel, barrel));
     }
   #endif
 
-  // Recessed cold aisles. The slot seams, data lamps and long lock rails
-  // share a coordinate system, including when the ray turns onto a side wall.
+  // Only the live service column exposes its drawers. Closed cabinets
+  // shield adjacent drives, leaving an uninterrupted face in the wash.
   vec3 drives(vec2 p, vec3 tint, float pixel) {
-    vec2 lane = p / vec2(.76, .235);
-    vec2 cell = (fract(lane) - .5) * vec2(.76, .235);
-    float rail = band(abs(cell.x) - .35, .024, pixel);
-    float module = band(cell.y, .092, pixel) * band(cell.x, .31, pixel);
-    float vent = band(cell.x - .069, .17, pixel) * band(cell.y, .053, pixel);
-    float bevel = band(cell.y - .073, .012, pixel) * band(cell.x, .30, pixel);
-    float led = band(cell.x + .20, .057, pixel) * band(cell.y, .024, pixel);
+    vec2 pitch = vec2(.95, .305);
+    vec2 lane = p / pitch;
+    vec2 cell = (fract(lane) - .5) * pitch;
+    float wash = .11 + .89 * smoothstep(.21, 2.1, p.y);
     float code = fract(dot(floor(lane), vec2(.37, .61)) + circuit.x);
+    float drawer = band(cell.y, .135, pixel) * band(cell.x, .408, pixel);
+    float vent = band(cell.x - .093, .225, pixel) * band(cell.y, .067, pixel);
+    vec3 rack = vec3(.006, .008, .009) + tint * wash * .082 * drawer * (1. - .9 * vent);
+    float led = band(cell.x + .302, .036, pixel) * band(cell.y, .015, pixel);
     // The data lamps die before the ceiling strips finish dimming.
     float activity = circuit.z * (.64 + .19 * sin(clockTime * 1.28 + code * 13.));
-    float wash = smoothstep(.3, 2., p.y);
-    vec3 plate = vec3(.008, .014, .023) + vec3(.023, .041, .068) * module * (1. - .94 * vent);
-    plate += tint * (.023 + .26 * wash) * (bevel + .51 * rail + .17 * module);
-    plate += vec3(.11, .049, .016) * rail * wash;
-    vec3 status = mix(vec3(.07, .78, 1.), vec3(1., .35, .048), step(.73, code));
-    return plate + led * activity * status * 3.3;
+    vec3 status = mix(vec3(.12, .77, .88), vec3(1., .41, .079), step(.79, code));
+    rack += led * activity * status * 2.2;
+    float door = band(cell.x, .456, pixel) * band(p.y - 1.15, .76, pixel);
+    float pull = band(cell.x + .327, .033, pixel) * band(p.y - 1.02, .156, pixel);
+    vec3 cover = tint * (.015 + .36 * door * wash * (1. - .92 * pull));
+    float closed = step(.57, fract(.39 * floor(lane.x) + circuit.x));
+    return mix(rack, cover, closed);
   }
 
   void main() {
@@ -146,36 +151,34 @@ const fragmentShader = /* glsl */ `
     vec3 hit = entry + depth * ray;
     float pixel = clamp(.60 * length(fwidth(hit)), .001, .14);
     float warm = circuit.y;
-    vec3 lamp = mix(vec3(.21, .72, 1.), vec3(1., .53, .17), warm);
+    vec3 lamp = mix(vec3(.86, .93, .94), vec3(1., .89, .74), warm);
     float inset = smoothstep(0., .23, hit.z);
     float falloff = 1. - .58 * smoothstep(.48, limits.z, hit.z);
     vec3 lit;
     if (exitTime.y <= min(exitTime.x, exitTime.z)) {
-      float railDistance = abs(hit.x) - 1.18;
-      float strip = band(railDistance, .061, pixel);
-      float baffle = band(fract(hit.z * 1.5) - .5, .065, pixel * 1.5);
+      float joint = band(hit.z - 1.74, .026, pixel);
       if (ray.y > 0.) {
-        // The two suspended bars share a central ladder of copper busways.
-        float tray = band(hit.x, .49, pixel);
-        float wire = band(abs(abs(hit.x) - .26) - .105, .042, pixel);
-        float pool = 1. / (1. + 25. * railDistance * railDistance);
-        lit = vec3(.02, .033, .052) * (1. - .81 * tray);
-        lit += vec3(.26, .092, .025) * wire;
-        lit += lamp * (.18 * pool + 2.45 * strip);
-        lit = mix(lit, vec3(.015, .022, .032), baffle);
+        // Route the dark cable tray to the pump side, clear of the
+        // flush diffuser over the service aisle.
+        float across = hit.x * (1. - 2. * warm);
+        float tray = band(across + .95, .39, pixel);
+        float cable = band(abs(across + .95) - .18, .065, pixel);
+        float strip = band(across - .47, .14, pixel) * band(hit.z - 1.21, .86, pixel);
+        float pool = 1. / (1. + 11. * (across - .47) * (across - .47));
+        lit = lamp * (.085 + .21 * pool) * (1. - .78 * joint);
+        lit = mix(lit, vec3(.009 + .036 * cable), tray) + lamp * 1.44 * strip;
       } else {
         float track = band(abs(hit.x) - .79, .028, pixel);
-        lit = vec3(.033, .052, .072) * (1. - baffle * .56);
-        lit += lamp * (.19 * strip + .53 * track);
+        lit = lamp * (.071 + .064 * track) * (1. - joint * .56);
       }
     } else {
       bool rear = exitTime.z <= exitTime.x;
       float across = rear ? hit.x + limits.x : hit.z;
       lit = drives(vec2(across, hit.y + limits.y), lamp, pixel);
-      float coving = band(hit.y - .90, .069, pixel);
+      float coving = band(hit.y - .90, .026, pixel);
       float duct = band(hit.y + .74, .10, pixel);
-      lit = mix(lit, lamp * 1.68, coving);
-      lit = mix(lit, vec3(.015, .029, .042), duct);
+      lit = mix(lit, lamp * .65, coving);
+      lit = mix(lit, vec3(.013, .015, .016), duct);
       // Occlusion where a cabinet meets the return wall and plinth.
       float corner = rear ? limits.x - abs(hit.x) : limits.z - hit.z;
       lit *= .35 + .65 * smoothstep(0., .30, min(corner, hit.y + limits.y));
@@ -184,13 +187,13 @@ const fragmentShader = /* glsl */ `
     // A physical service rail stands partway down the virtual aisle. At
     // grazing angles the ray can hit the side wall before reaching it.
     vec3 crossSection = entry + ray * (.81 / max(.001, ray.z));
-    float post = crossSection.x + mix(.72, -.72, warm);
-    float mullion = band(post, .081, pixel);
-    float rail = band(crossSection.y + .42, .045, pixel);
-    float trim = band(post + .065, .012, pixel) + band(crossSection.y + .39, .012, pixel);
+    float post = crossSection.x + mix(1.27, -1.27, warm);
+    float mullion = band(post, .121, pixel);
+    float rail = band(crossSection.y + .49, .068, pixel);
+    float edge = band(crossSection.y + .438, .015, pixel);
     // The protected air circuit keeps a narrow amber service light after
     // shutdown. Earthshine still silhouettes the unpowered rail.
-    vec3 cold = vec3(.004, .009, .019);
+    vec3 cold = vec3(.004, .006, .008);
     float recess = smoothstep(0., .18, min(1.83 - abs(opening.x), .84 - abs(opening.y)));
     float lightLevel = circuit.z * (.17 + .83 * recess);
     vec3 color = mix(cold, lit, lightLevel);
@@ -200,13 +203,17 @@ const fragmentShader = /* glsl */ `
       // and crosses the lower edge of the housing in front of the blades.
       if (warm > .5 && hit.z >= .81) {
         vec2 slope = ray.xy / max(.001, ray.z);
-        vec2 mouth = crossSection.xy + .06 * slope - vec2(.06, .19);
-        color = airPump(color, mouth, slope, glassPixel, lightLevel);
+        // Scale the entire pump profile to a 580 mm service unit. The
+        // slope is dimensionless and stays fixed under uniform scaling.
+        const float scale = 1.24 / .58;
+        vec2 mouth = crossSection.xy + .06 * slope - vec2(.535, -.171);
+        color = airPump(color, mouth * scale, slope, glassPixel * scale, lightLevel);
       }
     #endif
-    vec3 bronze = vec3(.002, .004, .007) + trim * vec3(.43, .20, .061) * (.065 + .935 * lightLevel);
-    color = mix(color, bronze, max(mullion, rail) * step(.81, hit.z));
-    float safety = band(opening.x + 1.39, .16, glassPixel) * band(opening.y + .73, .022, glassPixel);
+    vec3 ceramic = cold * .5 + lamp * (.018 + .27 * edge) * lightLevel;
+    color = mix(color, ceramic, max(mullion, rail) * step(.81, hit.z));
+    float safety = band(opening.x + circuit.w * 1.39, .16, glassPixel)
+                 * band(opening.y + .73, .022, glassPixel);
     color += vec3(.86, .32, .055) * safety;
     // The same Z reversal that takes us into the virtual aisle is the
     // mirror ray out of a flat pane. Both glints remain when power fails.
@@ -246,60 +253,65 @@ export function createLunarInteriors(parent) {
   let index = 0;
   for (const [x, y, z, yaw, count] of galleries) {
     const pose = new THREE.Matrix4().makeRotationY(yaw).setPosition(x, y, z);
-    function trim(paint, cx, cy, cz, w, h, d, turn = 0) {
+    function trim(color, cx, cy, cz, w, h, d, turn = 0) {
       part.position.set(cx, cy, cz);
       part.rotation.z = turn;
       part.scale.set(w, h, d);
       part.updateMatrix();
-      frames.push([paint, part.matrix.clone().premultiply(pose)]);
+      frames.push([color, part.matrix.clone().premultiply(pose)]);
     }
-    // Shared jambs carry the continuous pressure shell onto the coolant
-    // deck. Reuse the saved instances for the two exposed return grilles.
     const width = count * pitch;
     if (yaw === 0) {
       // Carry the outer room on a cantilever. Its leg sits behind the
       // coolant return and the knee clears the west hangar approach by
       // more than four metres above deck level.
       const tip = -width / 2, leg = -.21, span = leg - tip;
-      trim(0x283a50, leg, -7.59, -1.4, 1.14, 1.24, 1.12);
-      trim(0xad7646, leg, -6.93, -1.4, .977, .123, 1.03);
-      trim(0x405674, leg, -4.405, -1.4, .633, 5.04, .855);
-      trim(0xb7c0bd, leg, -4.411, -.952, .212, 4.82, .066);
-      trim(0x17334e, leg, -1.66, -1.4, .86, .635, 1.05);
+      trim(charcoal, leg, -7.59, -1.4, 1.14, 1.24, 1.12);
+      trim(alloy, leg, -6.93, -1.4, .977, .123, 1.03);
+      trim(ceramic, leg, -4.405, -1.4, .73, 5.04, .855);
+      trim(panel, leg - .12, -4.411, -.952, .44, 4.82, .066);
+      trim(charcoal, leg, -1.66, -1.4, .86, .635, 1.05);
       for (const depth of [-1.4, -.48]) {
-        trim(0x516479, tip + span / 2, -1.204, depth, span + .29, .334, .43);
+        trim(alloy, tip + span / 2, -1.204, depth, span + .29, .334, .43);
       }
-      trim(0x17334e, tip, -1.69, -.94, .38, .68, 1.34);
-      trim(0xd2d1bd, tip + span / 2, -2.27, -1.4, Math.hypot(span, 2.10),
-        .237, .34, -Math.atan2(2.10, span));
+      trim(charcoal, tip, -1.69, -.94, .38, .68, 1.34);
+      trim(panel, tip + span / 2, -2.27, -1.4, Math.hypot(span, 2.10),
+        .31, .34, -Math.atan2(2.10, span));
     }
-    trim(0x17334e, 0, 0, -.84, width, 2.13, 2.75);
-    trim(0x0c1823, 0, 0, .56, width - .10, 1.82, .056);
-    for (const side of [-1, 1]) {
-      trim(0xb28751, 0, side * .95, .62, width, .087, .29);
-      const end = side * width / 2;
-      trim(0x091623, end + side * .03, 0, -.84, .08, 1.75, 2.36);
-      for (let i = 0; i < 4; i++) {
-        trim(0x8195a4, end + side * .095, (i - 1.5) * .39, -.84, .23, .11, 2.10, -side * .52);
-      }
-    }
+    trim(charcoal, 0, 0, -.84, width, 2.13, 2.75);
+    trim(ceramic, 0, 0, .56, width, 1.94, .056);
+    trim(ceramic, 0, -.961, .57, width, .198, .32);
+    // The access end faces the landing pad on both long galleries.
+    // Fold its removable cover around the corner, leaving the other
+    // end of the glass shaded by a single cantilevered sun hood.
+    const hand = yaw < 0 ? 1 : -1;
+    const end = hand * width / 2;
+    const cover = yaw === 0 ? .89 : yaw < 0 ? 1.41 : 1.14;
+    trim(bone, end - hand * cover / 2, -.005, .72, cover, 2.09, .42);
+    trim(panel, end + hand * .083, -.005, -.65, .166, 2.09, 3.11);
+    trim(charcoal, end + hand * .165, -.12, -.935, .05, 1.31, 1.82);
+    trim(alloy, end + hand * .178, -.15, -.84, .058, 1.15, 1.55);
+    trim(ceramic, end - hand * .32, .47, .943, .39, .125, .035);
+    trim(vermilion, end - hand * .32, .45, .97, .275, .072, .04);
+    const span = width - cover - .04;
+    trim(bone, hand * (span - width) / 2, .95, .77, span, .2, .59);
+    // A junction box below the sill feeds the exposed cable tray.
+    trim(ceramic, 0, -1.191, .085, width - .05, .28, .89);
+    trim(panel, end - hand * .94, -1.234, .293, 1.51, .39, .702);
+    trim(vermilion, end - hand * 1.53, -1.234, .65, .078, .29, .022);
     for (let i = 0; i <= count; i++) {
       const joint = i * pitch - width / 2;
-      trim(0x435261, joint, -1.49, -.48, .25, 1, .47);
-      trim(0x526778, joint, 0, .62, .205, 2.10, .34);
+      trim(charcoal, joint, -1.49, -.48, .26, 1, .47);
+      if (i > 0 && i < count) trim(alloy, joint, 0, .62, .12, 1.75, .19);
     }
     for (let i = 0; i < count; i++) {
       const dx = (i - (count - 1) / 2) * pitch;
       part.matrix.makeTranslation(dx, 0, .60);
       panes.setMatrixAt(index++, part.matrix.premultiply(pose));
-      // Each pair of ceramic knees lands on the jambs, just proud of the glass.
-      for (const side of [-1, 1]) {
-        trim(0xe3dfcb, dx + side * 1.68, .65, .65, .79, .156, .19, -side * Math.PI / 4);
-      }
     }
   }
   const hull = new THREE.InstancedMesh(new THREE.BoxGeometry(),
-    new THREE.MeshStandardMaterial({ metalness: .48, roughness: .56 }), frames.length);
+    new THREE.MeshStandardMaterial({ metalness: .28, roughness: .66 }), frames.length);
   hull.name = 'Cold aisle pressure hulls';
   hull.castShadow = hull.receiveShadow = true;
   const tint = new THREE.Color();

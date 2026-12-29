@@ -4,17 +4,17 @@ On final approach, follow the bright runway across the crater field. The low sun
 
 ## From the station window to the core
 
-From the Observatory, look for the [crescent Moon](../../game/src/moon-window.js) above the right wing. A broken line of crater rims catches the sunlight along the boundary between night and day. From the cockpit, the first landmark on the ground is a [crown of twelve radiators](../../game/src/lunar-crown.js). Six vanes sweep up on either side of the dock. The same outline frames Vesper on the deck.
+From the Observatory, look for the [crescent Moon](../../game/src/moon-window.js) above the right wing. A broken line of crater rims catches the sunlight along the boundary between night and day. From the cockpit, look for the [split radiator ring](../../game/src/lunar-crown.js) above the dock. The gap at the top lines up with Vesper’s iris on the deck.
 
-The Observatory uses nine place marks. Three more guide the pilot on the Moon. Look for the relay mast, the witness key and the battery on the [map](../../game/src/lunar-chart.js), on the [hardware](../../game/src/lunar-habitat.js) and in the [controls](../../game/src/lunar-tasks.js). Four vanes go dark at each step. When the last bank goes out, the closed iris reveals an eight-pointed star. The crew’s air supply stays on local power.
+The Observatory uses nine place marks. Three more guide the pilot on the Moon. Follow the [map](../../game/src/lunar-chart.js) from the [receiving dish to the twin optical barrels](../../game/src/lunar-instruments.js), then turn towards the [battery](../../game/src/lunar-vesper.js). The ring carries twelve radiator panels. Four go dark with each [completed task](../../game/src/lunar-tasks.js). When the last bank goes out, the closed iris reveals an eight-pointed star. The crew’s air supply stays on local power.
 
 ## Lighting the landing site
 
-The sun sits about 14° above the horizon. A low ridge on the left keeps its disc visible from the arrival pad. Earth sits over the other ridge. Its apparent size is exaggerated and its position shifts inward in portrait mode. The landing site and the weather over Earth are invented.
+The Sun sits about 15° above the horizon, to the pilot’s left and slightly behind at landing. Light grazes the cabinet fins and casts long shadows across the service lane. Earth appears about 1.9° across and shifts inward in portrait mode. The sky uses a daylight exposure. The landing site, solar direction and weather over Earth are invented.
 
 Two 41 × 41 [lunar elevation samples](../../game/src/lunar-relief.js) supply the broken shoulders of the basin. The approach compresses the terraces along the runway. On foot the same profiles rise behind the dish and the pressure shelters. Angled texture projections keep the dust grains from stretching into vertical lines on steep faces. The nearest basalt blocks have their own silhouettes and contact shadows.
 
-Press **P** on foot to inspect the result. Look up at the seams where eight ribs meet over a pressure drum. Follow the feed lines over the white jackets to the access hatch. Turn back to the main building to see the shutters, lock and removable battery. The [survey camera](../../game/src/survey.js) rotates at the pilot’s eye and leaves the scene clock alone.
+Press **P** on foot to inspect the result. Look for the folded shields over the [crew entrance](../../game/src/lunar-outpost.js). Across the base, two tracks lead up to the vehicle lock. Turn towards Vesper to see the cooling fins and the exposed return pipes beside the [server trays](../../game/src/lunar-servers.js). The [survey camera](../../game/src/survey.js) rotates at the pilot’s eye and leaves the scene clock alone.
 
 The approach and deck each generate a [reflection map](../../game/src/lunar-environment.js) once on supported hardware. Brushed panels spread the reflection of the gallery lights across a broad band. Polished edges pick out a thin line. The map omits the task lamps and Vesper’s eye so their reflections can disappear when the power goes. The direct rendering path reuses the station environment when floating-point colour targets are unavailable.
 
@@ -51,15 +51,17 @@ The two spoken graphics references contain 22 mentions. The list below groups th
 
 ## Rendering and checks
 
-The game generates the surfaces locally. One height field drives the deck’s seams and tangent-space normals. Colour uses sRGB. Occlusion, roughness and metalness occupy the red, green and blue channels of one data texture. The separate contact texture covers the full deck once, so each foot casts a contact shadow only where it stands.
+The game builds the surfaces offline. The [soil and metal maps](../../THIRD_PARTY.md#surface-materials) provide fine detail. The regolith between the service paths shares the surrounding basin’s texture. An extra contact map anchors small stones. The pilot and Vega sample the triangles underfoot, and reduced motion holds the pilot’s eye level steady.
 
-On High, the cockpit samples a 2048 × 1024 sunlight map for the fixed approach. On foot, a 2048 × 2048 map follows moving hardware and Vega. At both settings, [projected silhouettes](../../game/src/lunar-footprint.js) shade the dust. The game unpacks the fixed projections from the lighting bake. It can also rebuild them after an edit. On Low, the deck reads sunlight from the alpha channel of its normal texture. A local lamp can still light the shaded side of a cabinet.
+One height field drives the deck’s seams and tangent-space normals. Colour uses sRGB. Occlusion, roughness and metalness occupy the red, green and blue channels of one data texture. The separate contact texture covers the full deck once, so each foot casts a contact shadow only where it stands.
+
+On High, the cockpit samples a 2048 × 1024 sunlight map for the fixed approach. On foot, a 3072 × 3072 map follows moving hardware and Vega. At both settings, [projected silhouettes](../../game/src/lunar-footprint.js) shade the dust. The game unpacks the fixed projections from the lighting bake. It can also rebuild them after an edit. On Low, the deck reads sunlight from the alpha channel of its normal texture. A local lamp can still light the shaded side of a cabinet.
 
 Look over the rail behind the receiving dish. The two rock projections share a tilted bedding plane. Their blend follows the slope, so horizontal strata wrap around the spurs and continue down the shaded side. A continuous surface normal keeps the grid diagonals out of the sunlight. Where the slopes steepen, the cuts expose a cooler layer under the pale dust.
 
-The [visibility pass](../../tools/atelier/visibility.mjs) checks the space above the entire deck. From there the renderer draws 33,420 of the 51,200 ground triangles. The complete surface remains available for lighting, the chart, support measurements and cameras off the deck.
+The [visibility pass](../../tools/atelier/visibility.mjs) checks the space above the entire deck. From there the renderer draws 35,778 of the 51,200 ground triangles. The complete surface remains available for lighting, the chart, support measurements and cameras off the deck.
 
-The [offline shading step](../../tools/atelier/occlusion.mjs) traces 32 rays from each of the 24 face corners of a box. It stores the result in twelve bytes per instance. The material applies this factor to indirect light, so sunlit edges can still shine. The [development guide](../../docs/DEVELOPMENT.md#rebuilding-the-lunar-surfaces) covers reproduction.
+The [offline shading step](../../tools/atelier/occlusion.mjs) traces 32 rays from each of the 24 face corners of a box. It stores the result in twelve bytes per instance. For the six instrument assemblies and two batches of outpost fittings, it traces 32 rays at each vertex and stores two samples per byte. The material applies this factor to indirect light, so sunlit edges can still shine. The [development guide](../../docs/DEVELOPMENT.md#rebuilding-the-lunar-surfaces) covers reproduction.
 
 High uses a half-float scene target and two buffers at one quarter of each screen dimension for the glow. The main target uses multisampling when the device advertises a compatible sample count. Low switches to a point light and releases the extra buffers. A device without floating-point colour targets draws directly at either setting.
 

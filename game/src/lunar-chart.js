@@ -345,56 +345,40 @@ function moonGround(now) {
     ${tank(-19)}${tank(19)}`;
 }
 
-// Match the pad's brass rose, including the open sector where the first
-// circuit leaves for the relay. Omit minor strokes below phone resolution.
-function landingRose(at) {
-  const { line, arc } = pen(at);
-  const point = (i, r) => [r * sin(i * TAU / 64), 12 + r * cos(i * TAU / 64)];
-  const petals = Array.from({ length: 16 }, (_, i) => point(4 * i, i % 2 ? 2.04 : 2.72));
-  let marks = '', lamps = '';
-  for (let i = 0; i < 64; i++) {
-    if (i >= 36 && i <= 41) continue;
-    if (at.scale >= 14 || i % 2 === 0) marks += line([point(i, i % 4 ? 3.26 : 3.12), point(i, 3.45)]);
-    if (i % 4 === 0) lamps += line([point(i - .46, 3.62), point(i + .46, 3.62)]);
+// Trace the three tie-downs and the open crossing towards Relay.
+function landingBerth(at) {
+  const { line } = pen(at);
+  let marks = line([[0, 9.26], [0, 11.58]]) + line([[0, 12.42], [0, 13.48]]);
+  for (const side of [-1, 1]) {
+    marks += line([[side * .42, 12], [side * 1.84, 12]]);
+    marks += line([[side * 2.59, 12.96], [side * 1.12, 14.74]]);
   }
-  const rim = arc(3.06, 0, 12, 0, -19.5 * TAU / 64, 38.5 * TAU / 64);
-  return `<path class="pad" d="${line(petals, true)}"/><path class="seam" d="${line(rim)}"/>
-    <path stroke="#e6e5d9" d="${marks}"/><path class="current" d="${lamps}"/>`;
+  marks += line([[-.59, 8.65], [.88, 8.65]]) + line([[2.6, 11.04], [1.17, 8.78]]);
+  const ties = [[-2.6, 12], [2.6, 12], [0, 14.88]].map(([x, z]) =>
+    line([[x - .22, z - .22], [x + .22, z - .22], [x + .22, z + .22], [x - .22, z + .22]], true)
+  ).join('');
+  return `<path stroke="#e6e5d9" stroke-width="1.5" d="${marks}"/><path class="pad" d="${ties}"/>`;
 }
 
-// A small-scale tracing of the six tip positions and sweeps in lunar-crown.
-// Draw each vane as one foil, with its two coolant lines merged at map scale.
-const vaneTips = [
-  [1.58, 11.75, .235], [3.84, 9.52, .19], [5.84, 7.31, .225],
-  [7.68, 6.82, .28], [9.36, 6.28, .34], [10.57, 5.54, .4],
-];
-
-function coreFan({ at, places, rem }, target) {
-  // As the lens stands up in portrait, let the vanes rise into the strip
-  // of sky above the core name. Their roots stay fixed across all tilts.
+// Project the twelve replaceable panels as paired arcs. Keep the inner
+// pilot lights in the same three shutdown banks as the full-size hoop.
+function coreRing({ at, places, rem }, target) {
   const [cx, cy] = at(0, -20.25, 2), spanX = at(1, -20.25, 2)[0] - cx;
-  const spanY = min(spanX, max(0, cy - 12) / vaneTips[0][1]);
-  const { twin } = pen((x, y) => [cx + spanX * x, cy - spanY * y]);
+  const spanY = min(spanX, max(0, cy - 12) / 14.4);
+  const { twin } = pen((x, y) => [cx + spanX * x, cy - spanY * (5.7 + y)]);
   const active = lunarOrder.indexOf(target);
-  const rim = r => Array.from({ length: 18 }, (_, i) => {
-    const a = .39 + i * .12;
+  const arc = (r, start, end, steps) => Array.from({ length: steps + 1 }, (_, i) => {
+    const a = (start + i / steps * (end - start)) * PI / 180;
     return [r * sin(a), r * cos(a)];
   });
-  const mount = twin([...rim(5.62), ...rim(4.9).reverse()], true);
+  const mount = twin([...arc(8.7, 6.5, 158, 30), ...arc(8, 158, 6.5, 30)], true);
   let blades = '', veins = '';
-  for (const [i, [tx, ty, sweep]] of vaneTips.entries()) {
-    const angle = .46 + i * .171, x = 5.24 * sin(angle), y = 5.24 * cos(angle);
-    const dx = tx - x, dy = ty - y, span = Math.hypot(dx, dy);
-    const vane = (t, width = 0) => {
-      const bow = sweep * t * (1 - t * t) + width / span;
-      return [x + dx * t + dy * bow, y + dy * t - dx * bow];
-    };
-    blades += twin([vane(0, -.25), vane(.38, -.44), vane(.68, -.4), vane(1),
-      vane(.68, .4), vane(.38, .44), vane(0, .25)], true);
-    if (active >= 0 && Math.floor(i / 2) >= active) veins += twin([vane(.07), vane(.38), vane(.68), vane(.96)]);
+  for (let i = 0; i < 6; i++) {
+    const start = 6.5 + i * 11.7, end = start + 11.3;
+    blades += twin([...arc(8.61, start, end, 4), ...arc(8.21, end, start, 4)], true);
+    if (active >= 0 && Math.floor(i / 2) >= active) veins += twin(arc(8.1, start, end, 4));
   }
-  // The vanes wrap around an eyepiece. Keep this face circular at every
-  // lens tilt, just as the numbered instrument marks face the viewer.
+  // The numbered instrument faces stay circular across all lens tilts.
   const pin = places.find(place => place.id === 'core');
   const limit = pin.y - (pin.side === 'above' ? 5.6 : 2.4) * rem;
   const r = min(3.5 * spanX, 3.65 * spanY, (limit - cy + 5.7 * spanY) / 2);
@@ -415,9 +399,9 @@ function coreFan({ at, places, rem }, target) {
     ${active >= 0
       ? `<path fill="#6d2d22" stroke="#e99b69" d="${disk(.53)}"/><path class="iris" fill="#ffbc8c" d="${disk(.24)}"/>`
       : `<path class="shutter" fill="#273644" stroke="#d8ae70" d="${star}"/>`}`;
-  return `<path fill="#143651" stroke="#ae8857" stroke-width=".8" d="${blades}"/>
-    <path fill="#0a2032" stroke="#c39661" d="${mount}"/>
-    ${veins ? `<path stroke="#ffce7c" stroke-width="1.5" d="${veins}"/>` : ''}${hub}`;
+  return `<path fill="#192027" stroke="#849296" d="${mount}"/>
+    <path fill="#d4d2c4" stroke="#585c61" stroke-width=".6" d="${blades}"/>
+    ${veins ? `<path stroke="#ff9357" stroke-width="1.5" d="${veins}"/>` : ''}${hub}`;
 }
 
 function moonDeck(now, target) {
@@ -446,12 +430,12 @@ function moonDeck(now, target) {
     if (r - l > 2) for (let x = l + step; x < r - .1; x += step) cuts += line([[x, back, high], [x, front, high], [x, front, 0]]);
     else for (let z = back + step; z < front - .1; z += step) cuts += line([[l, z, high], [r, z, high]]);
     if (r - l > 2) {
-      // Three pointed vaults alternate with two recessed cooling wells.
+      // The cabinets sit under an offset, folded service canopy.
       // At phone scale keep the silhouette and omit the individual slats.
       for (let i = 0; i < 5; i++) {
         const x = l + (i + .5) * step;
         const p = (u, v) => [x + u, front, high - v];
-        const crown = i % 2 ? [p(-.4, .52), p(.4, .52)] : [p(-.5, .78), p(0, .38), p(.5, .78)];
+        const crown = [p(-.6, .61), p(.44, .61), p(.65, .82)];
         bays += line([p(-.65, high - .34), p(-.65, 1.06), ...crown, p(.65, 1.06), p(.65, high - .34)]);
         if (at.scale >= 14) for (let j = 0; j < 4; j++) cuts += line([p(-.5, 1.6 + j), p(.5, 1.6 + j)]);
         if (powered) for (const y of [1.3, 3.3]) lamps += line([p(-.26, y), p(.26, y)]);
@@ -508,7 +492,7 @@ function moonDeck(now, target) {
       <clipPath id="luna-floor"><path d="${line(rim, true)}"/></clipPath>
     </defs>
     <path class="cast" d="${line([[-13.6, 16], [-13, 17.4], [15.6, 17.4], [15.6, -11.4], [14, -13], [14, 16]], true)}"/>
-    ${coreFan(now, target)}
+    ${coreRing(now, target)}
     ${[-1, 1].map(s => row(9.1 * s - 4, 9.1 * s + 4, -15.65, -14.35, 5.5, 1.6)).join('')}
     <path class="hull-face" d="${line([[-14, 16], [14, 16], [14, 16, -.6], [-14, 16, -.6]], true)}"/><path class="bolt" d="${bolts}"/>
     <path class="deck" d="${line(rim, true)}" fill="url(#luna-deck)"/>
@@ -516,7 +500,7 @@ function moonDeck(now, target) {
     <g clip-path="url(#luna-floor)"><path class="cast" d="${[-1, 1].map(s => shadow(9.1 * s - 4, 9.1 * s + 4, -15.65, -14.35, 5.5)).join('')}${shadow(-16.1, -14.8, -10.4, 2.4, 3.65)}${
   lunarOrder.map(id => shadow(lunarStops[id].fx - 1.65, lunarStops[id].fx + 1.65, lunarStops[id].fz - 2.3, lunarStops[id].fz, rackTop)).join('')}"/></g>
     <path class="edge" d="${line(rim, true)}"/><path class="edge thin" d="${line([[-13.6, -12.6], [13.6, -12.6], [13.6, 15.6], [-13.6, 15.6]], true)}"/>
-    ${landingRose(at)}<path class="landing" d="${h}"/>
+    ${landingBerth(at)}<path class="landing" d="${h}"/>
     ${tracks}
     ${[-1, 1].map(s => row(s < 0 ? -16.1 : 14.8, s < 0 ? -14.8 : 16.1, -10.4, 2.4, 3.65, 1.6)).join('')}
     ${racks}`;

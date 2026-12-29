@@ -1,0 +1,154 @@
+<!doctype html>
+<!-- Generated from index.html by tools/build-game.mjs. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#071422">
+  <meta name="description" content="Fly to an orbital observatory, investigate a cancelled dispatch with Vega and follow the signal to the Moon in this offline first-person mystery.">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' file:; style-src 'self' file:; img-src 'self' file: data:; font-src 'self' file:; media-src 'self' file:; base-uri 'none'; form-action 'none'">
+  <title>Simurgh · The Last Slot</title>
+  <link rel="stylesheet" href="game/style.css">
+  <link rel="stylesheet" href="game/title.css">
+  <link rel="stylesheet" href="game/hud.css">
+  <link rel="stylesheet" href="game/journal.css">
+  <link rel="stylesheet" href="game/mixer.css">
+  <link rel="stylesheet" href="game/mission.css">
+  <link rel="stylesheet" href="game/detent.css">
+  <link rel="stylesheet" href="game/breach.css">
+  <link rel="stylesheet" href="game/replay.css">
+  <link rel="stylesheet" href="game/star-brief.css">
+  <link rel="stylesheet" href="game/lunar.css">
+  <link rel="stylesheet" href="game/lunar-chart.css">
+  <link rel="stylesheet" href="game/chart.css">
+  <link rel="stylesheet" href="game/survey.css">
+  <link rel="stylesheet" href="game/languages.css">
+  <script defer src="plan/prototype/languages.js"></script>
+  <script defer src="plan/prototype/model.js"></script>
+  <script defer src="plan/evidence/record.js"></script>
+  <script defer src="plan/prototype/archive.js"></script>
+  <script defer src="plan/prototype/sound.js"></script>
+  <script defer src="game/dist/dev.js"></script>
+  <link rel="stylesheet" href="game/developer.css">
+</head>
+<body data-developer>
+  <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="rose" viewBox="0 0 48 48">
+      <circle cx="24" cy="24" r="21.3" fill="none" stroke="currentColor" stroke-width="1.3"/>
+      <path fill="currentColor" d="M24 3l2.2 15.6L36 12l-6.6 9.8L45 24l-15.6 2.2L36 36l-9.8-6.6L24 45l-2.2-15.6L12 36l6.6-9.8L3 24l15.6-2.2L12 12l9.8 6.6Z"/>
+      <path fill="#fff6d3" d="M24 4v20l-2.2-5.4ZM24 24h20l-14.6 2.2ZM24 24v20l2.2-14.6ZM4 24h20l-5.4-2.2Z"/>
+      <circle cx="24" cy="24" r="2.2" fill="#57320e"/>
+    </symbol>
+  </svg>
+  <canvas id="world" aria-label="First-person view. Walk with WASD. Move the mouse, swipe or use the arrow keys to look. Press F to free the cursor." tabindex="0" inert></canvas>
+  <main id="title">
+    <div class="title-art" aria-hidden="true"><div class="title-view"><div class="painting"></div><div id="wings"></div></div></div>
+    <div class="title-tools">
+      <label id="language-picker" hidden>
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+          <circle cx="12" cy="12" r="9.25"/><ellipse cx="12" cy="12" rx="4.3" ry="9.25"/>
+          <path d="M3 9h18M3 15h18"/>
+        </svg>
+        <span></span>
+        <select id="language" aria-label="Game language"></select>
+      </label>
+      <button data-sound>Sound on</button>
+      <a id="fixed" href="plan/prototype/index.html">Fixed-view edition</a>
+    </div>
+    <div class="title-body">
+      <h1 dir="ltr" aria-label="Simurgh"><span>SIM</span><span>U</span><span>RGH</span></h1>
+      <div class="title-row">
+        <div class="title-story">
+          <p class="subtitle">The Last Slot</p>
+          <p id="intro">Dispatch is frozen. One slot remains. Get the next shift’s report home.</p>
+        </div>
+        <div class="title-start">
+          <button id="enter" class="prime" autofocus>Fly to the Observatory
+            <svg class="title-sign" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h16M12.5 5.5 19 12l-6.5 6.5"/></svg>
+          </button>
+          <button id="watch">
+            <svg class="title-sign" viewBox="0 0 24 24" aria-hidden="true"><path class="inlay" d="M6 3.5 20 12 6 20.5Z"/></svg>
+            <span>Arrival film <small>1:50</small></span>
+          </button>
+          <div id="status" role="status"></div>
+        </div>
+      </div>
+      <noscript>Enable JavaScript to enter the observatory.</noscript>
+    </div>
+  </main>
+  <section id="cinema" aria-label="Arrival film" hidden>
+    <video id="movie" preload="none" playsinline src="plan/intro/Flight.mp4" poster="plan/intro/Title.jpg"></video>
+    <div class="cinema-deck">
+      <div class="cinema-tools"><button id="hold">Pause</button><button data-sound>Sound on</button></div>
+      <div id="cc" aria-live="off"></div>
+      <button id="skip" class="prime">Begin approach <span aria-hidden="true">→</span></button>
+    </div>
+  </section>
+  <section id="replay" hidden aria-label="Orbital approach"></section>
+  <section id="briefing" hidden aria-label="Station briefing"></section>
+  <section id="hud" aria-label="Flight controls" hidden>
+    <div class="mast">
+      <div class="insignia"><svg aria-hidden="true"><use href="#rose"/></svg></div>
+      <nav id="tools" aria-label="Deck controls">
+        <button id="map" aria-keyshortcuts="m">Map <kbd>M</kbd></button>
+        <button id="journal" aria-keyshortcuts="l">Log <kbd>L</kbd></button>
+        <button id="guide" aria-keyshortcuts="v">Vega <kbd>V</kbd></button>
+        <button id="pause" aria-label="Pause and settings" aria-keyshortcuts="Escape">Pause <kbd>Esc</kbd></button>
+      </nav>
+    </div>
+    <div id="bearing" data-part="bearing" aria-hidden="true">
+      <div class="glass"><div id="tape"></div></div>
+      <div id="waypoint" hidden><span></span><b></b></div>
+    </div>
+    <div id="reticle" aria-hidden="true">
+      <svg viewBox="-24 -24 48 48" fill="none">
+        <g class="ring"><circle r="11.5" pathLength="8"/><circle r="11.5" pathLength="8"/></g>
+        <g class="ring"><circle r="11.5" pathLength="8"/><circle r="11.5" pathLength="8"/></g>
+        <circle class="point" r="1.9"/>
+      </svg>
+    </div>
+    <div id="marker" aria-hidden="true" hidden></div>
+    <p id="event" role="status"></p>
+    <div class="field">
+      <div id="slab" data-part="slab" aria-hidden="true" hidden></div>
+      <div id="radio" class="radio" role="status" hidden></div>
+      <div id="mission">
+        <span id="mark" aria-hidden="true"></span>
+        <div>
+          <div id="stage"></div>
+          <strong id="goal"></strong>
+          <span id="detail" data-part="detail"></span>
+        </div>
+      </div>
+      <div id="bottom">
+        <button id="use" class="prime" aria-keyshortcuts="e" hidden><kbd>E</kbd> <span></span></button>
+        <div id="keys" data-part="keys"><kbd>WASD</kbd> Move <i></i> <kbd>F</kbd> <span id="mouse-action">Free cursor</span></div>
+      </div>
+      <div id="slot" data-part="slot" role="img" hidden>
+        <span class="socket"></span>
+        <span class="reading"><small>Your <span>last </span>slot</small><strong></strong></span>
+      </div>
+      <div id="pad" aria-label="Touch movement">
+        <button data-walk="KeyW" aria-label="Forward">↑</button>
+        <button data-walk="KeyA" aria-label="Left">←</button>
+        <button data-walk="KeyS" aria-label="Back">↓</button>
+        <button data-walk="KeyD" aria-label="Right">→</button>
+      </div>
+    </div>
+  </section>
+  <dialog id="panel" aria-labelledby="heading">
+    <header>
+      <span id="place" aria-hidden="true"><svg><use href="#rose"/></svg></span>
+      <h2 id="heading" tabindex="-1"></h2>
+      <nav id="views" aria-label="Pilot’s instruments">
+        <button type="button" data-face="map" aria-keyshortcuts="m">Map <kbd>M</kbd></button>
+        <button type="button" data-face="log" aria-keyshortcuts="l">Log <kbd>L</kbd></button>
+        <button type="button" data-face="settings">Settings</button>
+      </nav>
+      <button id="close" aria-label="Close panel">Close <kbd>Esc</kbd></button>
+    </header>
+    <div id="comms" class="radio" role="status" hidden></div>
+    <div id="content"></div>
+  </dialog>
+</body>
+</html>

@@ -101,12 +101,15 @@ test('the packaged Three.js license matches the installed release', () => {
 test('shipped game and linked notices match a clean in-memory build with no external imports', () => {
   const build = buildSync({
     absWorkingDir: root, entryPoints: ['game/src/main.js'], bundle: true,
+    define: { __SIMURGH_DEV__: 'false' },
     format: 'iife', target: 'es2020', minify: true, legalComments: 'linked',
     outfile: bundle, write: false, metafile: true,
   });
   assert.equal(build.metafile.outputs[bundle].entryPoint, 'game/src/main.js');
   assert.deepEqual(build.metafile.outputs[bundle].imports, []);
   assert.ok(build.metafile.inputs['plan/evidence/last-slot.json']);
+  assert.ok(!build.metafile.inputs['game/src/developer.js']);
+  assert.ok(!build.metafile.inputs['game/src/checkpoints.js']);
   const credits = read('THIRD_PARTY.md');
   // Include transitive add-ons, such as the texture tables imported by the lunar lighting library.
   const addons = Object.keys(build.metafile.outputs[bundle].inputs)

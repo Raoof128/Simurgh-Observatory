@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import { hadley, littrow } from './lunar-relief.js';
+import { makeSoilTexture } from './lunar-sample.js';
 import { brokenBasalt } from './lunar-basalt.js';
 import { width as globeWidth, height as globeHeight, terrain as homeGrid } from './home-grid.js';
-import { lunarSunDirection as sun, earthBearing, earthRadius } from './lunar-light.js';
+import { lunarSunDirection as sun, earthBearing, earthRadius, solarRadius } from './lunar-light.js';
 
 // The same low sun lights the habitat and defines a scan line across the mare.
 const horizontal = Math.hypot(sun.x, sun.z);
@@ -46,13 +47,16 @@ function dustBed(noise, heights, pixels) {
   for (let i = 0; i < 65536; i++) {
     const x = i & 255, y = i >> 8;
     const bed = noise(x / 32, y / 32, 7);
-    // Integer shears close over the tile. Fold coherent patches of debris
-    // into narrow rough faces, with a wandering contact between flows.
-    const chips = noise((x + y) / 16 + bed, (2 * y - x) / 16 - bed, 15);
-    const seam = .39 - Math.abs(chips);
+    // Intersect two sets of shear joints. The broadest cracks die out
+    // where the second flow covers the first. Integer shears wrap cleanly.
+    const plane = noise((x + y) / 32 + .33 * bed, (3 * y - x) / 32, 7);
+    const chips = noise((2 * x - y) / 16 + bed, (2 * y + x) / 16 - bed, 15);
+    const split = (1 - smoothstep(Math.abs(plane), .012, .152)) * smoothstep(chips, -.6, .16);
+    const seam = .34 - Math.abs(chips);
     const grit = noise((x - y) / 2, y / 2, 127), powder = noise(x, y);
-    heights[i] = .49 * seam + .19 * chips + .145 * grit + .084 * powder;
-    pixels[4 * i + 2] = clamp(180 + 23 * bed + 45 * seam + 17 * chips + 16 * grit + 16 * powder, 0, 255);
+    heights[i] = .54 * plane + .41 * seam - .69 * split + .12 * grit + .071 * powder;
+    pixels[4 * i + 2] = clamp(181 + 26 * bed + 37 * seam + 27 * plane - 72 * split +
+      13 * grit + 12 * powder, 0, 255);
   }
 
   // 7.4 m per tile. Work in texels for both radius and height so the
@@ -113,7 +117,8 @@ const shadowWidth = 128;
 function regolith(noise, shadows) {
   return new THREE.ShaderMaterial({
     uniforms: {
-      grains: { value: dustMap(noise) }, shadows: { value: shadows },
+      grains: { value: dustMap(noise) }, fines: { value: makeSoilTexture() },
+      shadows: { value: shadows },
       sunlight: { value: sun.clone() }, span: { value: shadowWidth },
     },
     vertexShader: /* glsl */ `
@@ -123,7 +128,7 @@ function regolith(noise, shadows) {
       varying vec2 fault;
       void main() {
         site = position;
-        fault = vec2(.71, .68) * sin(mat2(.10, .32, .33, -.09) * site.xz);
+        fault = vec2(.78, .92) * sin(mat2(.10, .23, .26, -.09) * site.xz);
         face = normal;
         light = exposureData;
         gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.);
@@ -133,7 +138,7 @@ function regolith(noise, shadows) {
       varying vec3 site;
       varying vec3 face, light;
       varying vec2 fault;
-      uniform sampler2D grains, shadows;
+      uniform sampler2D grains, fines, shadows;
       uniform vec3 sunlight;
       uniform float span;
       void main() {
@@ -144,31 +149,39 @@ function regolith(noise, shadows) {
         // never stretch one column of texels across an entire hillside.
         // A face derivative would outline each diagonal on steep ridges.
         // Use the continuous survey normal and get sharpness from the beds.
-        float cliff = smoothstep(.036, .4, 1. - face.y);
+        float cliff = smoothstep(.042, .31, 1. - face.y);
         vec3 n = normalize(face);
-        vec3 bedding = vec3(-.14, 1.48, .19);
-        float dip = dot(site, bedding) + fault.y * 1.6 + fault.x * .54;
-        vec4 west = texture2D(grains, vec2(site.z + fault.x, dip + .31 * site.z) / 19.);
-        vec4 north = texture2D(grains, vec2(site.x - fault.x, dip - .18 * site.x) / 17.);
+        vec3 bedding = vec3(-.14, 1.68, .19);
+        float dip = dot(site, bedding) + fault.y * .9 + fault.x * .54;
+        vec4 west = texture2D(grains, vec2(site.z + fault.x, dip + .31 * site.z) / 31.);
+        vec4 north = texture2D(grains, vec2(site.x - fault.x, dip - .18 * site.x) / 24.);
         vec2 planes = n.xz * n.xz + .018;
         float blend = planes.x / (planes.x + planes.y);
         vec4 shale = mix(north, west, blend);
         vec2 slope = sand.rg - 128. / 255.;
         vec3 crags = vec3((north.r - .5) * (1. - blend), 0., (west.r - .5) * blend);
         n = normalize(n + vec3(slope.x, 0., slope.y) * face.y +
-          (.4 + 1.13 * cliff) * (crags + (shale.g - .5) * bedding));
-        float beam = max(0., dot(n, sunlight)) * light.x * mask.r;
-        float fill = light.z * mask.g * sand.a * (.65 + .35 * n.y);
-        float vein = shale.b - .72;
-        // Follow the darker cross-cut on exposed slopes. Fine dust on the
-        // plain stays neutral under the same low sun.
-        vein += (.32 * cliff) * (west.b + north.b - shale.b - .72);
-        float bed = smoothstep(.35, .81, light.y + vein);
-        vec3 pigment = mix(vec3(.53,.58,.64), vec3(1.02,.98,.91), bed);
-        float cut = min(0., vein + .025);
-        float albedo = max(.09, sand.b + .48 * vein + cliff * (1.65 * vein + 2.47 * cut)) * light.y;
-        vec3 irradiance = vec3(.032,.044,.067) * fill + vec3(.93,.86,.78) * beam;
-        gl_FragColor = vec4(irradiance * albedo * mix(vec3(1.), pigment, cliff), 1.);
+          (.16 + 1.33 * cliff) * (crags + (shale.g - .5) * bedding));
+        // The broad survey supplies the slope. A second scale gives the
+        // near ground a rough crust without stretching it across cliffs.
+        vec4 grit = texture2D(fines, (site.xz + .23 * fault) * vec2(.393,-.393));
+        vec2 tilt = 2. * (grit.rg - 128. / 255.);
+        n = normalize(n + vec3(tilt.x, 0., -tilt.y) * (.72 - .56 * cliff));
+        // Blend single scattering in loose dust with diffuse reflection
+        // from the rock faces. Bound grazing angles at the terminator.
+        float incidence = max(0., dot(n, sunlight));
+        float emission = max(0., dot(n, normalize(cameraPosition - site)));
+        float powder = incidence / max(.36, incidence + emission);
+        float horizon = smoothstep(.14, .86, light.x);
+        float beam = mix(incidence, powder, .36 - .27 * cliff) * horizon * mask.r;
+        float fill = light.z * mask.g * mix(sand.a, shale.a, cliff) * (.61 + .39 * face.y);
+        float vein = shale.b - .71;
+        float basalt = smoothstep(.03, .32, .64 - light.y - vein);
+        float value = sand.b + .27 * vein + cliff * (1.32 * vein + .76 * min(0., vein));
+        float albedo = clamp(value, .105, 1.12) * light.y * (.37 + .63 * grit.b);
+        vec3 pigment = mix(vec3(1.,.993,.97), vec3(.76,.79,.83), basalt * cliff);
+        vec3 irradiance = vec3(.011,.013,.017) * fill + vec3(1.14,1.1,1.04) * beam;
+        gl_FragColor = vec4(irradiance * albedo * pigment, 1.);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }
@@ -198,44 +211,52 @@ function skyAccess(positions, steps, k, i, j) {
   return 1 / (1 + .36 * cover);
 }
 
-// Fold the surveyed shoulders around the pad. The two low passes frame
-// the Sun and Earth from the landing circle and the three console stops.
+// A tilted block of the Littrow wall breaks off above the western apron.
+// Its long fracture dips towards the central saddle. The Hadley range on
+// the far side crosses the fracture at a different angle.
 function highlands(noise, x, z, distance, macro, ridge, chips) {
   const east = x / distance, north = -z / distance;
   const block = noise(4.2 * east - 17, 4.2 * north + 8);
-  const slip = noise(east * 15 + macro * .4, north * 15 - 8);
-  const toe = distance + 5 * macro + 3 * block;
-  const wall = smoothstep(toe, 43, 82);
-  const summit = 81 - 4 * block + 3 * macro;
-  const cross = 20 + 19.6 * east + .5 * slip;
-  const along = 20 + (summit - distance) * .39;
+  const joint = noise(13 * east + .018 * distance, 13 * north + .36 * macro);
+  const fracture = Math.abs(joint) + .38 * ridge;
+  const offset = 8 * block - 6 * fracture + 3 * macro;
+  const west = Math.max(0, 1 - Math.abs(east + .53) * 2.48) * smoothstep(north, .35, .74);
+  const step = distance + offset + 7 * west - 5 * east;
+  const cross = 22 + 17.5 * east + .85 * joint;
+  const along = 20 + (83 - step) * .31;
   const front = littrow(cross, along);
-  const back = hadley(cross + 4, along + 2.8 * block);
-  const side = littrow(20 - north * 23, 17 + (distance - 76) * .46 + 1.8 * slip);
-  const facing = back + (front - back) * smoothstep(north, -.55, .55);
-  const relief = facing + (side - facing) * smoothstep(Math.abs(east), .61, .97);
-  // A slipped apron ends in a shelf, then a steeper second cut. Keep the
-  // fine scree on the lower slopes, away from the distant silhouette.
-  const bench = smoothstep(toe + 4 * slip, 47, 61) - smoothstep(toe, 61, 77);
-  const crest = wall * (1 - .68 * smoothstep(distance, summit + 4, summit + 31));
-  const spur = 1 - Math.abs(slip);
-  const body = 4.5 + 19 * relief + 5.1 * block + 4.8 * spur + 2.1 * macro - 1.74 * ridge;
-  let height = crest * body + bench * (1 + 3 * spur + macro);
-  height += wall * (.9 * chips - 1.48 * ridge) * (1 - smoothstep(distance, 57, 87));
-  if (distance > 96) {
-    // A second massif rises beyond the near scarp. Its ridgeline follows
-    // the long fault rather than the leading edge of the foreground bench.
-    const fold = noise(6.8 * east + 3.8, 6.8 * north);
-    const rise = smoothstep(distance + 8 * fold, 96, 149);
-    const reverse = hadley(24 - 14 * east + 5 * north, 21 - north * 12 + fold * 4);
-    const high = 24 + 28 * reverse + 10 * fold + 4 * macro - 5 * ridge;
-    height += rise * high * (1 - .87 * smoothstep(distance, 153, 187));
+  const back = hadley(20 - east * 19, along + 4 * block);
+  const relief = back + (front - back) * smoothstep(north, -.48, .48);
+
+  // Rubble spreads out below two exposed faces. Displace the upper lip
+  // along the joints so the ledges split and rejoin instead of tracking
+  // each other all the way round the rim.
+  const talus = smoothstep(distance + .52 * offset, 44, 73);
+  const foot = smoothstep(step, 58, 71);
+  const face = smoothstep(step - 5 * joint, 72, 85);
+  const slab = 4 + 16 * relief + 18 * west + 4 * block - 4 * fracture;
+  let height = talus * (4.6 + 4 * west + 1.6 * macro - 1.2 * ridge + .53 * chips);
+  height += (.31 * foot + .69 * face) * slab;
+  height *= 1 - .91 * smoothstep(step, 88, 127);
+
+  if (distance > 86) {
+    const fold = noise(6 * east + 3.8, 6 * north);
+    const crest = distance + 12 * fold - 9 * north;
+    const reverse = hadley(19 + 20 * east + 2 * fold, 19 + .21 * (crest - 141) - 6 * north);
+    const pass = smoothstep(north, .26, .89) * smoothstep(east, -.48, -.1);
+    const high = 17 + 38 * reverse + 10 * fold - 12 * pass + 3 * macro - 4 * ridge;
+    height += smoothstep(crest, 95, 143) * high * (1 - .9 * smoothstep(crest, 145, 185));
   }
-  const sunPass = smoothstep(-ux * east + uz * north, .93, .998);
-  const earthPass = smoothstep(north, .46, .68) * (1 - smoothstep(Math.abs(east - .55), .11, .31));
-  const limit = distance * sun.y / horizontal * (.61 + .13 * smoothstep(distance, 85, 140));
-  const pass = Math.max(sunPass, earthPass);
-  return height - pass * Math.max(0, height - limit + 1.8 * ridge + 1.25 * block);
+
+  // The Sun grazes a low southern spur. Leave room for parallax across
+  // the deck and the inward shift of Earth through a narrow portrait lens.
+  const sunPass = smoothstep(-ux * east + uz * north, .84, .94);
+  const earthPass = smoothstep(north, .46, .72) * smoothstep(east, -.22, -.02);
+  const cleft = 1 - smoothstep(Math.abs(east - .52 + .04 * joint), .01, .17);
+  const southern = (distance - 23) * sun.y / horizontal * (.79 + .08 * block - .13 * fracture);
+  const eastern = (distance - 21) * (.254 - .104 * cleft - .054 * fracture + .025 * block);
+  height -= sunPass * Math.max(0, height - southern);
+  return height - earthPass * Math.max(0, height - eastern);
 }
 
 function makeSurface(group, noise, random) {
@@ -249,22 +270,45 @@ function makeSurface(group, noise, random) {
     steps[half + i] = 46 * s + 73 * s ** 4 + 54 * Math.max(0, (s - .85) / .15) ** 2;
     steps[half - i] = -steps[half + i];
   }
+  // Radius and preservation of the rim. A wide, worn southern depression
+  // has been struck again along one flank. The northern cut is much younger.
   const craters = [
-    [-12, -30, 9], [15, -24, 5.7], [-28, -4, 6.3], [32, 8, 10],
-    [6, 33, 11], [-23, 24, 5], [24, -45, 14], [-45, -55, 19],
+    [-12, -30, 9, 1], [6, -34, 6.8, .48], [-38, 1, 11, .78],
+    [35, 18, 13.8, .63], [28, 10, 4.2, .86], [5, 43, 18, .27],
+    [-4, 32, 6.2, .97], [-24, 20, 8.4, .76], [22, -55, 10, .34],
+    [16, 20, 3.5, .91], [-19, .7, 2.8, .83], [20, -.6, 3.9, .66],
   ];
-  for (let i = 0; i < 54; i++) {
-    const angle = random() * Math.PI * 2, r = 19 + 55 * random();
-    craters.push([Math.cos(angle) * r, Math.sin(angle) * r, 1.35 + 4 * random() ** 2]);
+  // Stagger secondary impacts in short chains along the ejection paths.
+  for (let i = 0; i < 16; i++) {
+    const angle = random() * Math.PI * 2, r = 22 + 38 * random();
+    const dx = Math.cos(angle), dz = Math.sin(angle);
+    for (let j = 0; j < 3; j++) {
+      const along = r + j * 3.2, across = 4 * random() - 2;
+      craters.push([dx * along - dz * across, dz * along + dx * across,
+        1.5 + 3 * random() ** 2 / (j + 1), .27 + .66 * random()]);
+    }
+  }
+  // Graded strips specified by centre, half-lengths and rounded shoulder.
+  // Leave a full grid cell under the outermost pier on each foundation.
+  const pads = [
+    [-20, -20, 1.5, 1.5, 4.5], [-17, -15, 1.1, 1.8, 3.2],
+    [-26, -29.6, 0, 0, 5.6], [-32, -39.2, 0, 0, 5.6],
+    [20, -20, 0, 0, 6.2], [26, -29.6, 0, 0, 5.6], [24, -39.2, 0, 0, 5.6],
+    [-13, -23.5, 1.5, .6, 1.6], [0, -20, 6, 0, 1.9],
+    [-10, 26, 0, 0, 4.2], [8, 24, .6, 0, 1.8],
+  ];
+  for (const side of [-1, 1]) {
+    pads.push([side * 19, 7, 1.4, 3, 2.3], [side * 24 - .6, -3.5, 0, 10.9, 2.4]);
   }
   const count = side * side;
+  const graded = new Uint8Array(count);
   const positions = new Float32Array(count * 3);
   const exposure = new Float32Array(count * 3);
   const index = new Uint16Array((side - 1) ** 2 * 6);
   let cursor = 0;
   for (let j = 0; j < side; j++) {
     const v = steps[j];
-    const nearby = craters.filter(([x, z, r]) => Math.abs(z * ux - x * uz - v) < r * 2.15);
+    const nearby = craters.filter(([x, z, r]) => Math.abs(z * ux - x * uz - v) < r * 2.5);
     let shadow = -Infinity, caster = steps[0];
     for (let i = 0; i < side; i++) {
       const k = i + side * j, u = steps[i];
@@ -273,64 +317,87 @@ function makeSurface(group, noise, random) {
       const macro = noise(x * .046, z * .046);
       const ridge = Math.abs(noise(x * .12, z * .12));
       const chips = noise(x * .71, z * .71);
-      let h = .72 * macro + .53 * ridge + .11 * chips;
-      if (distance <= 62) h += .05 * noise(x * 2, z * 2);
-      if (distance > 34) h += highlands(noise, x, z, distance, macro, ridge, chips);
+      let h = .46 * macro + .24 * ridge + .085 * chips;
       let ejecta = 0;
+      if (distance < 65) {
+        // A shallow rille splits the exposed bedrock beyond the landing
+        // rail. Offset its two scarps so the sun catches one broken edge.
+        const bed = noise(.092 * x + .31 * z, .27 * x - .14 * z);
+        const fault = z - 22 - .46 * x + 2.4 * macro + .52 * bed;
+        const cut = 1 - smoothstep(Math.abs(fault), .46, 1.89);
+        const scarp = smoothstep(fault, .63, 2.1) - smoothstep(fault, 2.1, 5.8);
+        const shelf = 1 - smoothstep(distance, 36, 65);
+        h += shelf * (.34 * Math.abs(bed) - .87 * cut + scarp * (.5 + .68 * ridge));
+        ejecta += shelf * (.09 * bed - .31 * cut + .19 * scarp);
+      }
+      if (distance > 34) h += highlands(noise, x, z, distance, macro, ridge, chips);
       for (let n = 0; n < nearby.length; n++) {
-        const crater = nearby[n], radius = crater[2];
+        const crater = nearby[n], radius = crater[2], fresh = crater[3];
         const dx = x - crater[0], dz = z - crater[1];
         const r2 = (dx * dx + dz * dz) / (radius * radius);
-        if (r2 > 2.15 ** 2) continue;
-        const distance = Math.sqrt(r2);
-        const r = distance + .045 * ridge + .02 * chips;
-        const rim = Math.exp(-((r - 1) ** 2) * 26);
-        const bowl = 1 - smoothstep(r, .29, .99);
-        h += radius * (.111 * rim - .265 * bowl);
-        ejecta += .73 * rim - .18 * bowl;
-        if (r > .85 && radius > 3) {
-          // Material falls in broken rays beyond the lip. Sampling the unit
-          // direction lets each streak widen with range without a polar seam.
-          const span = 9 / (radius * distance);
-          const streak = noise(dx * span + crater[0], dz * span + crater[1]);
-          const apron = smoothstep(r, .85, 1.11) * (1 - smoothstep(r, 1.1, 2.08));
-          const debris = apron * (.15 + .85 * smoothstep(streak, .04, .66));
-          h += .022 * radius * debris * (.77 + .49 * chips);
-          ejecta += .49 * debris;
+        if (r2 >= 6.25) continue;
+        // The same angular field breaks the rim and launches rays through
+        // the breaches. Clamp it near the centre to keep the floor smooth.
+        const radial = Math.sqrt(r2);
+        const span = 1 / (radius * Math.max(.4, radial));
+        const nx = dx * span, nz = dz * span;
+        const block = noise(crater[0] + nx * 3, crater[1] + nz * 3);
+        const r = radial * (1 + .049 * block) + .019 * chips;
+        const bowl = 1 - smoothstep(r, .22, .96);
+        const rim = smoothstep(r, .68, .96) * (1 - smoothstep(r, 1.01, 1.37));
+        const slump = smoothstep(r, .52, .66) - smoothstep(r, .66, .79);
+        const uplift = rim * (.119 + .048 * block + .021 * chips);
+        h += radius * (.28 + .72 * fresh) * (uplift - .31 * bowl + .042 * slump);
+        ejecta += fresh * (.74 * rim - .29 * bowl - .16 * slump);
+        if (r > .88 && radius > 3) {
+          const streak = noise(8 * nx + crater[0], 8 * nz + crater[1]);
+          const ray = smoothstep(streak - .45 * block, .02, .76);
+          const apron = smoothstep(r, .88, 1.1) * (1 - smoothstep(radial, 1.1, 2.5));
+          const spray = fresh * apron * (.09 + .91 * ray);
+          h += .041 * radius * spray * (.74 + .44 * chips);
+          ejecta += .61 * spray;
         }
+      }
+      // Cut and fill the sites, retaining a little surface relief. The
+      // wider no-scatter margin keeps tilted rocks out of steps and ramps.
+      if (distance < 62) {
+        let edge = Infinity;
+        for (const pad of pads) {
+          const dx = Math.max(0, Math.abs(x - pad[0]) - pad[2]);
+          const dz = Math.max(0, Math.abs(z - pad[1]) - pad[3]);
+          edge = Math.min(edge, Math.sqrt(dx * dx + dz * dz) - pad[4]);
+        }
+        if (edge < 1.6) graded[k] = 1;
+        const natural = smoothstep(edge, 0, 3.2);
+        h = natural * h + (1 - natural) * (.07 * chips + .13 * macro);
+        ejecta *= .28 + .72 * natural;
       }
       // The interior floor belongs to the base. Extend its clearance past the
       // four corners so even a triangle straddling an edge stays under it.
       const outside = Math.max(Math.abs(x) - 14, -13 - z, z - 16);
       h = -.115 + smoothstep(outside, 1.65, 6.25) * h;
-      // Cut a shallow pad into the uphill side of the last east vault.
-      // Its bay lamps start at 1.08 m and its piers reach below -3 m.
-      if (z < -31 && x > 16 && x < 32) {
-        const apron = smoothstep(Math.hypot(x - 24, z + 39.2), 4.9, 7.7);
-        const grade = .31 + .09 * ridge + .045 * chips;
-        h -= (1 - apron) * Math.max(0, h - grade);
-      }
       positions[3 * k] = x;
       positions[3 * k + 1] = h;
       positions[3 * k + 2] = z;
       if (i) shadow -= (u - steps[i - 1]) * sun.y / horizontal;
       // Match the apparent solar radius in the sky. A nearby lip cuts a
       // sharp shadow across its ejecta while a distant ridge has a soft edge.
-      const penumbra = .009 * (u - caster);
+      const penumbra = solarRadius * (u - caster);
       const light = 1 - smoothstep(shadow - h, -.005 - penumbra, .035 + penumbra);
       if (h > shadow) {
         shadow = h;
         caster = u;
       }
       exposure[3 * k] = light;
-      // Two buried flows dip with the shader's bedding plane. Fold both
-      // contacts along the same faults that displace the crest.
-      let outcrop = -.02 * smoothstep(h, 3, 17) - .17 * smoothstep(distance, 92, 137);
+      // Broken sheets of darker mare basalt show through the pulverised
+      // crust. Broad talus aprons taper between the exposed layers.
+      let outcrop = -.12 * smoothstep(distance, 92, 137);
       if (distance > 58 && h > 3) {
-        const bed = h - .065 * x + .086 * z - 1.1 * macro - .28 * chips;
-        const lower = smoothstep(bed, 5, 7) - smoothstep(bed, 9.6, 11);
-        const upper = smoothstep(bed, 13, 14.5) - smoothstep(bed, 17.4, 19);
-        outcrop -= smoothstep(distance, 58, 66) * (.19 * lower + .29 * upper);
+        const bed = h - .083 * x + .113 * z - 2.4 * macro - .51 * chips;
+        const lower = smoothstep(bed, 3, 5) - smoothstep(bed, 8, 11);
+        const upper = smoothstep(bed, 14, 15) - smoothstep(bed, 19, 24);
+        const cover = smoothstep(noise(.05 * x, .027 * z), -.33, .67);
+        outcrop -= smoothstep(distance, 58, 66) * (.22 * lower + .33 * upper) * (1 - .71 * cover);
       }
       exposure[3 * k + 1] = clamp(.55 + .17 * macro + .15 * chips + .67 * ejecta + outcrop, .175, 1.42);
       if (i && j) {
@@ -352,11 +419,14 @@ function makeSurface(group, noise, random) {
   for (let k = 0; k < count; k++) {
     exposure[3 * k + 2] = skyAccess(positions, steps, k, k % side, Math.floor(k / side));
     const x = positions[3 * k], z = positions[3 * k + 2];
-    if (Math.abs(x) < 16 && z > -15 && z < 18) continue;
-    // Most larger blocks lie in the bright material displaced around a rim.
-    const density = .018 + .063 * smoothstep(exposure[3 * k + 1], .69, 1.18);
-    if (x * x + z * z > 58 ** 2 || mesh.attributes.normal.getY(k) < .9 || random() > density) continue;
-    stones.push(k);
+    if (graded[k] || (Math.abs(x) < 16 && z > -15 && z < 18)) continue;
+    if (x * x + z * z > 58 ** 2 || mesh.attributes.normal.getY(k) < .87) continue;
+    // Impact debris clusters on the broken rim and in narrow spurs
+    // beyond it. Keep the low hollows between spurs nearly bare.
+    const spur = smoothstep(noise(.14 * x + .26 * z, .08 * z - .02 * x), -.56, .73);
+    const fan = smoothstep(exposure[3 * k + 1], .62, 1.07);
+    const density = .004 + (.038 + .068 * fan) * spur;
+    if (random() < density) stones.push(k);
   }
   mesh.setAttribute('exposureData', new THREE.BufferAttribute(exposure, 3));
   const shadowMap = addBasalt(group, mesh.attributes, stones, random);
@@ -375,41 +445,56 @@ function projectRock(mask, vertices, matrix, normal, beam, radius) {
   const cx = (m[12] + shadowWidth * .5) * scale - .5;
   const cy = (m[14] + shadowWidth * .5) * scale - .5;
   const r = radius * scale;
-  // Project the actual cut faces onto the local slope. Four pairs of
-  // support lines preserve the angular silhouette without a shadow draw.
-  // The footprint often spans several triangles. Ease the local tangent
-  // toward the plain instead of extending one steep face over the full ray.
-  const reach = horizontal / Math.max(.14, .65 * beam + .35 * sun.y);
-  let near = 0, far = 0, left = 0, right = 0;
-  let minSum = 0, maxSum = 0, minDiff = 0, maxDiff = 0;
+  // Sample the silhouette across the beam at quarter texels. Each edge
+  // contributes its own span so a broken shoulder cuts into the long tip.
+  // Blend the local incline back into the plain beyond the contact patch.
+  const reach = horizontal / Math.max(.14, .46 * beam + .54 * sun.y);
+  const half = Math.ceil(6 * r) + 2;
+  const near = new Float32Array(2 * half + 1).fill(Infinity);
+  const far = new Float32Array(near.length).fill(-Infinity);
+  const u = [0, 0, 0], v = [0, 0, 0];
+  let extent = r * 2.5;
   for (let i = 0; i < vertices.count; i++) {
     const x = vertices.getX(i), y = vertices.getY(i), z = vertices.getZ(i);
     const dx = m[0] * x + m[4] * y + m[8] * z;
     const dy = m[1] * x + m[5] * y + m[9] * z - buriedFraction * radius;
     const dz = m[2] * x + m[6] * y + m[10] * z;
     const height = Math.max(0, normal.x * dx + normal.y * dy + normal.z * dz);
-    const u = (ux * dx + uz * dz + reach * height) * scale;
-    const v = (ux * dz - uz * dx) * scale;
-    near = Math.min(near, u);
-    far = Math.max(far, u);
-    left = Math.min(left, v);
-    right = Math.max(right, v);
-    minSum = Math.min(minSum, u + v);
-    maxSum = Math.max(maxSum, u + v);
-    minDiff = Math.min(minDiff, u - v);
-    maxDiff = Math.max(maxDiff, u - v);
+    const j = i % 3;
+    u[j] = (ux * dx + uz * dz + reach * height) * scale;
+    v[j] = half + 4 * (ux * dz - uz * dx) * scale;
+    extent = Math.max(extent, u[j] + 1.5 * r);
+    if (j !== 2) continue;
+    for (let a = 0; a < 3; a++) {
+      const b = (a + 1) % 3;
+      if (v[a] >= v[b]) continue; // Closed mesh, so each edge runs both ways.
+      const step = (u[b] - u[a]) / (v[b] - v[a]);
+      for (let row = Math.ceil(v[a]); row <= v[b]; row++) {
+        const x = u[a] + step * (row - v[a]);
+        near[row] = Math.min(near[row], x);
+        far[row] = Math.max(far[row], x);
+      }
+    }
   }
-  const extent = Math.ceil(Math.max(2 * r, far + Math.max(right, -left)) + 1);
+  // Project the three scaled local axes to an ellipse for contact darkness.
+  const xx = m[0] ** 2 + m[4] ** 2 + m[8] ** 2;
+  const zz = m[2] ** 2 + m[6] ** 2 + m[10] ** 2;
+  const xz = m[0] * m[2] + m[4] * m[6] + m[8] * m[10];
+  const norm = 1 / ((xx * zz - xz * xz) * scale * scale);
+  extent = Math.ceil(extent + 1);
   const startX = Math.max(0, Math.ceil(cx - extent)), endX = Math.min(shadowSize - 1, cx + extent);
   const startY = Math.max(0, Math.ceil(cy - extent)), endY = Math.min(shadowSize - 1, cy + extent);
   for (let iy = startY; iy <= endY; iy++) {
     for (let ix = startX; ix <= endX; ix++) {
       const dx = ix - cx, dz = iy - cy;
       const u = ux * dx + uz * dz, v = ux * dz - uz * dx;
-      const sides = Math.max(near - u, u - far, left - v, v - right);
-      const bevels = Math.max(minSum - (u + v), u + v - maxSum, minDiff - (u - v), u - v - maxDiff);
-      const cast = 1 - smoothstep(Math.max(sides, bevels * Math.SQRT1_2), -.65, .65);
-      const contact = 1 - smoothstep((dx * dx + dz * dz) / (r * r), .32, 3.48);
+      const row = half + Math.round(4 * v);
+      let cast = 0;
+      for (let j = Math.max(0, row - 2); j <= Math.min(row + 2, 2 * half); j++) {
+        cast += .2 * (1 - smoothstep(Math.max(near[j] - u, u - far[j]), -.52, .52));
+      }
+      const radial = (zz * dx * dx + xx * dz * dz - 2 * xz * dx * dz) * norm;
+      const contact = 1 - smoothstep(radial, .29, 2.74);
       const at = 2 * (iy * shadowSize + ix);
       mask[at] = Math.min(mask[at], 255 - 248 * cast);
       mask[at + 1] = Math.min(mask[at + 1], 255 - 173 * contact);
@@ -419,25 +504,45 @@ function projectRock(mask, vertices, matrix, normal, beam, radius) {
 
 function addBasalt(group, { position, normal, exposureData }, stones, random) {
   const shape = brokenBasalt(), pos = shape.attributes.position;
+  // Flecks of pale aggregate in worn, darker ribbons of basalt.
+  const grain = randomStream(0x7bad), noise = makeNoise(grain);
+  const pixels = new Uint8Array(128 * 128 * 4);
+  for (let i = 0; i < pixels.length; i += 4) {
+    const x = (i / 4) % 128, y = Math.floor(i / 512);
+    const band = noise(x / 16, y / 16, 7);
+    const vein = Math.abs(noise(x / 8, (y + x) / 4 + band, 15));
+    const value = 187 + 27 * band - 60 * Math.max(0, 1 - 6 * vein) + 68 * grain() ** 6;
+    pixels[i] = pixels[i + 1] = pixels[i + 2] = Math.min(255, value);
+    pixels[i + 3] = 255;
+  }
   const stone = new THREE.InstancedMesh(shape,
-    new THREE.MeshLambertMaterial({ flatShading: true, vertexColors: true }), stones.length);
+    new THREE.MeshLambertMaterial({ flatShading: true, vertexColors: true, map: mapped(pixels, 128, 128) }),
+    stones.length);
   const mask = new Uint8Array(2 * shadowSize * shadowSize).fill(255);
   const transform = new THREE.Object3D();
   const tint = new THREE.Color();
   const slope = new THREE.Vector3();
+  const up = new THREE.Vector3(0, 1, 0), tilt = new THREE.Quaternion();
   for (let i = 0; i < stones.length; i++) {
     const k = stones[i];
     const beam = slope.fromBufferAttribute(normal, k).dot(sun);
     const visibility = exposureData.getX(k);
-    const radius = .055 + .72 * random() ** 4;
     transform.position.fromBufferAttribute(position, k);
+    const { x, z } = transform.position;
+    const clearance = Math.max(Math.abs(x) - 15, -14 - z, z - 17);
+    const radius = Math.min(.065 + 1.04 * random() ** 3.3, clearance / 1.4);
     transform.position.y -= buriedFraction * radius;
-    transform.rotation.set(random(), random() * Math.PI * 2, random());
-    transform.scale.set(radius, radius * .73, radius * 1.29);
+    // Wide slabs settle along the local grade. Some blocks have rolled
+    // onto a fractured flank, exposing the underside to the low sun.
+    const roll = random() < .29 ? Math.PI / 2 : 0;
+    transform.rotation.set(.54 * (random() - .5), random() * Math.PI * 2,
+      roll + .56 * (random() - .5), 'YXZ');
+    transform.quaternion.premultiply(tilt.setFromUnitVectors(up, slope));
+    transform.scale.set(radius, radius * (.65 + .5 * random()), radius * (.68 + .54 * random()));
     transform.updateMatrix();
     stone.setMatrixAt(i, transform.matrix);
-    const albedo = (.071 + random() * .27) * (.18 + .82 * visibility * smoothstep(beam, 0, .15));
-    stone.setColorAt(i, tint.setRGB(albedo, albedo * .98, albedo * .95));
+    const albedo = (.11 + random() * .22) * (.09 + .91 * visibility * smoothstep(beam, -.04, .12));
+    stone.setColorAt(i, tint.setRGB(albedo, albedo * .99, albedo * .964));
     projectRock(mask, pos, transform.matrix, slope, beam, radius);
   }
   stone.name = 'Fractured basalt';
@@ -545,23 +650,6 @@ const skyFragment = /* glsl */ `
   uniform sampler2D atlas;
   uniform float drift;
 
-  vec3 stars(vec3 dir, float pixel) {
-    // Project onto the dominant cube face to avoid a pole at zenith.
-    vec3 a = abs(dir);
-    bool side = a.x > a.y && a.x > a.z;
-    vec3 f = side ? dir.yzx : (a.y > a.z ? dir.zxy : dir.xyz);
-    float seed = side ? 11. : (a.y > a.z ? 17. : 23.);
-    vec2 grid = f.xy / abs(f.z) * 83.;
-    vec3 p = fract(vec3(floor(grid), sign(f.z) * seed) * vec3(.1031, .1030, .0973));
-    p += dot(p, p.yzx + 33.33);
-    vec3 h = fract((p.xxy + p.yzz) * p.zyx);
-    vec2 delta = fract(grid) - .12 - .76 * h.xy;
-    float radius = max(.052, pixel * 68.);
-    float energy = smoothstep(.78, 1., h.z) * (.105 + 1.5 * pow(h.z, 120.));
-    return mix(vec3(.42,.68,1.), vec3(1.,.78,.52), h.x) * energy *
-      exp(-dot(delta, delta) / (radius * radius)) * min(1., .095 / radius);
-  }
-
   vec3 home(vec2 point, vec3 light) {
     float z = sqrt(max(0., 1. - dot(point, point)));
     vec3 n = vec3(point, z);
@@ -608,22 +696,11 @@ const skyFragment = /* glsl */ `
     vec3 d = normalize(ray);
     float pixel = max(.0002, length(fwidth(d)) * .65);
     float separation = length(d - sunlight);
-    vec3 color = vec3(.00035,.00056,.0013) + stars(d, pixel) * smoothstep(.055, .28, separation);
-    float disk = 1. - smoothstep(.009 - pixel, .009 + pixel, separation);
-    // Six fine diffraction rays from the visor. No scattering in the vacuum.
-    float rays = 0.;
-    if (separation < .18) {
-      vec3 tangent = normalize(cross(sunlight, vec3(0.,1.,0.)));
-      vec2 p = vec2(dot(d, tangent), dot(d, cross(tangent, sunlight)));
-      float gap = min(abs(p.y), abs(abs(p.x) * .866025 - .5 * abs(p.y)));
-      float width = .0008 + pixel;
-      rays = .65 * exp(-gap / width - 30. * separation) * (1. - smoothstep(.11,.18,separation));
-    }
-    float gapToSun = 10. * separation;
-    color += vec3(1.,.91,.78) * (14. * disk + 1.43 * rays);
-    color += vec3(1.,.63,.31) * (.017 / (.007 + gapToSun * gapToSun));
+    // A daytime exposure resolves the sunlit dust and hides faint stars.
+    float disk = 1. - smoothstep(${solarRadius} - pixel, ${solarRadius} + pixel, separation);
+    float glare = .009 / (.002 + 225. * separation * separation);
+    vec3 color = vec3(1., .97, .92) * (12. * disk + glare);
 
-    // The scale is composed for this fictional site, the phase follows the sun.
     float r = length(globe), aa = max(.0001, .65 * length(fwidth(globe)));
     // Include neighbouring fragments so the atlas can choose a mip at the rim.
     if (dot(d, center) > .96 && r < 1. + 4. * aa) {

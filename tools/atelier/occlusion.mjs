@@ -13,6 +13,11 @@ import { releaseScene } from '../../game/src/world.js';
 import { deckVisibility } from './visibility.mjs';
 
 const directions = 32;
+const hemisphere = Array.from({ length: directions }, (_, i) => {
+  const r = Math.sqrt((i + .5) / directions);
+  const angle = i * (Math.PI * (3 - Math.sqrt(5)));
+  return [Math.sqrt(1 - r * r), r * Math.cos(angle), r * Math.sin(angle)];
+});
 
 function compress(data, stride, start) {
   const runs = [];
@@ -86,7 +91,51 @@ function occluders(scene) {
   return new MeshBVH(geometry, { strategy: SAH });
 }
 
-// A stratified, cosine-weighted hemisphere in the actual face basis.
+// Trace the same cosine-weighted hemisphere for boxes and freeform meshes.
+function shelter(bvh, ray, n, u, v, radius) {
+  let blocked = 0;
+  for (const [normal, a, b] of hemisphere) {
+    ray.direction.copy(n).multiplyScalar(normal).addScaledVector(u, a).addScaledVector(v, b);
+    const hit = bvh.raycastFirst(ray, THREE.DoubleSide, .0005, radius);
+    if (hit) blocked += (1 - hit.distance / radius) ** 2;
+  }
+  return Math.round(15 * blocked / directions);
+}
+
+function sampleMachines(scene, bvh) {
+  const machines = Object.create(null), fittings = Object.create(null);
+  const ray = new THREE.Ray();
+  const n = new THREE.Vector3(), u = new THREE.Vector3(), v = new THREE.Vector3();
+  const up = new THREE.Vector3(0, 1, 0), east = new THREE.Vector3(1, 0, 0);
+  let vertices = 0;
+  scene.traverse(mesh => {
+    if (!mesh.isMesh || !mesh.geometry.getAttribute('shelter')) return;
+    const outpost = mesh.material.name === 'Pressure vessel cladding';
+    if (!outpost && mesh.material.name !== 'Lunar ceramic and turned metals') return;
+    if (!mesh.name || machines[mesh.name] || fittings[mesh.name]) throw new Error('Missing or duplicate instrument name: ' + mesh.name);
+    const { position, normal } = mesh.geometry.attributes;
+    const basis = new THREE.Matrix3().getNormalMatrix(mesh.matrixWorld);
+    const bytes = Buffer.alloc(Math.ceil(position.count / 2));
+    for (let i = 0; i < position.count; i++) {
+      n.fromBufferAttribute(normal, i).applyNormalMatrix(basis);
+      u.crossVectors(Math.abs(n.y) < .99 ? up : east, n).normalize();
+      v.crossVectors(n, u);
+      // Millimetre-scale bevels need a shorter bias and sampling distance
+      // than structural cladding. Keep the darkening close to the joint.
+      ray.origin.fromBufferAttribute(position, i).applyMatrix4(mesh.matrixWorld).addScaledVector(n, .0008);
+      bytes[i >> 1] |= shelter(bvh, ray, n, u, v, outpost ? .72 : .26) << (4 * (i & 1));
+    }
+    vertices += position.count;
+    const records = outpost ? fittings : machines;
+    records[mesh.name] = {
+      layout: layoutId(position.array), count: position.count, data: bytes.toString('base64'),
+    };
+  });
+  if (!vertices) throw new Error('No lunar instrument meshes found');
+  console.log('Instruments and outposts', Object.keys(machines).length + Object.keys(fittings).length, 'assemblies,', vertices, 'vertices,', vertices * directions, 'rays');
+  return { machines, fittings };
+}
+
 // Place samples inside the edge by a few millimetres. At a bare corner
 // an outward-pointing ray can miss a flush neighbour through a tiny gap.
 function sampleBox(bvh, geometry, matrix, radius, output, instance, count) {
@@ -98,7 +147,6 @@ function sampleBox(bvh, geometry, matrix, radius, output, instance, count) {
   const inset = n => Math.max(.31, .5 - .017 * radius / n);
   const margin = new THREE.Vector3(inset(scale.x), inset(scale.y), inset(scale.z));
   const basis = new THREE.Matrix3().getNormalMatrix(matrix);
-  const golden = Math.PI * (3 - Math.sqrt(5));
   for (let face = 0; face < 6; face++) {
     const start = 4 * face;
     n.fromBufferAttribute(normal, start);
@@ -111,15 +159,7 @@ function sampleBox(bvh, geometry, matrix, radius, output, instance, count) {
       p.fromBufferAttribute(position, start + corner).multiplyScalar(2).multiply(margin);
       p.setComponent(axis, position.array[3 * (start + corner) + axis]);
       ray.origin.copy(p).applyMatrix4(matrix).addScaledVector(n, .002 * radius);
-      let blocked = 0;
-      for (let j = 0; j < directions; j++) {
-        const r = Math.sqrt((j + .5) / directions), angle = j * golden;
-        ray.direction.copy(n).multiplyScalar(Math.sqrt(1 - r * r))
-          .addScaledVector(u, r * Math.cos(angle)).addScaledVector(v, r * Math.sin(angle));
-        const hit = bvh.raycastFirst(ray, THREE.DoubleSide, .0005, radius);
-        if (hit) blocked += (1 - hit.distance / radius) ** 2;
-      }
-      word |= Math.round(15 * blocked / directions) << (4 * corner);
+      word |= shelter(bvh, ray, n, u, v, radius) << (4 * corner);
     }
     const offset = (face < 3 ? 0 : count * 3) + instance * 3 + (face % 3);
     output.writeUInt16LE(word, 2 * offset);
@@ -144,7 +184,8 @@ function bake(flight) {
       sampleBox(bvh, mesh.geometry, pose, flight ? 2.15 : .92, bytes, i, mesh.count);
     }
     console.log(flight ? 'Approach' : 'Base', mesh.count, 'boxes,', mesh.count * directions * 24, 'rays');
-    return { layout: layoutId(mesh.instanceMatrix.array), data: bytes.toString('base64') };
+    const shade = { layout: layoutId(mesh.instanceMatrix.array), data: bytes.toString('base64') };
+    return { shade, surfaces: flight ? null : sampleMachines(scene, bvh) };
   } finally {
     releaseScene(scene);
   }
@@ -152,13 +193,21 @@ function bake(flight) {
 
 try {
   const { footprint, skyline } = project();
+  const base = bake(false);
+  const flight = bake(true);
   const generated = [
     '// Generated by tools/atelier/occlusion.mjs from the fixed hardware and terrain.',
-    'export const baseShade = ' + JSON.stringify(bake(false)) + ';',
-    'export const flightShade = ' + JSON.stringify(bake(true)) + ';',
+    'export const baseShade = ' + JSON.stringify(base.shade) + ';',
+    'export const flightShade = ' + JSON.stringify(flight.shade) + ';',
     'export const baseFootprint = ' + JSON.stringify(footprint) + ';',
     'export const horizonSlopes = ' + JSON.stringify(skyline) + ';', '',
   ];
+  const instruments = [
+    '// Generated by tools/atelier/occlusion.mjs from lunar instruments and exterior fittings.',
+    'export const machineShade = ' + JSON.stringify(base.surfaces.machines) + ';',
+    'export const outpostShade = ' + JSON.stringify(base.surfaces.fittings) + ';', '',
+  ];
+  await writeFile(new URL('../../game/src/lunar-machine-bake.js', import.meta.url), instruments.join('\n'));
   await writeFile(new URL('../../game/src/lunar-bake.js', import.meta.url), generated.join('\n'));
 } catch (error) {
   console.error('Lunar visibility bake failed.', error.message);

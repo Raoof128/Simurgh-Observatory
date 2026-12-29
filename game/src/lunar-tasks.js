@@ -222,9 +222,9 @@ export function createLunarTasks() {
   let state = initialLunarTask();
   let current;
 
-  function reset() {
+  function reset(actions = []) {
     current = null;
-    state = initialLunarTask();
+    state = actions.reduce(stepLunarTask, initialLunarTask());
   }
 
   function open(id, content, onUpdate, onSpeak) {

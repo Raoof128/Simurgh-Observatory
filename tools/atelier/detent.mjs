@@ -67,6 +67,7 @@ const temp = await mkdtemp(join(tmpdir(), 'simurgh-ring-'));
 try {
   await bake(temp, 'detent', 12, 5);
   await bake(temp, 'compass', 8, 6);
+  await bake(temp, 'collet', 8, 10);
 } finally {
   await rm(temp, { recursive: true, force: true });
 }

@@ -7,6 +7,7 @@ import { createHands } from './hands.js';
 import { createVega } from './vega.js';
 import { createLunarEscort } from './lunar-motion.js';
 import { createLunarTerrain } from './lunar-terrain.js';
+import { addRegolith } from './lunar-regolith.js';
 import { createLunarHabitat } from './lunar-habitat.js';
 import { createLunarLight } from './lunar-light.js';
 import { createLunarOptics } from './lunar-optics.js';
@@ -75,7 +76,7 @@ export function createLunarWorld(renderer, environment, low = false, lendGloves)
   try {
     reflection = createLunarEnvironment(renderer);
     scene.environment = reflection?.texture ?? environment;
-    scene.environmentIntensity = reflection ? .57 : .19;
+    scene.environmentIntensity = reflection ? .42 : .19;
     resize();
     const terrain = createLunarTerrain(scene);
     const habitat = createLunarHabitat(scene);
@@ -86,8 +87,10 @@ export function createLunarWorld(renderer, environment, low = false, lendGloves)
     } else {
       castHabitat(scene, ground, mask);
     }
+    const surfaceHeight = addRegolith(scene, low);
     const vega = createVega(scene);
     const escort = createLunarEscort(vega.root);
+    const feet = vega.root.position;
     const mood = { alert: 0, lunar: true, dawn: .35 };
     // A standalone scene (for example the lighting studio) has its own pair.
     hands = lendGloves ? lendGloves(camera) : createHands(camera);
@@ -101,6 +104,7 @@ export function createLunarWorld(renderer, environment, low = false, lendGloves)
       if (disposed) return;
       hands.reset();
       escort.reset(player, yaw, camera.aspect);
+      feet.y = surfaceHeight(feet.x, feet.z);
     }
     resetVega(camera.position, 0);
     camera.updateMatrixWorld();
@@ -114,11 +118,17 @@ export function createLunarWorld(renderer, environment, low = false, lendGloves)
         camera.position.set(0, 1.6, -3.55);
         camera.rotation.set(.198, 0, 0, 'YXZ');
       } else {
-        camera.position.set(player.x, 1.6, player.z);
+        // Hold a level view with reduced motion. On foot, average the
+        // slope across the pilot’s stance to avoid tracking each pebble.
+        const { x, z } = player;
+        const rise = reduced ? 0 : .25 * (surfaceHeight(x - .16, z) + surfaceHeight(x + .16, z)
+          + surfaceHeight(x, z - .16) + surfaceHeight(x, z + .16));
+        camera.position.set(x, 1.6 + rise, z);
         camera.rotation.set(pitch, yaw, 0, 'YXZ');
       }
       vega.root.visible = !extraction;
       const gait = escort(step, player, yaw, camera.aspect);
+      feet.y = surfaceHeight(feet.x, feet.z);
       // Her ears fold and her hands draw in as the witness account comes
       // through. The animation rig eases into each pose without a cut.
       mood.alert = phase === 'relay' ? .38 : phase === 'witness' ? .68 : phase === 'core' ? .81 : .53;

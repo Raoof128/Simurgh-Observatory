@@ -25,22 +25,25 @@ function texture(bytes, name, colorSpace = THREE.NoColorSpace) {
 // finish continuous where the last plate meets the first.
 function dustField(random) {
   const grid = Float32Array.from({ length: 256 }, random);
-  return (x, y) => {
+  function layer(x, y) {
     const sx = x >> 5, sy = y >> 5;
     const next = (sx + 1) & 15, row = sy * 16, below = ((sy + 1) & 15) * 16;
     const u = (x & 31) / 32, v = (y & 31) / 32;
     return (grid[row + sx] * (1 - u) + grid[row + next] * u) * (1 - v)
       + (grid[below + sx] * (1 - u) + grid[below + next] * u) * v;
-  };
+  }
+  // Finer grains collect in the hollows of the broad, patchy deposits.
+  return (x, y) => .67 * layer(x, y) + .23 * layer((x * 4) & mask, (y * 4) & mask)
+    + .1 * layer((y * 16) & mask, (x * 16) & mask);
 }
 
 // Paired drag marks from equipment skids. Most scuff the insulating finish,
 // a few cut down to conductive metal. Taper and break up the ends.
 function scuffs(random) {
   const wear = new Float32Array(area);
-  for (let n = 0; n < 160; n++) {
+  for (let n = 0; n < 96; n++) {
     const x = random() * size, y = random() * size;
-    const run = 9 + random() * 55, slope = random() * .52 - .26;
+    const run = 8 + random() ** 2 * 83, slope = random() * .68 - .34;
     const force = .3 + random() * .7;
     for (let i = 0; i < run; i++) {
       const u = Math.floor(x + i), v = Math.floor(y + i * slope);
@@ -98,16 +101,9 @@ function relief(height, orm) {
   return texture(bytes, 'Deck · tangent relief');
 }
 
-// One survey mark at the meeting of four plates. Two square straps cross
-// at 45 degrees. Each breaks under the other on alternate sides of the star.
-function inlay(u, v) {
-  const a = Math.abs(u), b = Math.abs(v);
-  const square = Math.abs(Math.max(a, b) - 43);
-  const diamond = Math.abs((a + b) * Math.SQRT1_2 - 43);
-  const over = (a > b) === (u * v > 0);
-  return over ? square < 1.25 || (diamond < 1.25 && square > 3)
-    : diamond < 1.25 || (square < 1.25 && diamond > 3);
-}
+// Four compatible field panels. The removable utility panel has a second
+// rolling direction and a slightly cleaner coat than the original sheets.
+const enamel = [52, 62, 49, 55];
 
 export function createDeckMaterial() {
   let seed = 81;
@@ -121,139 +117,129 @@ export function createDeckMaterial() {
       const k = index(x, y), i = 4 * k;
       const u = x & 255, v = y & 255;
       const a = Math.min(u, 255 - u), b = Math.min(v, 255 - v);
-      const edge = Math.min(a, b, (a + b - 9) * .707);
+      const edge = Math.min(a, b);
       const plate = (x >> 8) + 2 * (y >> 8);
       const soil = dust(x, y), grit = random() - .5;
       const scratch = wear[k];
-      // Adjacent sheets have perpendicular rolling directions. Foot traffic
-      // is applied in deck space after the service lights are installed.
       const crosswise = plate === 1 || plate === 2;
-      let brush = grain[crosswise ? x : y];
-      let value = 39 + plate * 2 + soil * 19 + grit * 8 + brush * 6 + scratch * 19;
-      let rough = .54 + soil * .22 + brush * .07 - scratch * .17;
-      let depth = grit * .34 + brush * .44 - scratch * 1.3;
-      let occlusion = 1, bare = false, brass = false;
+      const brush = grain[crosswise ? x : y];
+      let value = enamel[plate] + soil * 25 + grit * 12 + brush * 8 + scratch * 29;
+      let rough = .59 + soil * .17 + brush * .06 - scratch * .12;
+      let depth = grit * .41 + brush * .26 - scratch * .92;
+      let occlusion = 1, bare = false, latch = false;
 
-      // A folded edge surrounds a shallow, clipped-corner tread. Bake the
-      // reveal into the same height field as the grain so it catches the Sun.
-      const inset = Math.min(a - 12, b - 12, (a + b - 46) * Math.SQRT1_2);
-      if (inset < 0) {
-        value -= 11;
-        rough -= .08;
-      } else if (inset < 2) {
-        value = 20;
-        depth = -5;
-        occlusion = .61;
-      } else {
-        depth -= 1.8;
-        // The press leaves a shallow runout inside the fold. Dust stays in
-        // this low shoulder while boots polish the open centre of each sheet.
-        if (inset < 24) {
-          const trough = ((24 - inset) / 22) ** 2;
-          depth -= trough * 1.7;
-          value -= trough * (23 - soil * 14);
-          rough += trough * .12;
-          occlusion -= trough * .18;
-        }
+      // A shallow swage stops short of the mounting flange. Fine powder
+      // accumulates behind the rolled lip, broken up by equipment tracks.
+      const shoulder = 1 - THREE.MathUtils.smoothstep(edge, 4, 32);
+      value -= shoulder * (30 - soil * 22);
+      depth -= shoulder * 2.3;
+      occlusion -= shoulder * .15;
+      rough += shoulder * .08;
+
+      // The broad bonded tread has staggered, rounded punches. Keep their
+      // relief shallow so the real lane lights can cross it at any angle.
+      const along = crosswise ? v : u, across = crosswise ? u : v;
+      const grip = Math.min(across - 29, 226 - across, along - 37, 218 - along);
+      if (plate !== 1 && grip >= 0) {
+        const row = Math.floor((along - 37) / 14);
+        const end = Math.abs((across - 29 + (row % 2) * 14) % 28 - 13.5);
+        const dy = (along - 37) % 14 - 6.5;
+        const tip = Math.max(0, end - 6);
+        const punch = 1 - THREE.MathUtils.smoothstep(tip * tip + dy * dy, 1, 16);
+        const bond = THREE.MathUtils.smoothstep(grip, 0, 4);
+        depth += bond * (.28 + punch * .55);
+        value -= bond * (10 - punch * (7 + soil * 5));
+        rough += bond * (.045 - punch * .075);
       }
 
-      const cx = x - 255.5, cy = y - 255.5;
-      const radiusSq = cx * cx + cy * cy;
-      if (edge < 2) {
-        // The bevel slopes down into the expansion joint from both plates.
-        value = 20 + edge * 3;
-        occlusion = .31;
-        depth = -11;
-        rough = .91;
-      } else if (edge < 3) {
-        bare = true;
-        depth = -4;
-      } else if (radiusSq > 28 * 28 && radiusSq < 68 * 68) {
-        // Turn the four quadrants together, leaving the expansion joints open.
-        // Circular tool marks follow the lapis seat across the rolled sheets.
-        const radius = Math.sqrt(radiusSq);
-        brush = grain[Math.floor(radius)];
-        const bevel = Math.max(0, Math.abs(radius - 48) - 16);
-        depth = -4.8 + bevel * .95 + brush * .42;
-        value = 28 + soil * 7 + brush * 8 + grit * 4;
-        rough = .39 + soil * .13 + brush * .07;
-        occlusion = 1;
-        if (bevel > .5 && bevel < 3.5) {
-          bare = true;
-        } else if (inlay(cx, cy)) {
-          bare = brass = true;
-          depth = -3.6;
-        }
-      } else if ((edge < 11 && grit + .5 < .26 * (11 - edge) / 8) || scratch > .64) {
-        bare = true;
-        depth = -1.3;
-      } else if (radiusSq > 84 * 84 && inset >= -5 && inset < -3.5 && a + b < 84) {
-        bare = brass = true;
-        depth = -.45;
-        occlusion = 1;
-      }
-
-      // The slotted cap sits just below the insulating coat in a deeper well.
       const bolt = (a - 15) ** 2 + (b - 15) ** 2;
-      if (bolt < 49) {
-        const collar = bolt >= 30 && bolt < 42;
-        brass = collar;
-        bare = collar || (bolt < 16 && (crosswise ? b : a) !== 15);
-        occlusion = bare ? .91 : .36;
-        depth = collar ? .6 : bare ? -1 : -7;
-        value = 31;
-        rough = .82;
-      } else if (plate === 1 && a >= 77 && v >= 45 && v <= 202) {
-        // A removable cover fits between the two banks of louvres. The
-        // milled corners are exposed, but the long edges retain their coat.
-        const side = a - 77, end = Math.min(v - 45, 202 - v);
-        const cut = (side + end - 17) * Math.SQRT1_2;
-        const seat = Math.min(side, end, cut);
+      if (edge < 2) {
+        // Both sides of a seam bottom out at the same depth, including
+        // where the last row wraps around to the first.
+        value = 19;
+        occlusion = .28;
+        depth = -11;
+        rough = .94;
+      } else if (edge === 2) {
+        bare = true;
+        depth = -3.7;
+        occlusion = 1;
+      } else if (edge < 8) {
+        // The exposed fold takes the first impact when a skid crosses it.
+        depth = -.7 + grit * .4;
+        bare = scratch > .48 || grit + soil > .76 + edge * .032;
+        value += 14;
+        occlusion = 1;
+      } else if (bolt < 42) {
+        // Quarter-turn captive screws with a dark recess under the head.
+        bare = bolt < 18 && (crosswise ? b : a) !== 15;
+        occlusion = bare ? .94 : .34;
+        depth = bare ? -1 : -7;
+        value = 26;
+        rough = .87;
+      } else if (plate === 1 && u >= 22 && u < 68 && v >= 55 && v <= 115) {
+        // A short bank of rounded slots clears the hinge side of the lid.
+        const slot = v % 11;
+        const dx = Math.max(0, Math.abs(u - 44.5) - 19);
+        if (dx * dx + (slot - 2.5) ** 2 < 10) {
+          bare = slot === 5;
+          depth = bare ? ventLip : -12;
+          occlusion = bare ? 1 : .31;
+          value = 19;
+          rough = .92;
+        }
+      } else if (plate === 1 && u >= 81 && u <= 219 && v >= 42 && v <= 200) {
+        // Drop a replaceable cover onto a gasket. The inner stamping has
+        // round tool radii, a pair of short hinges and one glove-sized pull.
+        const dx = Math.max(0, Math.abs(u - 150) - 60);
+        const dy = Math.max(0, Math.abs(v - 121) - 70);
+        const seat = 9 - Math.hypot(dx, dy);
         if (seat >= 0) {
-          brush = grain[y];
-          bare = seat >= 3 && seat < 7 && seat === cut;
-          depth = seat < 3 ? -9 : -1 - Math.max(0, 7 - seat) * 1.35 + brush * .36;
-          occlusion = seat < 3 ? .32 : 1;
-          value = seat < 3 ? 17 : 31 + soil * 12 + brush * 8 + grit * 6 + scratch * 16;
-          rough = seat < 3 ? .9 : .47 + soil * .17 + brush * .07;
-
-          // Fold the U-shaped bail flush into a finger well. Only the two
-          // pivot blocks are brass, keeping the lift distinct from a waypoint.
-          const dx = 127.5 - a, dy = v - 88;
-          if (dx < 34 && Math.abs(dy) <= 17 && dx + Math.abs(dy) < 44) {
-            const bar = Math.min(26 - dx, 10 + dy, (31 + dy - dx) * Math.SQRT1_2);
-            brass = Math.abs(dx - 23) < 5 && Math.abs(dy - 10) <= 3;
-            bare = brass || (dy <= 10 && bar >= 0 && bar < 5);
-            depth = brass ? -.6 : bare ? -1.5 : -9;
-            occlusion = bare ? .95 : .3;
-            value = 16;
-            rough = .91;
+          const gap = seat < 3;
+          depth = gap ? -9 : -.8 - Math.max(0, 6 - seat) * 1.4 + grit * .3;
+          value = gap ? 18 : 60 + soil * 18 + grain[y] * 8 + grit * 9 + scratch * 21;
+          occlusion = gap ? .31 : 1;
+          rough = gap ? .93 : .55 + soil * .17;
+          if (u < 92 && Math.abs(Math.abs(v - 121) - 44) < 12) {
+            bare = u === 86 || u === 87;
+            depth = bare ? .8 : -1;
+            value = 43 + grit * 9;
+            occlusion = 1;
+          }
+          const lip = Math.max(0, Math.abs(v - 121) - 14);
+          const well = (u - 187) ** 2 + lip * lip;
+          if (well < 169) {
+            const bar = u >= 188 && u <= 193 && Math.abs(v - 121) <= 21;
+            latch = bar && Math.abs(v - 121) < 12 && grit + soil > .11;
+            bare = bar && !latch;
+            depth = bar ? -.7 : well > 120 ? -4 : -9;
+            occlusion = bar ? .98 : .31;
+            value = 19;
+            rough = bar ? .55 : .92;
           }
         }
-      } else if (plate === 1 && a >= 28 && a < 70 && v >= 54 && v <= 192) {
-        // End on a complete louvre just short of the survey seat.
-        const slot = v % 11;
-        if (slot <= 5) {
-          brass = false;
-          bare = slot === 5;
-          depth = bare ? ventLip : a < 30 || a > 67 ? -3 : -12;
-          occlusion = bare ? 1 : .32;
-          value = depth < -6 ? 24 : 43;
-          rough = .89;
-        }
+      } else if (scratch > .72) {
+        bare = true;
+        depth = Math.min(depth, -1.2);
       }
       if (bare) {
-        value = (brass ? 221 : 176) + brush * 19 + grit * 21;
-        rough = (brass ? .25 : .32) + soil * .14 + brush * .09 + grit * .06;
+        value = 165 + brush * 22 + grit * 24;
+        rough = .34 + soil * .14 + brush * .08 + grit * .06;
       }
 
+      // Mineral powder dulls the coating. Keep open seams dark and clear
+      // freshly exposed aluminium. One chipped red grip identifies the pull.
+      const powder = bare || depth < -4 ? 0
+        : THREE.MathUtils.smoothstep(soil, .29, .82) * (1 - scratch);
+      value += (14 + 12 * shoulder) * powder;
+      rough += .065 * powder;
       height[k] = depth;
-      paint[i] = value;
-      paint[i + 1] = value + (brass ? -54 : bare ? 4 : 15);
-      paint[i + 2] = value + (brass ? -126 : bare ? 8 : 31);
+      paint[i] = latch ? 188 + grit * 20 : value;
+      paint[i + 1] = latch ? 68 + grit * 12 : value + (bare ? 4 : 3 - powder);
+      paint[i + 2] = latch ? 40 + grit * 8 : value + (bare ? 5 : 4 - powder * 5);
       paint[i + 3] = 255;
       orm[i] = Math.round(255 * occlusion);
-      orm[i + 1] = Math.round(255 * rough);
+      orm[i + 1] = Math.round(255 * THREE.MathUtils.clamp(rough, 0, 1));
       orm[i + 2] = bare ? 255 : 0;
     }
   }

@@ -1,3 +1,8 @@
+import { addOutpostDetails } from './lunar-outpost.js';
+import { instrumentFinish } from './lunar-machine.js';
+import { serverManifolds } from './lunar-servers.js';
+import { installGlass } from './lunar-glass.js';
+import { fitInstruments } from './lunar-instruments.js';
 import { addLunarInscriptions } from './lunar-inscriptions.js';
 import * as THREE from 'three';
 import { earthDirection } from './lunar-light.js';
@@ -14,9 +19,9 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 
 const TAU = 2 * Math.PI;
 const stages = ['relay', 'witness', 'core', 'secure'];
-const graphite = 0x19232e, ink = 0x080f16, steel = 0x546675, aluminium = 0xa9b8c4;
-const shell = 0xe3dfcb, saffron = 0xefab2e, brass = 0xb67238, stripe = 0xf3deac;
-const ice = 0x86e5ff, amber = 0xffa74d;
+const graphite = 0x2e3336, ink = 0x121619, steel = 0x757d82, aluminium = 0xb7b9b6;
+const shell = 0xe0dfd6, saffron = 0xc44728, brass = 0x828077, stripe = 0xcac9c2;
+const ice = 0xc4e9ff, amber = 0xffba76;
 // The pack tips about its two captive rollers as they descend the slides.
 const packY = 1.08, packZ = -8.887, drop = .24, travel = .39;
 
@@ -46,6 +51,27 @@ function pressureVault() {
 
 // Use a single draw per combination of shape and finish, including the
 // hundreds of rail clips, exposed fasteners and narrow stencil strokes.
+// The channels encode metalness and roughness, independent of the paint.
+// A painted safety band and a brass ferrule can share the same warm hue.
+const cladding = [.035, .58];
+const finishes = new Map([
+  [graphite, [.16, .62]], [ink, [.015, .8]], [shell, [.02, .49]],
+  [steel, [.81, .4]], [aluminium, [.88, .33]], [brass, [.85, .37]],
+  [0xba8251, [.79, .42]], [0xefba71, [.84, .34]], [0xffce7c, [.82, .38]],
+  [saffron, [.04, .44]], [stripe, [.03, .46]],
+]);
+
+function assignFinish(shape, parts) {
+  const bytes = new Uint8Array(parts.length * 3);
+  for (let i = 0; i < parts.length; i++) {
+    const [metal, rough] = finishes.get(parts[i].color) ?? cladding;
+    bytes[3 * i] = Math.round(255 * metal);
+    bytes[3 * i + 1] = Math.round(255 * rough);
+    bytes[3 * i + 2] = parts[i].onRamp ? 255 : 0;
+  }
+  shape.setAttribute('finishPair', new THREE.InstancedBufferAttribute(bytes, 3, true));
+}
+
 function fabrication(root, metal, shade) {
   const batches = new Map();
   const cube = new THREE.BoxGeometry();
@@ -53,8 +79,8 @@ function fabrication(root, metal, shade) {
   const pipe = new THREE.CylinderGeometry(1, 1, 1, 12);
   const drum = new THREE.CylinderGeometry(1, 1, 1, 48);
   let dome;
-  const glaze = new THREE.MeshStandardMaterial({ roughness: .21, metalness: .53 });
-  const lamps = new THREE.MeshBasicMaterial({ toneMapped: false });
+  const glaze = new THREE.MeshStandardMaterial({ roughness: .17, metalness: .64, color: 0xabbec8 });
+  const lamps = new THREE.MeshBasicMaterial({ color: 0xcbd0cf, toneMapped: false });
   const yAxis = new THREE.Vector3(0, 1, 0);
   const temp = new THREE.Object3D();
   function put(shape, mat, color, x, y, z, w, h, d, rx = 0, ry = 0, rz = 0) {
@@ -117,6 +143,7 @@ function fabrication(root, metal, shade) {
           mesh.setColorAt(i, pigment.setHex(color));
           if (detent) catches.push({ mesh, i, matrix, detent });
         });
+        if (mat === metal) assignFinish(shape, parts);
         mesh.castShadow = mat === metal;
         mesh.receiveShadow = mat === metal || mat === glaze;
         if (shape === cube && mat === metal && shade) applyBakedShade(mesh, shade);
@@ -152,572 +179,574 @@ function platform(root, kit, stagesLit) {
   root.add(deck);
   box(graphite, 0, -.28, 1.5, 28.5, .55, 29.5);
 
-  // The stems retain their original deck contacts. Shoes sleeve the raised
-  // curb so the contact bake still sees a single foot at each fixing.
-  function stanchion(x, z, lit) {
-    cylinder(steel, x, .52, z, .048, 1.05);
-    box(graphite, x, .168, z, .238, .188, .238);
-    box(brass, x, .266, z, .178, .036, .178);
-    box(aluminium, x, .49, z, .153, .119, .153);
-    box(lit ? ink : steel, x, .995, z, .166, .146, .166);
+  // Keep the round pins in their original deck sockets. Each steel blade
+  // leans inboard so a gloved hand can slide over the saddle uninterrupted.
+  const rake = Math.atan2(.14, .788);
+  function stanchion(x, z, yaw, corner, lit) {
+    const dx = Math.sin(yaw), dz = Math.cos(yaw);
+    function fit(draw, paint, inset, y, w, h, d, pitch = 0) {
+      draw(paint, x + inset * dx, y, z + inset * dz, w, h, d, pitch, yaw);
+    }
+    cylinder(steel, x, .1275, z, .048, .265);
+    fit(box, graphite, 0, .179, .205, .198, .21);
+    fit(box, steel, .07, .604, .056, Math.hypot(.14, .788), .082, rake);
+    // The corner saddles enclose the cut ends of both runs.
+    fit(box, shell, .14, corner ? .997 : .977, .108, corner ? .102 : .062, .11);
+    fit(box, shell, .052, .506, corner ? .264 : .092, .107, .122);
     if (lit) {
-      box(brass, x, 1.072, z, .184, .046, .184);
-      glow(amber, x, 1.109, z, .132, .036, .132);
+      // A short hood shades the recessed, downward-facing service lens.
+      fit(box, graphite, .133, .503, .278, .092, .066);
+      fit(box, aluminium, .151, .55, .288, .018, .096);
+      fit(glow, shell, .167, .494, .211, .029, .014, .32);
     }
   }
   for (const s of [-1, 1]) {
     const x = s * 14.14, z = 1.5 + s * 14.64;
     box(ink, x, .076, 1.5, .13, .16, 29.41);
     box(ink, 0, .076, z, 28.15, .16, .13);
-    // Pressed toe board, retaining strip and two square rails beneath the
-    // round grip. The inner gold edge stays visible against the dark deck.
-    for (const [paint, y, height, depth, inset] of [
-      [steel, .164, .036, .169, 0], [brass, .108, .037, .026, .07],
-      [steel, .49, .072, .059, 0], [stripe, .852, .028, .035, 0],
-    ]) {
-      // Run one extrusion through the corner and butt the other against
-      // its inner face. The thin retaining strip has a different setback.
-      box(paint, x - s * inset, y, 1.5, depth, height, 29.28 + depth - 2 * inset);
-      box(paint, 0, y, z - s * inset, 28.28 - depth - 2 * inset, height, depth);
-    }
-    rod(brass, .054, [x, 1.02, -13.14], [x, 1.02, 16.14]);
-    rod(brass, .054, [-14.14, 1.02, z], [14.14, 1.02, z]);
+    // Dark ceramic conduit doubles as a knee rail. Butt the cross run
+    // against the side trunk to avoid overlapping faces at the elbow.
+    box(ink, x - s * .052, .506, 1.5, .072, .067, 29.248);
+    box(ink, 0, .506, z - s * .052, 28.104, .067, .072);
+    rod(aluminium, .028, [s * 14, 1.014, -13], [s * 14, 1.014, 16]);
+    rod(aluminium, .028, [-14, 1.014, z - s * .14], [14, 1.014, z - s * .14]);
     for (let i = 0; i < 15; i++) {
-      stanchion(x, i * 2 - 12.5, i % 2 === 0);
-      stanchion(i * 2 - 14, z, i % 2 === 0);
+      stanchion(x, i * 2 - 12.5, -s * Math.PI / 2, false, i % 4 === 2);
+      stanchion(i * 2 - 14, z, s < 0 ? 0 : Math.PI, i === 0 || i === 14, i % 4 === 3);
     }
   }
-  // Shoulder braces on the rear overlook leave the centre of each bay
-  // open to the dish. The end stanchions carry only the inboard arm.
-  for (let x = -14; x <= 14; x += 4) {
-    for (const side of [-1, 1]) {
-      if (x * side === 14) continue;
-      box(aluminium, x + side * .217, .748, 16.14,
-        .083, Math.hypot(.434, .484), .097, 0, 0, -side * Math.atan2(.434, .484));
-      box(graphite, x + side * .434, .988, 16.14, .166, .098, .129);
-    }
-  }
-  // Recessed double tracks and directional chevrons read from either end.
-  // Each circuit has a dedicated material, so an objective never moves a mesh.
-  function track(stage, x1, z1, x2, z2, layer = stage) {
+  // Seven stencil strokes in metres, read in the direction of travel.
+  // The trailing edge of the paint wears away first under departing boots.
+  const numerals = ['023456', '46', '01245', '01246'];
+  const strokes = [
+    [0, .25, .204, .05], [0, 0, .204, .05], [.014, -.25, .176, .05],
+    [-.11, .125, .05, .18], [.11, .125, .05, .18],
+    [-.11, -.113, .05, .156], [.11, -.125, .05, .18],
+  ];
+
+  // A wide lens runs beside the removable cable covers on the right.
+  // Short lamps mark the cover joints on the opposite pilot line.
+  function track(stage, x1, z1, x2, z2, signs, layer = stage) {
     const yaw = Math.atan2(x2 - x1, z2 - z1), s = Math.sin(yaw), c = Math.cos(yaw);
     const length = Math.hypot(x2 - x1, z2 - z1);
-    // Stagger the inlays at the two junctions, including the elbow on the
-    // return path. Each arrow points in the same direction as its map trace.
-    const rise = .002 * layer;
-    for (const side of [-1, 1]) {
-      const x = (x1 + x2) / 2 + side * .62 * c, z = (z1 + z2) / 2 - side * .62 * s;
-      // A black gasket in the unlit batch keeps the cyan strip legible
-      // where the sun reflects straight off the plate on Low.
-      glow(ink, x, .002 + rise / 2, z, .19, .004 + rise, length, 0, yaw);
-      box(brass, x + side * .076 * c, .003 + rise, z - side * .076 * s,
-        .021, .004, length - .04, 0, yaw);
-      signal(stagesLit[stage], x, .008 + rise, z, .058, .010, length - .05, 0, yaw);
-      for (let k = .52; k < length - .34; k += 1.48) {
-        // The last few metres at Witness also carry the returning circuit.
-        // Offset the two sets of arrows away from the shared centre line.
-        const shared = z1 === z2 && x1 + s * k > 4;
-        const offset = side * .165 - (shared ? .16 : 0);
-        const px = x1 + s * k + offset * c, pz = z1 + c * k - offset * s;
-        const turn = yaw - side * .99;
-        glow(ink, px, .002 + rise / 2, pz, .111, .004 + rise, .443, 0, turn);
-        signal(stagesLit[stage], px, .007 + rise / 2, pz, .061, .014 + rise, .39, 0, turn);
-      }
+    const lamp = stagesLit[stage], bed = .003 + .005 * layer;
+    // Seat each crossing above the preceding circuit. Unlit black rubber
+    // keeps the optical contrast even when the sun glances off the floor.
+    function strip(draw, finish, along, right, w, d, turn = 0) {
+      const h = draw === glow ? bed : .004;
+      const y = draw === glow ? bed / 2 : bed + h / 2;
+      draw(finish, x1 + s * along - c * right, y, z1 + c * along + s * right,
+        w, h, d, 0, yaw + turn);
     }
-  }
-  track(0, -1.6, 9.6, -8, 4.65);
-  track(1, -7.6, 4.15, 7.6, 4.15);
-  track(2, 7.93, 3.95, 4, 3.95);
-  track(2, 4, 3.95, .21, -6.48, 3);
-
-  // Fold eight hollow brass points around the H like the shutter inlays.
-  // A dark bed under the outer edges keeps their silhouette in direct sun.
-  function rosePoint(i, tip) {
-    const a = TAU * i / 16, r = i % 2 ? 2.04 : tip;
-    return [r * Math.sin(a), 12 + r * Math.cos(a)];
-  }
-  // Clear the first track by 55 mm, including the width of the dark bed.
-  const outerTip = 2.62;
-  for (let i = 0; i < 16; i++) {
-    for (const tip of [outerTip, 1.84]) {
-      const [x, z] = rosePoint(i, tip), [nx, nz] = rosePoint(i + 1, tip);
-      const yaw = Math.atan2(nx - x, nz - z), length = Math.hypot(nx - x, nz - z);
-      const cx = (x + nx) / 2, cz = (z + nz) / 2, lift = (i % 2) * .002;
-      if (tip === outerTip) {
-        box(ink, cx, .002 + lift / 2, cz, .163, .006 + lift, length + .047, 0, yaw);
-        box(i % 2 ? brass : stripe, cx, .009 + lift, cz, .078, .011, length + .02, 0, yaw);
-      } else {
-        box(brass, cx, .004 + lift / 2, cz, .047, .009 + lift, length, 0, yaw);
-      }
+    strip(glow, ink, length / 2, .662, .18, length);
+    strip(glow, ink, length / 2, -.62, .112, length);
+    // The contact map reads these matched lengths to locate tread scars.
+    strip(signal, lamp, length / 2, .62, .064, length - .05);
+    strip(signal, lamp, length / 2, -.62, .021, length - .05);
+    const panels = Math.ceil(length / 2.8), pitch = length / panels;
+    for (let i = 0; i < panels; i++) {
+      strip(box, i === 1 ? aluminium : steel, (i + .5) * pitch, .704, .069, pitch - .039);
+      strip(signal, lamp, (i + 1) * pitch - .36, -.65, .034, .61);
     }
-  }
-  // Each two-index plate shares one brass inner lip. The gap aligns
-  // with the relay circuit, keeping its dark gasket clear of the rose.
-  for (let i = 0; i < 64; i++) {
-    if (i >= 36 && i <= 41) continue;
-    const a = TAU * i / 64;
-    const s = Math.sin(a), c = Math.cos(a);
-    if (i % 2 === 0) {
-      const mid = a + TAU / 128;
-      box(ink, 3.29 * Math.sin(mid), .002, 12 + 3.29 * Math.cos(mid), .611, .004, .302, 0, mid);
-      box(brass, 3.06 * Math.sin(mid), .003, 12 + 3.06 * Math.cos(mid), .583, .006, .059, 0, mid);
-    }
-    box(i % 8 ? shell : stripe, 3.29 * s, .007, 12 + 3.29 * c,
-      i % 8 ? .046 : .115, .008, i % 4 ? .122 : .254, 0, a);
-    if (i === 32) {
-      // On a phone the Relay track starts outside the landing view. Turn
-      // the north lamp into a left chevron on the same physical circuit.
-      glow(ink, 0, .0075, 7.94, .39, .015, .744);
+    for (const [i, at] of signs.entries()) {
+      // Witness shares its last bay with the return leg. Split the signs
+      // down the middle there, with the Vesper number just after the bend.
+      const shared = z1 === z2 && x1 + s * at > 4;
+      const right = shared ? .125 : 0, scale = shared ? .53 : 1;
+      const numbered = !shared && i === 0;
+      strip(glow, ink, at - (numbered ? .34 : 0), right, shared ? .37 : .75, numbered ? 1.57 : .89);
+      strip(signal, lamp, at - .042, right, .094 * scale, .62);
       for (const side of [-1, 1]) {
-        signal(stagesLit[0], 0, .017, 7.94 + side * .165, .078, .007, .39, 0, -Math.PI / 2 - side * .99);
+        const wing = .233 * scale;
+        strip(signal, lamp, at + .21, right + side * wing / 2, .083 * scale,
+          Math.hypot(wing, .28) + .026, side * Math.atan2(wing, .28));
       }
-    } else if (i % 4 === 0) {
-      const major = i % 8 === 0;
-      box(brass, 3.62 * s, .005, 12 + 3.62 * c, major ? .56 : .36, .009, .188, 0, a);
-      box(ink, 3.62 * s, .011, 12 + 3.62 * c, major ? .48 : .29, .007, .124, 0, a);
-      glow(ice, 3.62 * s, .017, 12 + 3.62 * c, major ? .39 : .226, .007, .057, 0, a);
+      if (!numbered) continue;
+      const number = [numerals[0], numerals[stage + 1]];
+      for (const [digit, mask] of number.entries()) {
+        for (const index of mask) {
+          const [x, z, w, d] = strokes[index];
+          strip(box, shell, at - .77 + z, x + (digit ? .171 : -.171), w, d);
+        }
+      }
     }
   }
-  for (const s of [-1, 1]) {
-    box(ink, s * .94, .003, 12, .321, .006, 2.94);
-    box(stripe, s * .94, .009, 12, .21, .008, 2.83);
+  track(0, -1.6, 9.6, -8, 4.65, [1.75, 4.05, 6.35]);
+  track(1, -7.6, 4.15, 7.6, 4.15, [3.14, 6.45, 9.68, 14.28]);
+  track(2, 7.93, 3.95, 4, 3.95, [2.14]);
+  track(2, 4, 3.95, .21, -6.48, [2.37, 5.84, 9.46], 3);
+
+  // Three flush tie-downs define the EVA berth. Recess the folded bails
+  // between their hinge blocks and keep every fitting below the boot sole.
+  function tieDown(x, z, yaw) {
+    const s = Math.sin(yaw), c = Math.cos(yaw);
+    function plate(finish, u, y, v, w, h, d) {
+      box(finish, x + u * c + v * s, y, z + v * c - u * s, w, h, d, 0, yaw);
+    }
+    plate(ink, 0, .003, 0, .74, .006, 1.56);
+    plate(steel, 0, .007, 0, .67, .006, 1.49);
+    plate(ink, -.06, .011, 0, .42, .004, .96);
+    plate(aluminium, -.17, .015, 0, .056, .006, .48);
+    for (const side of [-1, 1]) {
+      plate(aluminium, -.06, .015, side * .269, .276, .006, .058);
+      plate(graphite, .061, .016, side * .269, .097, .012, .164);
+      plate(saffron, .061, .022, side * .269, .055, .002, .057);
+      plate(shell, -.06, .012, side * .611, .42, .006, .12);
+      for (const corner of [-1, 1]) {
+        plate(ink, corner * .294, .011, side * .697, .038, .004, .038);
+      }
+    }
+    plate(ink, .241, .012, 0, .112, .006, .82);
+    glow(shell, x + .241 * c, .016, z - .241 * s, .048, .004, .71, 0, yaw);
   }
-  box(ink, 0, .003, 12, 1.559, .006, .39);
-  box(stripe, 0, .009, 12, 1.67, .008, .28);
+
+  // Break the paint at expansion joints. The missing northwest shoulder
+  // gives the diagonal Relay run an unobstructed exit from the apron.
+  function marking(x1, z1, x2, z2, width) {
+    const x = (x1 + x2) / 2, z = (z1 + z2) / 2;
+    const yaw = Math.atan2(x2 - x1, z2 - z1), length = Math.hypot(x2 - x1, z2 - z1);
+    box(ink, x, .002, z, width + .069, .004, length + .069, 0, yaw);
+    box(shell, x, .005, z, width, .004, length, 0, yaw);
+  }
+  tieDown(0, 14.88, -Math.PI / 2);
+  for (const side of [-1, 1]) {
+    tieDown(side * 2.6, 12, side < 0 ? Math.PI : 0);
+    marking(side * 2.59, 12.96, side * 1.12, 14.74, .19);
+    marking(side * 1.84, 12, side * .42, 12, .18);
+    marking(side * 1.73, 11.38, side * 1.73, 11.76, .11);
+    marking(side * 1.73, 12.24, side * 1.73, 12.62, .11);
+  }
+  marking(2.6, 11.04, 1.17, 8.78, .19);
+  marking(1.96, 11.04, 1.28, 9.965, .064);
+  marking(-.59, 8.65, .88, 8.65, .22);
+  marking(0, 9.26, 0, 11.58, .26);
+  marking(0, 12.42, 0, 13.48, .26);
+  box(ink, 0, .002, 12, .52, .004, .52, 0, Math.PI / 4);
+  box(shell, 0, .005, 12, .384, .004, .384, 0, Math.PI / 4);
+  box(ink, 0, .008, 12, .18, .004, .18, 0, Math.PI / 4);
+
+  // The first metres of track fall outside portrait view. Keep this lamp
+  // on the Relay circuit so it changes state with the route.
+  glow(ink, 0, .0075, 7.94, .39, .015, .744);
+  for (const side of [-1, 1]) {
+    signal(stagesLit[0], 0, .017, 7.94 + side * .165, .078, .007, .39, 0, -Math.PI / 2 - side * .99);
+  }
 }
 
-function serverRows(kit, channels) {
-  const { box, casing, window, glow, signal, rod } = kit;
-  const enamel = 0x18324b, bronze = 0xba8251;
-  // Half of a pointed iwan, measured inwards and down from the header.
-  // Each successive fold projects further to catch the grazing sun.
-  const arch = [[.653, .995], [.58, .756], [.389, .552], [.063, .373]];
-  // Modules have a local +Z front. The two long aisles turn inward, behind
-  // the safety rails. Their coolant and telemetry buses share service trunks.
-  function row(ox, oz, yaw, count, tall) {
-    const c = Math.cos(yaw), s = Math.sin(yaw), w = count * 1.59, h = tall ? 5.5 : 3.65;
-    function panel(fn, paint, x, y, z, width, height, depth, pitch = 0, roll = 0) {
-      fn(paint, ox + c * x + s * z, y, oz - s * x + c * z, width, height, depth, pitch, yaw, roll);
+function serverRows(kit, channels, manifolds) {
+  const { box, glow, signal } = kit;
+  // All distances refer to the front of one row. Keep the shared status
+  // buses on the drawer faces so a shutdown is visible along either aisle.
+  function row(ox, oz, yaw, count, build) {
+    const c = Math.cos(yaw), s = Math.sin(yaw);
+    const rack = manifolds.row(ox, oz, yaw, count * 1.59);
+    function panel(fn, paint, x, y, z, width, height, depth) {
+      fn(paint, ox + c * x + s * z, y, oz - s * x + c * z, width, height, depth, 0, yaw);
     }
-    panel(box, graphite, 0, h / 2, -.22, w + .19, h + .3, 1.19);
-    panel(casing, enamel, 0, h + .12, -.10, w + .35, .41, 1.26);
-    panel(box, bronze, 0, h + .16, .531, w + .18, .066, .042);
-    panel(box, ink, 0, h - .19, .42, w, .23, .25);
-    panel(box, steel, 0, .19, .46, w, .21, .28);
-    const at = (x, y, z) => [ox + c * x + s * z, y, oz - s * x + c * z];
-    for (let j = 0; j < 2; j++) {
-      const dy = h + .47 + j * .31;
-      rod(j ? brass : aluminium, .12, at(-w / 2, dy, 0), at(w / 2, dy, 0));
-      for (const side of [-1, 1]) {
-        const x = side * (w * .5 + .28 + .31 * j);
-        rod(j ? brass : aluminium, .12, at(side * w / 2, dy, 0), at(x, dy - .25, 0));
-        rod(j ? brass : aluminium, .12, at(x, dy - .25, 0), at(x, -.32, 0));
-        // Each return line can be disconnected above and below the cabinet.
-        for (const height of [.47, h - .41]) {
-          rod(steel, .14, at(x, height - .14, 0), at(x, height + .14, 0));
-          rod(j ? bronze : shell, .15, at(x, height - .04, 0), at(x, height + .04, 0));
-        }
+    function taskLight(x, y, z, span) {
+      panel(box, graphite, x, y, z - .07, span + .095, .089, .162);
+      panel(glow, ice, x, y - .011, z + .016, span, .032, .017);
+    }
+    function recorder(x, levels, access = false) {
+      rack.trays(x, .391, levels, access);
+      for (let i = 0; i < 4 * levels; i++) {
+        const y = .491 + .62 * Math.floor(i / 4) + (i % 4) * .14;
+        const face = access && i === 9 ? 1.042 : .99;
+        panel(signal, channels[(i + levels) % 3], x - .156, y, face, .071, .022, .019);
       }
     }
-    // A deep end web carries the gallery down to the plinth. The two
-    // removable yokes bridge both exposed coolant lines at their unions.
-    for (const side of [-1, 1]) {
-      const end = side * w / 2;
-      panel(box, steel, end + side * .052, h / 2, .394, .196, h - .27, .87);
-      panel(box, enamel, end + side * .073, h / 2, .665, .218, h - 1.02, .462);
-      for (const y of [.47, h - .41]) {
-        panel(box, aluminium, end + side * .378, y, .197, .752, .173, .19);
+    function telemetry(x, y, z) {
+      panel(box, ink, x, y, z - .041, 1.55, .182, .115);
+      for (let i = 0; i < channels.length; i++) {
+        const start = x + (i - 1) * .485;
+        panel(signal, channels[i], start - .042, y, z + .022, .296, .046, .021);
+        panel(signal, channels[i], start + .166, y, z + .022, .05, .046, .021);
       }
     }
-    for (let k = 0; k < count; k++) {
-      const x = (k - count / 2 + .5) * 1.59;
-      // The long aisles pair their vaults. Across the back, three vaults
-      // flank two cooling wells with the exchangers set further in.
-      const well = tall ? k % 2 === 1 : k % 4 === 0 || k % 4 === 3;
-      const face = well ? .444 : .61;
-      panel(well ? box : casing, enamel, x, h / 2, face - .23, 1.54, h - .66, .46);
-      panel(window, 0x0b1d30, x, h / 2, face, 1.33, h - .91, .028);
-      for (const side of [-1, 1]) {
-        const jamb = x + side * arch[0][0];
-        if (well) {
-          panel(box, steel, jamb, h / 2 - .045, .51, .126, h - .63, .311);
-          panel(box, shell, x + side * .46, h - .617, .6, .651, .142, .435, 0, side * .89);
-          continue;
-        }
-        panel(box, bronze, jamb, h / 2 - .365, .695, .122, h - 1.21, .366);
-        panel(box, aluminium, jamb, .45, .72, .216, .46, .473);
-        for (let j = 1; j < arch.length; j++) {
-          const [a, top] = arch[j], [b, bottom] = arch[j - 1];
-          const span = b - a, rise = bottom - top;
-          panel(box, j === 1 ? aluminium : shell, x + side * (a + b) / 2, h - (top + bottom) / 2,
-            .703 + .023 * j, Math.hypot(span, rise) + .047, .146, .38, 0, -side * Math.atan2(rise, span));
-        }
-      }
-      if (well) {
-        panel(box, enamel, x, h - .661, .49, 1.18, .615, .25);
-        panel(box, steel, x, h - .89, .654, .68, .177, .374);
-        panel(glow, ice, x, h - .89, .846, .155, .045, .022);
-      } else {
-        panel(box, bronze, x, h - .367, .793, .196, .196, .357, 0, Math.PI / 4);
-        panel(glow, ice, x, h - .367, .976, .081, .081, .028, 0, Math.PI / 4);
-      }
-      // Carry the bus out to the front lip so the deeper louvres never
-      // hide the status lights from a pilot looking along the aisle.
-      const hand = k < count / 2 ? -1 : 1;
-      const bus = .865;
-      panel(box, ink, x + hand * .375, h / 2 - .23, (face + bus) / 2, .36, h - 1.44, bus - face);
-      panel(box, aluminium, x + hand * .18, h / 2 - .23, (face + bus) / 2, .039, h - 1.44, bus - face + .04);
-      // Leave a dark return between removable banks. A deep folded scoop
-      // cools each bank in the wells. The vaults expose individual vanes.
-      const slots = tall ? 16 : 10, bank = tall ? 4 : 5;
-      const span = (h - 1.49) / (slots / bank);
-      for (let j = 0; j < slots; j++) {
-        const level = Math.floor(j / bank), slot = j % bank;
-        const y = .629 + level * span + slot * (span - .318) / (bank - 1);
-        const channel = (k + j + level) % 3;
-        const centre = x - hand * .196;
-        if (well) {
-          if (!slot) {
-            panel(box, graphite, centre, y + .32, face + .073, .764, .82, .141);
-            panel(box, bronze, centre, y, face + .175, .764, .081, .324);
-            panel(box, 0x486883, centre, y + .29, face + .198, .746, .39, .249, .54);
-            panel(box, aluminium, centre, y + .596, face + .221, .746, .112, .332, .54);
-          }
-        } else {
-          const depth = slot ? .196 + slot * .022 : .355;
-          panel(box, slot ? 0x405974 : bronze, centre, y, face + depth * .4,
-            .752, slot ? .062 : .082, depth, slot ? .34 : .12);
-        }
-        panel(signal, channels[channel], x + hand * .405, y, bus + .007, .138, .047, .022);
-        if (!slot) panel(signal, channels[(channel + 1) % 3], x + hand * .28, y, bus + .007, .049, .047, .022);
-      }
-    }
+    build(rack, taskLight, recorder, telemetry);
+    rack.finishRow();
   }
-  for (const side of [-1, 1]) {
-    row(side * 15.45, -4, -side * Math.PI / 2, 8, false);
-    row(side * 9.1, -14.99, 0, 5, true);
-    // Reserve numerals for the three interlocks. The rack headers repeat
-    // the storage bus lamps so the shutdown is visible above the rail.
-    const x = side * 9.1;
-    box(bronze, x, 5.61, -14.32, 4.84, .68, .36);
-    box(enamel, x, 5.61, -14.11, 4.7, .58, .11);
-    for (let i = 0; i < channels.length; i++) {
-      const centre = x + side * (i - 1) * 1.46;
-      box(ink, centre, 5.61, -14.05, 1.34, .28, .04);
-      box(steel, centre, 5.49, -14.02, 1.34, .03, .12);
-      for (let j = -2; j <= 2; j++) {
-        signal(channels[i], centre + j * .24, 5.61, -14.024, .18, .088, .02);
-      }
-    }
-  }
+
+  // West. The occupied laboratory bears on the tall insulated end.
+  // The lower pair of blade stacks steps away from the Vesper aperture.
+  row(-9.1, -14.99, 0, 5, (rack, task, recorder, bus) => {
+    rack.bulkhead(-3.975, .21, 5.76);
+    rack.bulkhead(.21, 2.11, 3.88);
+    rack.bulkhead(2.11, 3.975, 2.67);
+    rack.door(-3.975, -2.36, 3.84, 1.071, 1);
+    rack.door(-2.36, -1.42, 3.84, 1.062, -1);
+    rack.fins(-.597, 2.10, 1.6, 3.45, 1);
+    rack.gallery(-1.85, 4.24, 4.19, -1);
+    rack.canopy(-4.12, .66, 4.656, 5.85, 1.19, 1);
+    task(-2.16, 4.591, 1.052, 2.3);
+    bus(-3.012, 4.94, 1.19);
+
+    recorder(.716, 5, true);
+    recorder(1.548, 5);
+    rack.canopy(.253, 2.56, 3.534, 4.113, 1.13, 1);
+    task(1.09, 3.465, 1.024, 1.073);
+    rack.fins(3.067, 1.5, 1.72, 2.26, -1);
+  });
+
+  // East. The long, high overhang shelters an open exchanger. Leave the
+  // projection beyond the short fin bank clear of the landing sightline.
+  row(9.1, -14.99, 0, 5, (rack, task, recorder, bus) => {
+    rack.bulkhead(-3.975, -2.425, 2.795);
+    rack.bulkhead(-2.425, 3.975, 5.265);
+    rack.fins(-3.206, 1.571, 1.48, 2.386, 1);
+    rack.canopy(-3.99, -2.45, 2.79, 3.01, .925, -1);
+    recorder(-1.958, 5);
+    recorder(-1.126, 5, true);
+    rack.openCabinet();
+    rack.door(.699, 1.9, 3.523, .674, 1, true);
+    rack.gallery(-.277, 3.93, 4.287, 1);
+    rack.fins(2.947, 2.355, 1.999, 3.956, 1);
+    rack.canopy(-3.032, 4.097, 4.333, 5.357, 1.314, -1);
+    bus(2.94, 4.668, 1.314);
+    task(-.248, 4.268, 1.174, 2.947);
+    task(.203, 3.54, .969, .904);
+  });
+
+  // The two long galleries share their bearing height. Their service
+  // openings follow the occupied spaces overhead and face inwards.
+  row(-15.45, -4, Math.PI / 2, 8, (rack, task, recorder, bus) => {
+    rack.bulkhead(-6.36, 6.36, 3.923);
+    rack.door(-6.36, -4.68, 3.323, .87, 1, true);
+    rack.door(-4.68, -3.009, 3.323, .922, -1);
+    rack.fins(-1.535, 1.851, 2.877, 2.936, -1);
+    rack.canopy(-6.438, .145, 3.361, 3.985, 1.114, 1);
+    bus(-5.369, 3.607, 1.114);
+    for (let i = 0; i < 3; i++) recorder(.452 + i * .842, 4);
+    rack.door(2.574, 4.903, 2.912, .941, -1);
+    rack.door(4.903, 6.36, 2.912, .899, 1);
+    rack.gallery(3.196, 3.3, 6.312, -1);
+    rack.canopy(.164, 6.405, 3.698, 3.969, 1.019, -1);
+    task(1.354, 3.625, .91, 1.566);
+  });
+
+  row(15.45, -4, -Math.PI / 2, 8, (rack, task, recorder, bus) => {
+    rack.bulkhead(-6.36, 6.36, 3.919);
+    rack.fins(-5.267, 2.119, 2.118, 3.466, 1);
+    rack.door(-4.148, -2.83, 2.312, .98, 1);
+    rack.door(-2.83, -1.801, 2.312, .969, -1);
+    recorder(-1.327, 3);
+    recorder(-.493, 3);
+    rack.gallery(-2.099, 2.735, 4.123, 1);
+    rack.canopy(-4.177, .102, 3.145, 3.98, 1.123, 1);
+    task(-2.196, 3.077, 1.012, 1.921);
+    rack.door(.023, 1.359, 3.292, .873, 1, true);
+    rack.fins(2.788, 1.814, 2.804, 2.887, 1);
+    rack.door(4.228, 6.36, 3.292, .943, -1);
+    rack.canopy(.124, 6.393, 3.327, 3.952, 1.063, -1);
+    bus(5.216, 3.538, 1.063);
+  });
 }
 
 function infrastructure(kit) {
   const { box, cylinder, vault, glow, rod, window } = kit;
-  const lapis = 0x173b59;
 
   function tank(side) {
-    const x = side * 19, axisY = 2.65, midZ = 7;
-    // One continuous pressure barrel under the insulating jackets. Leave
-    // three metres of lapis clear for the inboard access hatch.
-    cylinder(graphite, x, axisY, midZ, 1.59, 8, Math.PI / 2);
-    cylinder(lapis, x, axisY, midZ, 2.22, 3, Math.PI / 2);
-    for (const end of [-1, 1]) {
-      cylinder(shell, x, axisY, midZ + end * 2.52, 2.22, 1.76, Math.PI / 2);
-      cylinder(brass, x, axisY, midZ + end * 1.57, 2.09, .2, Math.PI / 2);
-      // A replaceable jacket sits between two clamping bands. Recess the
-      // cooler on the deck side. The lower saddle still bears directly on
-      // the jacket, with no pipe or band between the two surfaces.
-      for (const station of [1.804, 3.211]) {
-        cylinder(steel, x, axisY, midZ + end * station, 2.25, .082, Math.PI / 2);
-      }
-      const fitting = (paint, radius, angle, along, depth, h, w) => box(paint,
-        x - side * radius * Math.cos(angle), axisY + radius * Math.sin(angle), midZ + end * along,
-        depth, h, w, 0, 0, -side * angle);
-      fitting(graphite, 2.184, .212, 2.52, .163, .722, 1.058);
-      fitting(ink, 2.26, .212, 2.52, .037, .613, .967);
-      for (let slit = 0; slit < 5; slit++) {
-        const angle = .212 + (slit - 2) * .048;
-        fitting(aluminium, 2.29 / Math.cos(angle - .212), angle, 2.52, .077, .044, .861);
-      }
-      for (const angle of [-.19, .55]) {
-        fitting(steel, 2.207, angle, 2.52, .064, .04, 1.71);
-        for (const station of [1.804, 3.211]) {
-          fitting(brass, 2.254, angle, station, .108, .174, .146);
-        }
-      }
+    const x = side * 19, midZ = 7, split = side > 0;
+    const inboard = distance => x - side * distance;
+    const at = (distance, y, z) => [inboard(distance), y, z];
+    const drum = (paint, y, z, r, length) => cylinder(paint, x, y, z, r, length, Math.PI / 2);
 
-      // Each pressure head tapers into the barrel. The tips of the covers
-      // meet the barrel first, leaving expansion gaps at the wider shoulder.
-      const slope = end * Math.atan2(.64, .65), span = Math.hypot(.64, .65);
-      const angles = new THREE.Euler(), plate = new THREE.Quaternion();
-      for (let i = 0; i < 16; i++) {
-        const a = (i + .5) * TAU / 16;
-        plate.setFromEuler(angles.set(slope, 0, -a, 'ZXY'));
-        box(shell, x + 1.82 * Math.sin(a), axisY + 1.82 * Math.cos(a), midZ + end * 3.615,
-          .56, .16, span, plate);
-      }
-
-      // Eight dogs hold the closure. Only the aft end has a projecting neck.
-      const neck = end > 0 ? .405 : .15;
-      cylinder(lapis, x, axisY, midZ + end * (3.98 + neck / 2), .92, neck + .04, Math.PI / 2);
-      for (let i = 0; i < 8; i++) {
-        const a = i * TAU / 8;
-        box(brass, x + .96 * Math.sin(a), axisY + .96 * Math.cos(a), midZ + end * (3.985 + neck / 2),
-          .21, .38, neck + .01, 0, 0, -a);
-      }
-    }
-
-    // A thick coaming reaches the curved wall even at the top and bottom
-    // of the opening. Both doors face the deck, with the same hinge end.
-    const disc = (paint, offset, radius, depth) =>
-      cylinder(paint, side * offset, axisY, midZ, radius, depth, 0, side * Math.PI / 2);
-    disc(graphite, 16.80, .906, .504);
-    disc(brass, 16.51, .79, .18);
-    disc(shell, 16.416, .721, .108);
-    disc(graphite, 16.36, .552, .024);
-    disc(aluminium, 16.343, .508, .023);
-    disc(lapis, 16.355, .24, .164);
-    disc(brass, 16.286, .17, .068);
-    for (let i = 0; i < 12; i++) {
-      const a = i * TAU / 12;
-      box(steel, side * 16.36, axisY + .64 * Math.cos(a), midZ + .64 * Math.sin(a), .04, .052, .086, a);
-    }
-
-    // The recessed pressure telltale clears the lever's sweep.
-    box(graphite, side * 16.54, axisY + .854, midZ, .342, .18, .548);
-    glow(amber, side * 16.373, axisY + .854, midZ, .044, .059, .354);
-
-    // The bar seats in opposing dogs on the fixed collar. Its raised grip
-    // remains visible through the open centre of the guard rail.
-    const throwAngle = .72;
-    box(brass, side * 16.25, axisY, midZ, .075, .112, 1.50, -throwAngle);
-    box(saffron, side * 16.203, axisY, midZ, .052, .185, .33, -throwAngle);
-    for (const s of [-1, 1]) {
-      box(steel, side * 16.438, axisY + s * .796 * Math.sin(throwAngle), midZ + s * .796 * Math.cos(throwAngle),
-        .388, .20, .189, -throwAngle);
-      box(steel, side * 16.47, axisY + s * .243, midZ - .753, .212, .156, .193);
-    }
-
-    // Cantilever the landing from the shell. Its front legs and ladder
-    // stiles continue up as handholds, leaving a clear step onto the sill.
-    box(graphite, side * 16.33, 1.6225, midZ, 1.78, .135, 2.206);
-    box(aluminium, side * 15.417, 1.635, midZ, .075, .116, 2.23);
-    for (const s of [-1, 1]) {
-      const z = midZ + s * 1.027;
-      box(steel, side * 15.379, 1.2325, z, .086, 2.965, .086);
-      box(aluminium, side * 16.99, 2.17, z, .105, 1.094, .101);
-      box(shell, side * 15.379, 1.2325, midZ + s * .426, .072, 2.965, .072);
-      box(lapis, side * 15.379, 2.69, midZ + s * .426, .109, .118, .108);
-      for (const [y, paint, size] of [[2.155, steel, .044], [2.69, brass, .068]]) {
-        box(paint, side * 16.20, y, z, 1.70, size, size);
-        box(paint, side * 15.379, y, midZ + s * .7265, size, size, .601);
-      }
-    }
-    for (let i = 0; i < 5; i++) {
-      box(steel, side * 15.331, .16 + .30 * i, midZ, .152, .06, .842);
-    }
-
-    // Split saddles carry the barrel at sixty degrees either side of bottom
-    // dead centre. Keep the tie below the belly so daylight shows through.
-    for (const z of [4.6, 9.4]) {
-      box(steel, x, .22, z, 4.28, .19, .32);
-      for (const wing of [-1, 1]) {
-        const px = x + wing * 2.14, angle = wing * Math.PI / 3;
-        // Keep the outboard shoes clear of the rising crater lip.
-        const cap = wing === side ? .98 : .43;
-        box(graphite, px, (cap - 1.25) / 2, z, .78, cap + 1.25, .8);
-        box(brass, px, cap + .045, z, .65, .096, .7);
-        box(shell, px, (cap + 1.52) / 2, z, .37, 1.38 - cap, .46);
-        // The backing plate sits behind a wider isolator on the shell.
-        for (const [color, radius, width, height, depth] of [
-          [steel, 2.44, .84, .18, .5], [lapis, 2.28, 1.04, .18, .6],
-        ]) {
-          box(color, x + radius * Math.sin(angle), axisY - radius * Math.cos(angle),
-            z, width, height, depth, 0, 0, angle);
-        }
-      }
-    }
-    // Supply and return share the same stand-off from the crown. Their
-    // inclined tails terminate inside the square unions and radial sockets.
-    for (const [angle, jacket] of [[.30, aluminium], [.55, brass]]) {
-      const at = (radius, z) => [x - side * radius * Math.sin(angle), axisY + radius * Math.cos(angle), z];
-      rod(jacket, .112, at(2.68, 4.77), at(2.68, 9.23));
+    // A bulk dewar to the west, with separate liquid and vapour receivers
+    // to the east. Their removable heads share the same service envelope.
+    function receiver(y, r, finish) {
+      drum(finish, y, midZ, r, 7.36);
       for (const end of [-1, 1]) {
-        const z = midZ + 2.4 * end;
-        rod(steel, .186, at(2.16, z), at(2.38, z));
-        rod(jacket, .112, at(2.31, z), at(2.68, z - .23 * end));
-        box(lapis, ...at(2.68, z - .23 * end), .284, .284, .25, 0, 0, side * angle);
+        drum(graphite, y, midZ + end * 3.66, r + .045, .17);
+        drum(steel, y, midZ + end * 3.78, r * .91, .14);
+        drum(finish, y, midZ + end * 3.91, r * .78, .16);
+        cylinder(graphite, inboard(r * .29), y, midZ + end * 4.035, .32, .14, Math.PI / 2);
+        cylinder(aluminium, inboard(r * .29), y, midZ + end * 4.115, .215, .06, Math.PI / 2);
       }
+    }
+    if (split) {
+      receiver(1.86, 1.25, shell);
+      receiver(4.03, .80, steel);
+    } else {
+      receiver(2.65, 2.04, aluminium);
+    }
+
+    // Fold the blanket around the exposed shoulders. The west set has
+    // its overlap at the back, the two east vessels share one forward hood.
+    const hood = split ? 8.91 : 5.48, length = split ? 3.31 : 4.28;
+    function fold(u, y, v, top) {
+      const span = Math.hypot(v - u, top - y);
+      const angle = Math.atan2(top - y, -side * (v - u));
+      const centre = at((u + v) / 2, (y + top) / 2, hood);
+      box(graphite, ...centre, span + .08, .14, length + .09, 0, 0, angle);
+      box(shell, ...centre, span - .062, .22, length, 0, 0, angle);
+    }
+    if (split) {
+      fold(-.64, 4.93, .64, 4.93);
+      for (const s of [-1, 1]) {
+        fold(s * .64, 4.93, s * 1.46, 3.95);
+        fold(s * 1.46, 3.95, s * 1.46, 1.34);
+        fold(s * 1.46, 1.34, s * .91, .73);
+      }
+    } else {
+      for (let i = -4; i <= 4; i++) {
+        const a = (i - .5) * Math.PI / 6, b = a + Math.PI / 6;
+        fold(2.22 * Math.sin(a), 2.65 + 2.22 * Math.cos(a),
+          2.22 * Math.sin(b), 2.65 + 2.22 * Math.cos(b));
+      }
+    }
+
+    // Deep foundations bridge the sloping crater lip. The upper receiver
+    // sits on its own pair of posts so its weight bypasses the lower skin.
+    const spread = split ? 1.1 : 1.68;
+    for (const z of [4.6, 9.4]) {
+      box(graphite, x, .39, z, spread * 2 + .94, .47, .93);
+      if (split) box(graphite, x, 3.21, z, 2.98, .18, .54);
+      for (const s of [-1, 1]) {
+        const leg = inboard(s * spread);
+        box(graphite, leg, -.42, z, .82, 2.18, 1.13);
+        box(steel, leg, .72, z, .91, .15, 1.21);
+        box(graphite, leg, .99, z, .58, .48, .79);
+        box(steel, leg, 1.26, z, .96, .32, .82, 0, 0, -side * s * .71);
+        if (split) box(graphite, inboard(s * 1.38), 1.98, z, .21, 2.51, .51);
+      }
+    }
+
+    // An insulated transfer chest sits beside the jacket. The return line
+    // takes a higher tapping on the vapour space, clear of the liquid line.
+    const face = split ? 1.56 : 2.22, lead = split ? -1 : 1;
+    const chest = hood + lead * .53, port = midZ + lead * 2.88;
+    box(graphite, ...at(face + .04, 2.63, chest), .56, 2.17, 1.65);
+    box(steel, ...at(face + .33, 2.63, chest), .13, 1.98, 1.47);
+    box(ink, ...at(face + .409, 2.96, chest), .052, .97, 1.18);
+    for (let i = 0; i < 4; i++) {
+      box(aluminium, ...at(face + .455, 2.63 + i * .21, chest), .14, .055, 1.12, 0, 0, -side * .31);
+    }
+    box(shell, ...at(face + .418, 2.03, chest), .08, .58, 1.18);
+    box(graphite, ...at(face + .466, 2.03, chest), .037, .24, .88);
+    glow(ice, ...at(face + .49, 2.03, chest - .17), .022, .062, .4);
+    box(saffron, ...at(face + .54, 2.03, chest + .28), .16, .32, .15);
+
+    for (const upper of [false, true]) {
+      const y = upper ? 3.34 : 2.05;
+      const tap = upper ? (split ? 4.03 : 3.83) : 1.81;
+      const bore = upper ? .11 : .174, distance = face + .26;
+      const reach = split ? (upper ? .8 : 1.25) : (upper ? 1.65 : 1.86);
+      const z = upper ? port - lead * .73 : port;
+      const paint = upper ? steel : shell;
+      const elbow = at(distance, tap, z);
+      const bend = at(distance, y, z - lead * Math.abs(tap - y));
+      rod(steel, bore + .09, at(reach - .19, tap, z), at(reach + .14, tap, z));
+      rod(paint, bore, at(reach, tap, z), elbow);
+      rod(paint, bore, elbow, bend);
+      rod(paint, bore, bend, at(distance, y, chest));
+      for (const joint of [bend, elbow]) {
+        const width = bore * 2.23;
+        box(graphite, ...joint, width, width, width);
+      }
+      cylinder(steel, inboard(distance), y, chest + lead * .92, bore + .056, .25, Math.PI / 2);
     }
   }
 
   function outpost(side) {
-    // Looking from the landing rose, the three western sites line up. Turn
-    // the vehicle lock towards it and let the high vault clear the roof.
     const sites = side < 0 ? westSites : eastSites;
     for (const [j, [dx, z, r, spring, rise]] of sites.entries()) {
       if (!r) {
+        // The pressurised box ends at the inner seal. Open pockets on
+        // either flank leave space for the leaves to slide into the wall.
         const yaw = Math.atan2(-dx, 12 - z), c = Math.cos(yaw), s = Math.sin(yaw);
         const bay = (part, paint, x, y, depth, w, h, d, roll = 0, pitch = 0) =>
           part(paint, dx + x * c + depth * s, y, z - x * s + depth * c, w, h, d, pitch, yaw, roll);
-        // The two leaves close inside the haunched frame. The sill stands
-        // clear of the ejecta and the jambs carry the loads below grade.
-        bay(box, graphite, 0, -.865, -.19, 7.76, 3.03, 4.9);
-        bay(box, ink, 0, 2.225, -.33, 6.64, 3.39, 4.38);
-        bay(box, graphite, 0, 4.32, -.33, 4.82, 1.5, 4.38);
-        bay(box, shell, 0, 5.17, 0, 4.89, .73, 5.17);
-        bay(box, brass, 0, 4.84, 2.56, 4.39, .19, .22);
+        bay(box, graphite, 0, -.865, -.19, 9.72, 3.03, 4.9);
+        bay(box, ink, 0, 2.225, -.33, 9.21, 3.39, 4.38);
         bay(box, steel, 0, .64, 2.04, 6.36, .16, .45);
-        bay(box, ink, 0, 4.32, 2, 4.65, .79, .35);
-        // Set the ramp toe into the hollow. The eastern shoulder of the
-        // threshold must clear the bank that climbs the outside of the jamb.
-        const slope = Math.atan2(1.3, 3.6), run = Math.hypot(1.3, 3.6);
-        const ramp = (paint, across, along, lift, width, height, length) =>
-          bay(box, paint, across, -.055 + lift * Math.cos(slope) - along * Math.sin(slope),
-            3.94 + lift * Math.sin(slope) + along * Math.cos(slope), width, height, length, 0, slope);
-        ramp(steel, 0, 0, 0, 4.45, .22, run);
-        // The centre dog separates with the two leaves. The upper and
-        // lower sectors stop at the split instead of bridging the seal.
-        for (let sector = 0; sector < 12; sector++) {
-          const a = (sector + .5) * TAU / 12;
-          const tip = sector % 6 === 0 || sector % 6 === 5;
-          bay(box, tip ? stripe : brass, .605 * Math.sin(a), 2.255 + .605 * Math.cos(a), 2.215,
-            tip ? .252 : .314, .085, .108, -a);
-        }
+        bay(box, graphite, 0, 4.21, -.31, 9.02, .64, 4.58);
+        bay(box, ink, 0, 4.114, 2.048, 6.12, .45, .24);
+        bay(box, steel, 0, 3.981, 2.32, 6.11, .169, .69);
+        bay(box, ink, 0, 3.932, 2.581, 5.99, .068, .196);
+        bay(box, stripe, -.42, 4.869, -.192, 8.587, 1.098, 5.903);
+        bay(box, steel, -.42, 5.429, -.44, 8.54, .072, 5.376);
         for (const end of [-1, 1]) {
-          bay(box, shell, end * 3.47, 1.26, 0, .78, 5.72, 5.21);
-          bay(box, shell, end * 2.87, 4.545, 0, .8, 2.004, 5.18, end * Math.PI / 4);
-          bay(box, brass, end * 3.13, 2.31, 2.52, .17, 3.3, .31);
-          bay(box, lapis, end * 1.53, 2.255, 1.955, 2.95, 3.13, .23);
-          bay(box, steel, end * .145, 2.255, 2.105, .16, 3.13, .15);
-          bay(box, steel, end * 1.60, 2.255, 2.114, .19, 4.08, .12, -end * .718);
-          bay(box, graphite, end * .254, 2.255, 2.136, .415, .67, .136);
-          bay(box, aluminium, end * .26, 2.255, 2.212, .369, .535, .105);
-          bay(box, brass, end * .127, 2.255, 2.294, .18, .284, .086);
-          bay(box, steel, end * 1.614, 3.488, 2.117, 2.454, .439, .103);
-          bay(window, 0x193750, end * 1.61, 3.49, 2.18, 2.276, .29, .034);
+          bay(box, graphite, end * 3.262, 2.17, 2.316, .526, 4.17, .943);
+          bay(box, steel, end * 3.047, 2.41, 2.658, .142, 3.68, .379);
+          bay(box, ink, end * 1.13, 4.19, 2.34, 1.739, .245, .418);
+          bay(glow, ice, end * 1.13, 4.194, 2.562, 1.53, .105, .054);
+          bay(glow, amber, end * 3.045, 2.73, 2.85, .045, .52, .039);
+          // Cast blocks diminish into the spoil banks on both sides.
+          // The hillside steps down sooner on the western return.
           for (let i = 0; i < 3; i++) {
-            bay(box, aluminium, end * (.981 + i * .63), 3.49, 2.191, .052, .4, .067);
-            // Separate inspection covers along the lower edge of each
-            // leaf and hinge blocks attached to the loaded jamb.
-            bay(box, steel, end * (1.083 + i * .698), 1.112, 2.083, .639, .453, .053);
-            bay(box, graphite, end * (1.083 + i * .698), 1.11, 2.112, .482, .272, .031);
-            bay(box, graphite, end * 3.521, 1.042 + i * 1.29, 2.61, .414, .64, .129);
-            bay(box, brass, end * 3.521, 1.042 + i * 1.29, 2.68, .237, .387, .097);
+            const top = (end < 0 ? 4.32 : 4.98) - i * 1.297;
+            const front = 3.175 - i * .427;
+            bay(box, i ? 0x94948d : 0xb9b9ae, end * (3.791 + i * 1.029), (top - 2.98) / 2,
+              (front - 3.1) / 2, 1.008, top + 2.98, front + 3.1);
+            bay(box, graphite, end * (3.791 + i * 1.029), top - .148, front, .798, .087, .025);
           }
-          // Measure each tread along the ramp. It seats 10 mm into the
-          // track and stands 15 mm proud, even at the buried end.
-          ramp(graphite, end * 1.39, 0, .117, .41, .035, run);
+        }
+        // The ramp is surveyed against the ground. Its toe and treads
+        // share the same tilt, including the sections below the regolith.
+        const slope = Math.atan2(1.3, 3.6), run = Math.hypot(1.3, 3.6);
+        const ramp = (paint, across, along, lift, width, height, length) => {
+          const plate = bay(box, paint, across, -.055 + lift * Math.cos(slope) - along * Math.sin(slope),
+            3.94 + lift * Math.sin(slope) + along * Math.cos(slope), width, height, length, 0, slope);
+          plate.onRamp = true;
+        };
+        ramp(steel, 0, 0, 0, 4.45, .22, run);
+        for (const end of [-1, 1]) {
+          ramp(ink, end * 1.39, 0, .117, .41, .035, run);
           for (let i = -5; i <= 5; i++) {
             ramp(steel, end * 1.39, i * .325, .137, .37, .025, .105);
           }
-          ramp(brass, end * 2.117, 0, .126, .094, .058, run);
-          bay(glow, ice, end * 1.13, 4.31, 2.19, 1.86, .19, .04);
-          bay(glow, amber, end * 3.125, 2.84, 2.69, .11, 1.11, .04);
+          ramp(stripe, end * 2.117, 0, .126, .094, .058, run);
         }
         continue;
       }
+      if (!j) {
+        // The outer thermal shield and access vestibule fit around the
+        // pressure vessel in addOutpostDetails.
+        cylinder(graphite, dx, (spring - 3.35) / 2, z, r, spring + 3.35);
+        vault(steel, dx, spring, z, r, rise);
+        continue;
+      }
 
-      // Keep the east pressure roof at the original mast datum. The low
-      // far vault sits inside a crater, with its skirt below the basin floor.
-      const bottom = -3.35;
-      cylinder(lapis, dx, (bottom + spring) / 2, z, r, spring - bottom);
-      vault(j === 2 ? aluminium : shell, dx, spring, z, r, rise);
-      cylinder(brass, dx, spring + .05, z, r + .11, .29);
-      cylinder(graphite, dx, spring - .13, z, r + .055, .12);
-      cylinder(lapis, dx, spring + rise * .986, z, r * .095, .15);
-      cylinder(brass, dx, spring + rise * .986 + .09, z, .222, .08);
-      for (let i = 0; i < 8; i++) {
-        const a = TAU * i / 8, post = a + TAU / 16;
-        // Align the eight radial seams with the facets of the turned roof.
-        // Each length follows the actual change of slope, including the
-        // flatter shoulder on the far vault. They end under one weather cap.
-        const rib = (paint, radius, y, w, h, d, pitch = 0) =>
-          box(paint, dx + radius * Math.sin(post), y, z + radius * Math.cos(post), w, h, d, pitch, post);
-        rib(aluminium, r, (spring + bottom) / 2, .36, spring - bottom, .22);
-        rib(steel, r + .072, spring - .58, .22, 1.41, .19);
-        rib(shell, r + .094, spring + .046, .44, .285, .20);
-        for (let k = 1; k < domeProfile.length - 1; k++) {
-          const [r0, h0] = domeProfile[k - 1], [r1, h1] = domeProfile[k];
-          const run = (r0 - r1) * r, climb = (h1 - h0) * rise;
-          rib(k === 1 ? brass : steel, r * (r0 + r1) / 2, spring + rise * (h0 + h1) / 2,
-            .092, Math.hypot(run, climb) + .033, .12, -Math.atan2(run, climb));
+      // The two western vaults sit on the same bearing. Offset the lift
+      // and the service shaft to opposite sides of that sightline.
+      const west = side < 0, bottom = -3.35, apex = spring + rise;
+      const bearing = Math.atan2(-dx, 12 - z);
+      const yaw = bearing + (west ? -.19 : .26);
+      const c = Math.cos(yaw), s = Math.sin(yaw);
+      const fit = (part, paint, x, y, depth, w, h, d, pitch = 0) =>
+        part(paint, dx + x * c + depth * s, y, z + depth * c - x * s, w, h, d, pitch, yaw);
+      const shaft = (paint, x, depth, top, w, d) =>
+        fit(box, paint, x, (bottom + top) / 2, depth, w, top - bottom, d);
+
+      cylinder(graphite, dx, (bottom + spring) / 2, z, r, spring - bottom);
+      vault(j === 1 ? graphite : aluminium, dx, spring, z, r, rise);
+      cylinder(ink, dx, spring - .14, z, r + .06, .32);
+      cylinder(steel, dx, spring + .08, z, r + .14, .16);
+
+      if (j === 1) {
+        // A stepped azimuth bearing takes the weight of the shutters.
+        const shoulder = spring + rise * .6;
+        cylinder(ink, dx, shoulder + .21, z, r * .74, .57);
+        cylinder(steel, dx, shoulder + .48, z, r * .76, .13);
+        cylinder(graphite, dx, (shoulder + apex + .55) / 2, z, r * .57, apex - shoulder - .45);
+        cylinder(ink, dx, apex + .09, z, r * .6, .25);
+        if (west) {
+          // The dark throat remains visible between the parked leaves.
+          fit(box, ink, 0, apex + 1.34, -.35, 3.57, 2.43, 2.17);
+          fit(window, graphite, -.29, apex + 1.42, .78, 1.27, 2.08, .19);
+          fit(box, steel, -.29, apex + .49, 1.25, 1.43, .28, 1.24);
+          for (const hand of [-1, 1]) {
+            const x = -.29 + hand * 1.31, h = hand < 0 ? 2.67 : 3.31;
+            fit(box, graphite, x, apex + .35 + h / 2, .15, 1.38, h, 3.18, -.24);
+            fit(box, aluminium, x, apex + .39 + h / 2, 1.74, 1.35, h, .15, -.24);
+            fit(box, shell, x, apex + .37 + h, -.22, 1.41, .18, 3.37, -.24);
+          }
+          fit(box, saffron, 1.02, apex + 3.27, 1.56, 1.36, .42, .11, -.24);
+        } else {
+          // A shallow survey cabin looks out under one long sun baffle.
+          fit(box, graphite, -.42, apex + .75, 0, 5.72, 1.26, 2.95);
+          fit(window, ink, -.79, apex + .81, 1.49, 4.71, .71, .11);
+          fit(box, shell, -.85, apex + 1.48, .41, 5.36, .26, 4.15);
+          fit(box, aluminium, -1.01, apex + .39, 1.6, 4.54, .12, .63);
+          fit(box, shell, 1.96, apex + .85, 1.46, .77, 1.41, .62);
+          fit(box, steel, -.15, apex + .79, 1.58, .12, .84, .1);
+          fit(glow, ice, -2.36, apex + .53, 1.56, .75, .08, .05);
         }
-        const pane = (part, paint, rad, height, width, depth, lift = 0, offset = 0) =>
-          part(paint, dx + rad * Math.sin(a) + offset * Math.cos(a), spring - .75 + lift,
-            z + rad * Math.cos(a) - offset * Math.sin(a), width, height, depth, 0, a);
-        pane(box, graphite, r - .09, .8, 2.12, .30);
-        pane(window, 0x214460, r + .056, .48, 1.9, .018);
-        pane(box, aluminium, r + .07, .067, 2.12, .22, .33);
-        pane(box, brass, r + .07, .046, 2.12, .14, -.32);
-        if (i % 3 !== 1) pane(glow, j === 1 ? ice : amber, r + .08, .18, 1.58, .044);
-        for (const mullion of [-.49, .49]) {
-          pane(box, steel, r + .09, .62, .069, .1, 0, mullion);
+
+        // A guided freight car shares the outboard wall with its winch.
+        const top = apex + (west ? .39 : -.77), car = top - 2.09;
+        shaft(steel, 3.58, 1.21, top, 1.72, 2.12);
+        fit(box, shell, 3.58, top - .45, 1.36, 1.96, .93, 2.64);
+        fit(box, ink, 3.58, car, 2.36, 1.66, 2.44, .43);
+        for (const hand of [-1, 1]) {
+          shaft(aluminium, 3.58 + hand * .87, 2.32, top - .87, .14, .34);
+          fit(box, graphite, 3.58 + hand * .36, car, 2.62, .68, 2.19, .13);
         }
-        if (!j) {
-          // The close shelter has a return plenum below its observation band.
-          pane(box, steel, r - .075, .82, 2.31, .254, -.994);
-          for (let fin = 0; fin < 4; fin++) {
-            pane(box, graphite, r + .051, .079, 2.06, .068, -.77 - .145 * fin);
+        fit(box, saffron, 3.58, car - .83, 2.71, 1.41, .43, .08);
+        fit(glow, ice, 3.58, top - .8, 2.69, .9, .09, .06);
+      } else {
+        // The western service block rises clear of the nearer drum.
+        // Its eastern counterpart is sunk into the basin, below Earth.
+        const x = west ? -4.38 : -1.06, top = apex + (west ? 5.32 : 2.16);
+        shaft(ink, x, -.74, top - .2, 3.42, 3.79);
+        shaft(shell, x - .68, -.67, top, 2.26, 4.18);
+        shaft(shell, x + 1.23, -.58, top - (west ? 1.38 : .67), 1.26, 4.36);
+        fit(box, steel, x - .68, top - .16, -.67, 2.35, .16, 4.27);
+        fit(box, saffron, x - .68, top - 1.06, 1.44, 2.26, .67, .1);
+        fit(box, graphite, x - .68, top - 2.42, 1.53, 1.77, 1.57, .36);
+        for (let i = 0; i < 3; i++) {
+          fit(box, aluminium, x - .68, top - 1.93 - .43 * i, 1.77, 1.61, .14, .43, .53);
+        }
+        if (west) {
+          cylinder(steel, dx, apex - .1, z, .82, .27);
+          cylinder(ink, dx, apex + .11, z, .71, .18);
+        } else {
+          // Preserve the surveyed footings and light clearance over
+          // the crater apron. Each lamp seats in a dark recess.
+          for (let i = 0; i < 8; i++) {
+            const a = i * TAU / 8, post = a + TAU / 16;
+            box(steel, dx + r * Math.sin(post), (spring + bottom) / 2,
+              z + r * Math.cos(post), .36, spring - bottom, .22, 0, post);
+            if (i % 3 === 1) continue;
+            const lampY = spring - .75;
+            box(ink, dx + (r - .05) * Math.sin(a), lampY,
+              z + (r - .05) * Math.cos(a), 1.83, .46, .22, 0, a);
+            glow(amber, dx + (r + .08) * Math.sin(a), lampY,
+              z + (r + .08) * Math.cos(a), 1.58, .18, .044, 0, a);
           }
         }
       }
     }
 
-    // Short, enclosed connections enter both pressure walls below the rim.
+    // The transfer galleries sit in trenches, with the expansion joints
+    // and insulated supply header exposed above the ground.
     for (let i = 1; i < sites.length; i++) {
       const [x0, z0] = sites[i - 1], [x1, z1] = sites[i];
       const angle = Math.atan2(x1 - x0, z1 - z0), midX = (x0 + x1) / 2, midZ = (z0 + z1) / 2;
       const length = Math.hypot(x1 - x0, z1 - z0) - 4.68;
       box(graphite, midX, -.68, midZ, 2.21, 4.54, length, 0, angle);
-      box(aluminium, midX, 1.65, midZ, 2.29, .2, length, 0, angle);
+      box(stripe, midX, 1.65, midZ, 2.29, .2, length, 0, angle);
+      box(steel, midX, -.621, midZ, 2.43, 4.91, .398, 0, angle);
+      const a = .775 * side;
+      const point = t => [midX + a * Math.cos(angle) + t * Math.sin(angle), 1.938,
+        midZ - a * Math.sin(angle) + t * Math.cos(angle)];
+      rod(aluminium, .145, point(-length / 2), point(length / 2));
     }
   }
 
   function collectors(side) {
-    // Three banks of four collectors. Both rows face the same low sun.
-    // The gaps between the banks leave a clear view of the crater wall.
     const yaw = collectorYaw, pitch = collectorPitch;
     const c = Math.cos(yaw), s = Math.sin(yaw);
     const rise = Math.cos(pitch), lean = Math.sin(pitch);
     for (let bank = 0; bank < 3; bank++) {
       const [x, y, z] = collectorBank(side, bank);
-      // Collector plates and through-rails share the same inclined frame.
-      // The bus bars on the reverse stay legible from the shaded gallery.
-      function panel(color, u, v, w, h, d) {
-        box(color, x + c * u + s * lean * v, y + rise * v, z - s * u + c * lean * v,
-          w, h, d, pitch, yaw);
+      // Keep the pivot, rear tubes and glass in the chart's inclined frame.
+      function at(u, v, normal) {
+        const offset = lean * v + rise * normal;
+        return [x + c * u + s * offset, y + rise * v - lean * normal, z - s * u + c * offset];
       }
-      for (let i = 0; i < 4; i++) {
-        panel(i % 2 ? 0x153152 : 0x1c4061, (i - 1.5) * 1.68, 0, 1.64, 4.48, .126);
-      }
-      for (let i = -2; i <= 2; i++) {
-        const edge = Math.abs(i) === 2;
-        panel(edge ? shell : aluminium, i * 1.68, 0, edge ? .128 : .068, 4.49, edge ? .27 : .196);
-      }
-      for (const v of [-1.12, 0, 1.12]) {
-        panel(v ? steel : brass, 0, v, 6.65, v ? .061 : .096, v ? .169 : .223);
-      }
-      panel(brass, 0, 2.25, 6.91, .136, .302);
-      panel(graphite, 0, -2.25, 6.89, .236, .345);
 
-      // Land the rack directly under the inclined lower sill. The feet
-      // extend below the uneven basin and the paired stays meet the hub.
-      const bx = x - s * lean * 2.25, bz = z - c * lean * 2.25;
-      const sill = y - rise * 2.25;
-      // The last pair of caissons rises over the eastern crater lip.
-      const cap = bank === 2 ? 1.4 : 1.05;
-      box(brass, bx, sill - .095, bz, .52, .4, .44, 0, yaw);
-      for (const end of [-1, 1]) {
-        const u = end * 2.52, px = bx + c * u, pz = bz - s * u;
-        box(steel, px, (sill - 2.6) / 2, pz, .29, sill + 2.6, .29, 0, yaw);
-        box(graphite, px, (cap - 2.4) / 2, pz, .72, cap + 2.4, .91, 0, yaw);
-        box(shell, px, sill - .18, pz, .51, .36, .52, 0, yaw);
-        const h = sill - .18 - cap;
-        box(aluminium, bx + c * u / 2, cap + h / 2, bz - s * u / 2,
-          .139, Math.hypot(u, h), .16, 0, yaw, Math.atan2(u, h));
+      // Four leaves on separate torque tubes. A shorter top sheet and open
+      // slots break the silhouette against the ridge from either side.
+      for (let row = 0; row < 4; row++) {
+        const v = (row - 1.5) * 1.16;
+        const left = row === 3 ? -2.28 : -3.36, right = 3.36;
+        box(graphite, ...at((left + right) / 2, v, 0), right - left, 1.02, .116, pitch, yaw);
+        for (const [a, b] of [[left + .035, -.69], [-.62, right - .035]]) {
+          window(graphite, ...at((a + b) / 2, v, .07), b - a, .959, .032, pitch, yaw);
+        }
+        rod(steel, .096, at(left + .23, v, -.14), at(right - .23, v, -.14));
       }
+      box(aluminium, ...at(0, 0, -.306), .356, 3.87, .231, pitch, yaw);
+      rod(graphite, .315, at(-.69, 0, -.668), at(.69, 0, -.668));
+      rod(saffron, .248, at(.675, 0, -.668), at(.751, 0, -.668));
+
+      // A single buried caisson carries the axle. Only the leaves tilt.
+      const [px, top, pz] = at(0, 0, -.668);
+      const cap = bank === 2 ? 1.4 : 1.05;
+      box(graphite, px, (cap - 2.6) / 2, pz, 1.43, cap + 2.6, 1.19, 0, yaw);
+      box(steel, px, cap, pz, 1.49, .134, 1.25, 0, yaw);
+      box(shell, px, (top + cap) / 2, pz, .806, top - cap, .46, 0, yaw);
     }
   }
 
@@ -733,299 +762,216 @@ function infrastructure(kit) {
   const up = new THREE.Vector3().crossVectors(axis, across);
   const pointing = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(across, up, axis));
 
-  // The two piles carry a level sill even on the broken crater lip. At the
-  // east vault a sealed curb takes them through the roof to a short truss.
   function arrayMast(x, z, sill, bearing, bays, wing) {
-    for (const s of [-1, 1]) {
-      cylinder(steel, x + s * .6, (sill - 2) / 2, z, .225, sill + 2);
+    // Both buried piles carry the tilting load. The roof unit has a sealed
+    // upstand so its swivel and the lower edge of the array clear the shield.
+    const roof = bays === 1;
+    const shoe = roof ? sill + .39 : sill;
+    for (const side of [-1, 1]) {
+      cylinder(steel, x + side * .6, (shoe - 2) / 2, z, .225, shoe + 2);
     }
-    if (x === 21) box(lapis, x, 4.54, z, 1.63, 1.11, .73);
-    box(graphite, x, sill, z, 1.78, .26, .83);
-    box(brass, x, sill + .154, z, 1.61, .071, .68);
+    if (roof) box(steel, x, shoe - .66, z, 1.69, 1.23, .78);
+    box(graphite, x, shoe, z, 1.83, .31, .94);
 
-    // Each web ends on the same chord as the next one starts. The outer
-    // channels run the full depth so the mast still reads in profile.
-    const root = sill + .17, rise = bearing - root;
-    function member(paint, a, y, b, top, width, depth) {
-      box(paint, x + (a + b) / 2, (top + y) / 2, z,
-        width, Math.hypot(b - a, top - y) + .042, depth, 0, 0, Math.atan2(a - b, top - y));
+    // The two western booms rake apart. The inner extrusion slides out
+    // along the same axis as its enamel sleeve, past the jack's top pin.
+    const hand = bays === 4 ? -1 : 1;
+    const rise = bearing - shoe;
+    const toe = roof ? 0 : -.43 * hand;
+    const pivot = roof ? 0 : hand * rise * .073;
+    const angle = Math.atan2(toe - pivot, rise);
+    const length = Math.hypot(pivot - toe, rise);
+    const at = t => x + toe + (pivot - toe) * t;
+    function stage(paint, start, end, width, depth) {
+      const mid = (start + end) / 2;
+      box(paint, at(mid), shoe + rise * mid, z, width, length * (end - start), depth, 0, 0, angle);
     }
-    for (const s of [-1, 1]) member(shell, s * .6, root, s * .21, bearing, .134, .39);
-    for (let j = 0; j < bays; j++) {
-      const a = j / bays, b = (j + 1) / bays, side = j % 2 ? 1 : -1;
-      member(aluminium, side * (.6 - .39 * a), root + rise * a,
-        -side * (.6 - .39 * b), root + rise * b, .098, .18);
+    if (roof) {
+      stage(shell, 0, 1, .65, .59);
+    } else {
+      const seam = bays === 4 ? .47 : .63;
+      stage(shell, 0, seam - .01, .53, .62);
+      stage(graphite, seam - .02, seam, .58, .67);
+      stage(aluminium, seam - .01, 1, .25, .33);
+      const pin = seam - .08;
+      const joint = [at(pin), shoe + rise * pin, z];
+      rod(steel, .094, [x + .58 * hand, shoe, z], joint);
+      cylinder(steel, ...joint, .16, .69, Math.PI / 2);
+      box(shell, x + .58 * hand, shoe + .21, z, .34, .41, .49);
     }
-    box(graphite, x, bearing, z, .78, .29, .63);
-    cylinder(brass, x, bearing + .313, z, .245, .362);
+    cylinder(graphite, at(1), bearing, z, .31, .24);
+    cylinder(aluminium, at(1), bearing + .33, z, .158, .48);
 
-    // Twin phased-array tiles share the large dish's Earth bearing. Their
-    // dark backs expose the central feed and a single status light to the deck.
+    // A single offset aperture and its counterweight turn together. The
+    // long-range sets stack their two tiles vertically, the others across.
     const p = new THREE.Vector3();
     function head(part, paint, u, v, out, w, h, d) {
-      p.set(x, bearing + 1, z).addScaledVector(across, u).addScaledVector(up, v).addScaledVector(axis, out);
+      p.set(at(1), bearing + .99, z).addScaledVector(across, hand * u)
+        .addScaledVector(up, v).addScaledVector(axis, out);
       part(paint, p.x, p.y, p.z, w, h, d, pointing);
     }
-    head(box, steel, 0, 0, -.106, 1.72 * wing, .21, .157);
-    head(box, graphite, 0, 0, 0, .31, 1.29, .38);
+    const tall = bays === 7;
+    const w = (tall ? 1.28 : 2.13) * wing;
+    const h = tall ? 2.17 : 1.04;
+    const u = .19 + w / 2, v = tall ? .43 : .09;
+    head(box, graphite, 0, .16, 0, .29, 1.52, .44);
+    head(box, steel, (w - .43) / 2, 0, -.112, w + .89, .21, .15);
+    head(box, aluminium, -.49, 0, 0, .43, .57, .47);
+    head(box, shell, u, v, 0, w, h, .16);
     for (const s of [-1, 1]) {
-      const u = s * (.22 + .5 * wing);
-      head(box, shell, u, 0, 0, wing, 1.04, .176);
-      head(box, lapis, u, 0, .109, wing - .14, .88, .052);
-      head(box, lapis, u, 0, -.109, wing - .17, .78, .052);
+      head(box, ink, u + (tall ? 0 : s * w / 4), v + (tall ? s * h / 4 : 0), .11,
+        (tall ? w : w / 2) - .07, (tall ? h / 2 : h) - .07, .075);
     }
-    head(box, brass, 0, 0, .305, .211, .211, .255);
-    head(box, graphite, 0, 0, .457, .338, .338, .108);
-    head(glow, ice, 0, 0, .514, .163, .163, .033);
-    head(glow, amber, 0, .485, -.192, .128, .093, .044);
+    head(box, steel, .32, v, -.115, .156, h - .12, .093);
+    head(box, saffron, 0, .91, 0, .31, .13, .46);
+    head(glow, ice, 0, .72, .226, .09, .16, .036);
+    head(glow, amber, 0, .72, -.226, .09, .16, .036);
   }
   arrayMast(-12, -23, .75, 10.85, 7, .74);
   arrayMast(-14, -24, .45, 8, 4, .78);
   arrayMast(21, -18, 5.16, 6.18, 1, .61);
   arrayMast(8, 24, 1.54, 14.23, 7, 1.06);
 
-  // Beyond the landing rail, a slotted reflector faces Earth's bearing.
-  // Each stave follows the same parabola. The four stays meet the feed
-  // at its focus, leaving an open sightline through the rest of the bowl.
+  // The rear station is a prime-focus paraboloid. Three shorter lower
+  // sectors leave room to swing the reflector past its elevation drive.
   const hub = new THREE.Vector3(-10, 6, 26);
-  const focus = 3.2, radius = 3.6, facets = 24;
-  const tip = hub.clone().addScaledVector(axis, focus);
-  const foot = hub.clone().addScaledVector(axis, -.48);
-
-  // Three buried shoes carry the azimuth race. Keep a clear span under
-  // the bearing, including where the near side of the ridge rises.
-  const azimuth = Math.atan2(-across.z, across.x);
-  const mount = (x, y, z) => [foot.x + across.x * x - across.z * z, y, foot.z + across.z * x + across.x * z];
-  for (let i = 0; i < 3; i++) {
-    const a = azimuth + (i + .5) * TAU / 3;
-    const dx = Math.sin(a), dz = Math.cos(a);
-    const shoeX = foot.x + 2.14 * dx, shoeZ = foot.z + 2.14 * dz;
-    box(graphite, shoeX, -.13, shoeZ, 1.07, 1.34, 1.12, 0, a);
-    box(steel, shoeX, .59, shoeZ, .95, .19, 1.02, 0, a);
-    box(shell, foot.x + 1.54 * dx, 1.07, foot.z + 1.54 * dz, .72, 1.60, .46, -.92, a);
-  }
-  rod(graphite, 1.36, mount(0, 1.37, 0), mount(0, 1.72, 0));
-  rod(brass, 1.38, mount(0, 1.70, 0), mount(0, 1.81, 0));
-  rod(lapis, 1.26, mount(0, 1.78, 0), mount(0, 2.08, 0));
-  box(steel, ...mount(0, 2.19, 0), 3.04, .32, 1.4, 0, azimuth);
-
-  // The fixed cheeks straddle the two brass shoulders of the tilt axle.
-  const rise = foot.y - 2.25;
-  for (const s of [-1, 1]) {
-    const x = 1.27 * s;
-    for (const end of [-1, 1]) {
-      box(end > 0 ? shell : steel, ...mount(x, 2.25 + rise / 2, end * .25),
-        end > 0 ? .4 : .34, Math.hypot(rise, .5), .33, -end * Math.atan2(.5, rise), azimuth);
-    }
-    rod(graphite, .37, mount(s * 1.05, foot.y, 0), mount(s * 1.52, foot.y, 0));
-    rod(brass, .19, mount(s * 1.48, foot.y, 0), mount(s * 1.58, foot.y, 0));
-    box(lapis, ...mount(x, 2.41, 0), .5, .29, 1.43, 0, azimuth);
-  }
-
-  // A pinned screw jack pushes on the crank behind the dish. The sleeve
-  // and extension share one line even if the Earth bearing changes.
-  const pin = new THREE.Vector3(...mount(0, 2.51, .32));
-  const crank = foot.clone().addScaledVector(axis, -1.52);
-  const stroke = t => pin.clone().lerp(crank, t).toArray();
-  for (const s of [-1, 1]) box(graphite, ...mount(.31 * s, 2.43, .32), .14, .49, .46, 0, azimuth);
-  rod(brass, .125, mount(-.43, pin.y, .32), mount(.43, pin.y, .32));
-  rod(lapis, .21, stroke(0), stroke(.62));
-  rod(brass, .235, stroke(.6), stroke(.65));
-  rod(aluminium, .117, stroke(.63), stroke(1));
-  rod(steel, .225, foot.toArray(), crank.toArray());
-  rod(graphite, .255, crank.clone().addScaledVector(across, -.32).toArray(), crank.clone().addScaledVector(across, .32).toArray());
-
-  // One cross-shaft carries the whole reflector between the fork cheeks.
-  // Both bronze thrust collars bear against the same steel journal.
-  const journal = x => foot.clone().addScaledVector(across, x).toArray();
-  rod(steel, .38, journal(-1.15), journal(1.15));
-  for (const side of [-1, 1]) rod(brass, .43, journal(.88 * side), journal(1.03 * side));
-
-  // The enamel flange overlaps the inner ends of the reflector staves.
-  const sleeve = (at, paint, r, start, end) => rod(paint, r,
-    at.clone().addScaledVector(axis, start).toArray(), at.clone().addScaledVector(axis, end).toArray());
-  sleeve(hub, lapis, .85, -.48, .13);
-  sleeve(hub, shell, .88, .085, .16);
-  sleeve(hub, lapis, .74, .14, .19);
-  sleeve(hub, brass, .51, .17, .245);
-  sleeve(hub, ink, .39, .22, .26);
-  sleeve(hub, steel, .26, .24, .31);
-
-  // The open horn faces the bowl. Four sockets on the insulated barrel
-  // receive the stays, with the same diamond pilot light as the relay.
-  sleeve(tip, lapis, .31, -.29, .13);
-  sleeve(tip, brass, .37, -.41, -.26);
-  sleeve(tip, ink, .28, -.43, -.38);
-  sleeve(tip, shell, .34, -.04, .2);
-  sleeve(tip, brass, .29, .18, .26);
-  sleeve(tip, ink, .23, .235, .28);
-  for (const basis of [across, up]) for (const side of [-1, 1]) {
-    const socket = tip.clone().addScaledVector(basis, .36 * side).addScaledVector(axis, -.2);
-    const along = basis === across;
-    box(shell, socket.x, socket.y, socket.z, along ? .28 : .15, along ? .15 : .28, .23, pointing);
-  }
-  const diode = tip.clone().addScaledVector(axis, .285);
-  const diamond = new THREE.Quaternion().setFromAxisAngle(axis, TAU / 8).multiply(pointing);
-  glow(ice, diode.x, diode.y, diode.z, .205, .205, .055, diamond);
-
-  const angle = TAU / facets, pitch = 2 * Math.tan(angle / 2);
-  const radii = [.75, 1.17, 1.78, 2.56, radius - .095];
+  const focus = 3.92, radius = 4.32, sectors = 20;
   const sag = r => r * r / (4 * focus);
-  const frame = new THREE.Matrix4(), rotation = new THREE.Quaternion();
-  const out = new THREE.Vector3(), tangent = new THREE.Vector3();
-  const radial = new THREE.Vector3(), normal = new THREE.Vector3();
-  function orient(a) {
-    out.copy(across).multiplyScalar(Math.cos(a)).addScaledVector(up, Math.sin(a));
-    tangent.crossVectors(axis, out);
-  }
-  const surface = r => hub.clone().addScaledVector(out, r).addScaledVector(axis, sag(r));
-  function rim(colour, r, h, width, depth) {
-    const centre = hub.clone().addScaledVector(out, r).addScaledVector(axis, sag(radius) + h);
-    rotation.setFromRotationMatrix(frame.makeBasis(out, tangent, axis));
-    box(colour, centre.x, centre.y, centre.z, width, (r - width / 2) * pitch - .004, depth, rotation);
-  }
-  for (let i = 0; i < facets; i++) {
-    const a = i * angle, load = i % 6 === 0, rib = i % 3 === 0;
-    orient(a);
-    // A ferrule beds each feed stay in a reinforced lapis stave.
-    if (load) {
-      const shoe = surface(radius);
-      rod(steel, .052, shoe.toArray(), tip.toArray());
-      radial.subVectors(tip, shoe).normalize();
-      normal.crossVectors(radial, tangent);
-      rotation.setFromRotationMatrix(frame.makeBasis(radial, tangent, normal));
-      shoe.addScaledVector(radial, .18);
-      box(brass, shoe.x, shoe.y, shoe.z, .36, .24, .19, rotation);
+  const dishPoint = (x, y, depth) => hub.clone().addScaledVector(across, x)
+    .addScaledVector(up, y).addScaledVector(axis, depth);
+  const shaft = (paint, r, from, to) => rod(paint, r,
+    dishPoint(0, 0, from).toArray(), dishPoint(0, 0, to).toArray());
+
+  // Bed the turntable on four piles, independent of the local slope.
+  // The broad drive pylon carries the motor, the slim one an idler.
+  const pivot = dishPoint(0, 0, -1.23);
+  const yaw = Math.atan2(-across.z, across.x);
+  const mount = (x, y, z) => [pivot.x + across.x * x - across.z * z, y,
+    pivot.z + across.z * x + across.x * z];
+  for (const side of [-1, 1]) {
+    for (const end of [-1, 1]) {
+      box(graphite, ...mount(side * 1.38, -.39, end * .98), .91, 2.68, .91, 0, yaw);
     }
-    // Seat the reflecting faces on the parabola. Each chord follows
-    // the mid-span tangent so the centre ray falls close to the focus.
-    for (let j = 1; j < radii.length; j++) {
-      const r0 = radii[j - 1], r1 = radii[j];
-      const p = surface(r0), q = surface(r1);
-      const length = radial.subVectors(q, p).length();
-      normal.crossVectors(radial.normalize(), tangent);
-      rotation.setFromRotationMatrix(frame.makeBasis(radial, tangent, normal));
-      const centre = p.lerp(q, .5).addScaledVector(normal, -.048);
-      box(rib ? lapis : shell, centre.x, centre.y, centre.z, length, r0 * pitch * (rib ? .84 : .95), .096, rotation);
-      if (load) {
-        centre.addScaledVector(normal, .065);
-        box(aluminium, centre.x, centre.y, centre.z, length, .036 + r0 * .026, .042, rotation);
+    box(steel, ...mount(side * 1.38, 1.03, 0), .94, .26, 3.04, 0, yaw);
+  }
+  box(graphite, ...mount(0, 1.26, 0), 3.76, .25, 2.89, 0, yaw);
+  rod(aluminium, 1.51, mount(0, 1.38, 0), mount(0, 1.56, 0));
+  box(ink, ...mount(0, 1.74, 0), 4.14, .4, 1.94, 0, yaw);
+  const height = pivot.y - 1.88;
+  for (const side of [-1, 1]) {
+    const x = side * 1.61, width = side === 1 ? .81 : .49;
+    box(shell, ...mount(x, 1.88 + height / 2, -.29),
+      width, Math.hypot(height, .58), .87, Math.atan2(.58, height), yaw);
+    box(steel, ...mount(x, 1.88 + height / 2, .34),
+      width * .66, Math.hypot(height, .68), .29, -Math.atan2(.68, height), yaw);
+    rod(graphite, .55, mount(x - width * .56, pivot.y, 0), mount(x + width * .56, pivot.y, 0));
+  }
+  rod(steel, .32, mount(-1.92, pivot.y, 0), mount(2.23, pivot.y, 0));
+  rod(saffron, .39, mount(2.05, pivot.y, 0), mount(2.27, pivot.y, 0));
+  box(graphite, ...mount(2.07, pivot.y - .82, -.2), .45, 1.16, .73, 0, yaw);
+  box(aluminium, ...mount(2.32, pivot.y - .86, -.2), .09, .92, .67, 0, yaw);
+
+  // Black flared throat around the recessed vertex. The back of this
+  // drum takes the tilt shaft and the roots of the reflector stiffeners.
+  shaft(graphite, 1.16, -1.58, -.32);
+  shaft(ink, 1.27, -.43, -.25);
+  const angle = TAU / sectors, span = 2 * Math.tan(angle / 2);
+  const frame = new THREE.Matrix4(), q = new THREE.Quaternion();
+  for (let i = 0; i < sectors; i++) {
+    const a = i * angle, short = i >= 14 && i <= 16;
+    const out = across.clone().multiplyScalar(Math.cos(a)).addScaledVector(up, Math.sin(a));
+    const tangent = new THREE.Vector3().crossVectors(axis, out);
+    const point = (r, depth) => hub.clone().addScaledVector(out, r).addScaledVector(axis, depth);
+
+    // Use the actual chord slope for each folded sheet. A strip of sky
+    // through the outer course is bounded by two webs and a solid lip.
+    function sheet(paint, r0, r1, gauge, width, offset = 0, z0 = sag(r0), z1 = sag(r1)) {
+      const start = point(r0, z0), end = point(r1, z1);
+      const radial = end.clone().sub(start).normalize();
+      const normal = new THREE.Vector3().crossVectors(radial, tangent);
+      const centre = start.clone().lerp(end, .5).addScaledVector(tangent, offset)
+        .addScaledVector(normal, -gauge / 2);
+      q.setFromRotationMatrix(frame.makeBasis(radial, tangent, normal));
+      box(paint, ...centre.toArray(), start.distanceTo(end) + .012, width, gauge, q);
+    }
+    sheet(ink, 1.15, 1.79, .18, 1.32 * span, 0, -.31, sag(1.79));
+    sheet(aluminium, 1.77, 2.48, .104, 1.84 * span);
+    sheet(shell, 2.48, 3.17, .107, 2.51 * span);
+    if (!short) {
+      for (const side of [-1, 1]) sheet(aluminium, 3.17, 3.91, .1, .36, side * .311);
+      sheet(i === 12 ? steel : shell, 3.91, radius, .14, 3.93 * span);
+    }
+    const edge = short ? 3.17 : radius;
+    sheet(short ? steel : aluminium, edge - .09, edge, .29, (edge - .1) * span,
+      0, sag(edge - .09) + .021, sag(edge) + .021);
+    if (i % 2 === 0 || i === 15) {
+      sheet(graphite, .94, edge - .04, .21, .125, 0, -1.18, sag(edge) - .19);
+    }
+
+    // Two tension stays and one rigid service boom converge on the
+    // receiver. The boom carries the waveguide from the short sill.
+    if (i === 2 || i === 8 || i === 15) {
+      const start = point(edge - .07, sag(edge) - .04);
+      const end = point(.23, focus + .33);
+      const along = end.clone().sub(start).normalize();
+      q.setFromRotationMatrix(frame.makeBasis(along, tangent,
+        new THREE.Vector3().crossVectors(along, tangent)));
+      const boom = i === 15;
+      box(boom ? shell : steel, ...start.clone().lerp(end, .5).toArray(),
+        start.distanceTo(end) + .1, boom ? .23 : .074, boom ? .19 : .083, q);
+      if (boom) {
+        const shift = tangent.clone().multiplyScalar(.143);
+        rod(steel, .055, start.add(shift).toArray(), end.add(shift).toArray());
       }
     }
-    // Stagger the lip by half a pitch to bridge every shoulder joint.
-    rim(lapis, radius - .065, -.052, .185, .19);
-    orient(a + angle / 2);
-    rim(brass, radius - .006, .062, .082, .046);
   }
+
+  // The horn mouth is at the focus. An insulated offset electronics
+  // pack rests on its back, with a single deck-facing pilot light.
+  shaft(steel, .38, focus, focus + .17);
+  shaft(ink, .32, focus - .012, focus + .08);
+  shaft(graphite, .29, focus + .15, focus + .74);
+  box(shell, ...dishPoint(.21, .04, focus + .61).toArray(), .63, .48, .41, pointing);
+  box(steel, ...dishPoint(.23, .04, focus + .83).toArray(), .51, .38, .06, pointing);
+  glow(ice, ...dishPoint(.33, .08, focus + .87).toArray(), .13, .054, .031, pointing);
 }
 
 function consoles(kit, stagesLit, channels) {
-  const { box, casing, cylinder, glow, window, signal, label, rod } = kit;
-  const lapis = 0x183554, gold = 0xefba71;
-
-  // Tangent plates reproduce the two chart marks with the same instanced
-  // metal and service-light batches as the cabinets. The insets are separate
-  // lengths so the edges meet, but the illuminated segments stay distinct.
-  function arc(cx, cy, z, radius, centre, span, count, baseWidth, lamp, tipWidth = baseWidth) {
-    const step = span / count;
-    const pitch = 2 * radius * Math.tan(step / 2);
-    for (let n = 0; n < count; n++) {
-      const a = centre + (n + .5) * step - span / 2;
-      const x = cx + radius * Math.cos(a), y = cy + radius * Math.sin(a);
-      const turn = a + Math.PI / 2;
-      // Both receiver horns bear on the low end. Taper toward the sky
-      // regardless of winding, keeping the key bow at constant section.
-      const width = THREE.MathUtils.lerp(baseWidth, tipWidth, .5 + .5 * Math.sin(a) / Math.SQRT1_2);
-      box(tipWidth === baseWidth ? gold : shell, x, y, z,
-        pitch * (1 + width / (2 * radius)), width, .26, 0, 0, turn);
-      box(lapis, x, y, z + .14, pitch * .96, width * .61, .03, 0, 0, turn);
-      signal(lamp, x, y, z + .161, pitch * .77, width * .24, .02, 0, 0, turn);
-    }
-  }
-
+  const { box, casing, cylinder, glow, window, signal, label } = kit;
   for (const [i, name] of ['01 RELAY', '02 WITNESS', '03 VESPER'].entries()) {
     const x = [-8, 8, 0][i], z = i === 2 ? -9 : 2;
     const lamp = stagesLit[i];
+    // Keep the feet aligned with the deck anchors. Only the core needs
+    // a clear front cavity for the full travel of its removable battery.
     casing(ink, x, .09, z, 3.24, .17, 2.12);
-    casing(steel, x, .20, z, 3.12, .11, 2.00);
-    // The core needs a full-depth socket behind the removable pack.
-    if (i === 2) casing(graphite, x, .99, z - .555, 2.94, 1.56, .68);
-    else casing(graphite, x, .99, z - .27, 2.94, 1.56, 1.25);
+    casing(steel, x, .20, z, 3.12, .11, 2);
     for (const s of [-1, 1]) {
-      const px = x + s * 1.28;
-      casing(i === 2 ? saffron : lapis, px, 1.21, z + .12, .38, 2.09, 1.13);
-      cylinder(steel, x + s * 1.49, 1.16, z - .58, .095, 2.3);
-      // Recess the live strip between the two projecting stiles. The upper
-      // and lower bands carry the strain back to the rear post in profile.
-      box(gold, px + s * .126, 1.07, z + .696, .041, 1.54, .071);
-      box(i === 2 ? lapis : brass, px - s * .126, 1.07, z + .696, .041, 1.54, .071);
-      box(ink, px, 1.185, z + .688, .158, 1.032, .025);
-      signal(lamp, px, 1.185, z + .706, .074, .928, .023);
-      box(ink, px, .51, z + .693, .24, .25, .035);
-      box(aluminium, px, .51, z + .717, .097, .097, .023, 0, 0, Math.PI / 4);
-      box(ink, px, .51, z + .73, .047, .047, .009, 0, 0, Math.PI / 4);
-      box(ink, x + s * 1.476, 1.015, z + .088, .04, 1.22, .993);
-      for (const end of [-1, 1]) {
-        const y = 1.015 + end * .612;
-        box(i === 2 ? lapis : brass, px, y, z + .1, .404, .076, 1.15);
-        box(steel, x + s * 1.505, y, z + .469, .106, .135, .264);
-        box(shell, x + s * 1.517, 1.015 + end * .306, z + .057,
-          .066, Math.hypot(.612, .864), .106, end * Math.atan2(.864, .612));
-      }
-      cylinder(brass, x + s * 1.518, 1.015, z - .375, .123, .096, 0, Math.PI / 2);
-      box(lapis, x + s * 1.572, 1.015, z - .375, .02, .108, .108, Math.PI / 4);
+      cylinder(steel, x + s * 1.49, .168, z - .58, .095, .316);
     }
-    // Cable risers flank a louvred return. From the rear the cabinet still
-    // has a serviceable face, clear of the pilot's path behind the rack.
-    box(ink, x, .99, z - .917, 2.23, 1.26, .08);
+    if (i === 2) casing(graphite, x, 1.045, z - .59, 3.02, 1.628, .63);
+    else casing(graphite, x, 1.04, z - .258, 2.346, 1.658, 1.31);
+    // A removable rear panel seals the return plenum. Offset the intake
+    // to leave room for a service hatch on the drive side.
+    const hand = i === 1 ? -1 : 1;
+    casing(ink, x, 1.07, z - .919, 2.81, 1.634, .154);
+    box(i === 0 ? shell : aluminium, x + hand * .451, 1.072, z - .992, 1.747, 1.464, .111);
+    box(graphite, x - hand * .884, 1.072, z - .992, .799, 1.464, .111);
+    for (let j = 0; j < 7; j++) {
+      box(steel, x - hand * .884, .658 + j * .138, z - 1.069, .662, .062, .108, -.38);
+    }
     for (const s of [-1, 1]) {
-      box(steel, x + s * 1.094, .99, z - .967, .12, 1.34, .118);
-      box(brass, x + s * 1.094, 1.424, z - 1.023, .147, .096, .043);
+      box(ink, x + hand * 1.198, 1.072 + s * .481, z - 1.068, .066, .189, .064);
     }
-    for (let j = 0; j < 6; j++) {
-      box(j === 5 ? aluminium : lapis, x, .533 + j * .184, z - .98, 2.05, .073, .163, -.43);
-    }
-    casing(graphite, x, 2.037, z + .32, 3.14, .61, .7);
-    box(shell, x, 2.055, z + .681, 2.79, .384, .033);
-    // A two-metre inscription fits the narrow portrait view at all stops.
-    const letterHeight = Math.min(.252, 1.94 * 6 / (name.length * 6 - 2));
-    label(name, x, 2.055, z + .702, letterHeight);
-    signal(lamp, x, 2.319, z + .522, 2.31, .067, .33);
-    for (const s of [-1, 1]) {
-      cylinder(aluminium, x + s * 1.46, 2.058, z + .687, .049, .043, Math.PI / 2);
-    }
+    label(name, x, 2.055, z + .702, .17, shell);
     if (i === 2) continue;
-    for (const side of [-1, 1]) {
-      box(gold, x + side * 1.46, 2.055, z + .673, .174, .386, .019);
-    }
-    box(gold, x, 2.055, z + .669, 2.83, .431, .021);
-    casing(ink, x, .61, z + .52, 2.06, .84, .47);
-    // A common housing, with an open heat sink at Relay and two
-    // individually removable memory cassettes below the Witness optics.
-    for (const side of [-1, 1]) {
-      const px = x + side * .492;
-      if (i === 0) {
-        for (let j = 0; j < 5; j++) {
-          box(j ? steel : brass, px, .414 + j * .1, z + .768,
-            .883, .038, .122, .44);
-        }
-      } else {
-        casing(lapis, px, .635, z + .768, .904, .502, .069);
-        box(side < 0 ? brass : aluminium, px, .784, z + .805, .819, .069, .023);
-        for (const end of [-1, 1]) {
-          box(steel, px + end * .324, .585, z + .864, .074, .116, .124);
-        }
-        casing(shell, px, .585, z + .941, .723, .074, .079);
-      }
-    }
-    casing(lapis, x, 1.078, z + .63, 2.19, .145, .85);
-    box(gold, x, 1.073, z + 1.055, 2.03, .036, .016);
+    casing(ink, x, .664, z + .486, 2.156, .869, .539);
+    casing(i === 0 ? graphite : aluminium, x, 1.078, z + .63, 2.19, .145, .85);
     if (i === 0) {
       // Three broad porcelain rockers in the same order as the transfer
       // panel. The centre switch stays closed to keep the pumps running.
       for (let j = -1; j <= 1; j++) {
         const px = x + j * .65, tilt = j === 1 ? -.32 : .32;
-        box(brass, px, 1.157, z + .875, .533, .035, .305);
+        box(steel, px, 1.157, z + .875, .533, .035, .305);
         box(ink, px, 1.18, z + .875, .493, .035, .268);
         const rocker = casing(shell, px, 1.218, z + .875, .434, .078, .24, tilt);
         const strip = signal(lamp, px, 1.218 + .041 * Math.cos(tilt), z + .875 + .041 * Math.sin(tilt),
@@ -1039,54 +985,12 @@ function consoles(kit, stagesLit, channels) {
           }
         }
       }
-      // The glass is inset behind a folded bronze lip. Inner rails cast
-      // a real shadow across the top of the waveform at grazing incidence.
-      for (const s of [-1, 1]) {
-        box(steel, x + s * .996, 1.456, z + .548, .078, .539, .101);
-        box(gold, x, 1.456 + s * .251, z + .549, 1.95, .03, .112);
-      }
-      window(0x0c3246, x, 1.456, z + .47, 2.10, .55, .15);
-      for (let j = -2; j <= 2; j++) {
-        box(brass, x + j * .468, 1.446, z + .545, .008, .48, .004);
-      }
-      // Connect adjacent samples to keep the two traces continuous at arm's length.
-      const sample = t => Math.sin(t * TAU * 6) * (.02 + Math.sin(t * Math.PI * 4) ** 8 * .071);
-      const count = 80, step = 1.87 / count;
-      for (let j = 0; j < count; j++) {
-        const a = sample(j / count), b = sample((j + 1) / count);
-        const px = x + (j + .5 - count / 2) * step;
-        const centre = (a + b) / 2, rise = b - a;
-        glow(ice, px, 1.55 + centre, z + .558, Math.hypot(step, rise) + .004, .011, .012,
-          0, 0, Math.atan2(rise, step));
-        signal(lamp, px, 1.34 - centre * .67, z + .558, Math.hypot(step, .67 * rise) + .004, .014, .012,
-          0, 0, Math.atan2(-.67 * rise, step));
-      }
-      // Each receiver wing is held by its lower horn. Leave the upper gap
-      // clear so the paired arcs read against the sky from the arrival pad.
-      const mast = z - .28;
-      cylinder(brass, x, 2.67, mast, .156, 1.96);
-      cylinder(lapis, x, 2.57, mast, .267, .34);
-      cylinder(gold, x, 2.76, mast, .227, .052);
-      for (const s of [-1, 1]) {
-        const angle = s < 0 ? Math.PI : 0;
-        arc(x, 3.72, mast, 1.34, angle, Math.PI / 2, 12, .244, lamp, .121);
-        arc(x, 3.72, mast, .82, angle, Math.PI / 2, 8, .185, lamp, .099);
-        const foot = x + s * .98;
-        rod(lapis, .084, [foot, 1.61, mast], [foot, 2.83, mast]);
-        rod(steel, .053, [foot, 2.58, mast], [x + s * .59, 3.16, mast]);
-        cylinder(brass, foot, 2.58, mast, .131, .282, Math.PI / 2);
-        cylinder(lapis, foot, 2.58, mast + .143, .079, .026, Math.PI / 2);
-      }
-      cylinder(gold, x, 3.72, mast, .289, .46, Math.PI / 2);
-      cylinder(ink, x, 3.72, mast + .237, .216, .06, Math.PI / 2);
-      signal(lamp, x, 3.72, mast + .28, .193, .193, .054, 0, 0, Math.PI / 4);
     } else {
       // Two independent optical readers. The coloured seals retract
       // together only after the two local records have been verified.
       for (const s of [-1, 1]) {
-        const px = x + s * .535, port = px + s * .241, readout = px - s * .207;
-        const frame = s < 0 ? brass : steel, tint = s < 0 ? amber : ice;
-        casing(frame, px, 1.469, z + .505, 1.015, .55, .315);
+        const px = x + s * .535, readout = px - s * .207;
+        const frame = s < 0 ? graphite : steel, tint = s < 0 ? amber : ice;
         window(ink, readout, 1.486, z + .666, .44, .306, .038);
         for (let j = 0; j < 5; j++) {
           const channel = j % 3;
@@ -1094,20 +998,6 @@ function consoles(kit, stagesLit, channels) {
           signal(channels[channel], readout - .16 + .08 * j, 1.487, z + .689, .044, height, .017);
         }
         glow(tint, readout, 1.286, z + .666, .355, .027, .014);
-        // The barrel, retaining ring, pupil and offset reflection occupy
-        // different planes, so walking sideways reveals the throat.
-        cylinder(ink, port, 1.469, z + .692, .224, .116, Math.PI / 2);
-        cylinder(s < 0 ? gold : aluminium, port, 1.469, z + .745, .19, .068, Math.PI / 2);
-        cylinder(lapis, port, 1.469, z + .775, .162, .048, Math.PI / 2);
-        cylinder(ink, port, 1.469, z + .799, .123, .02, Math.PI / 2);
-        cylinder(s < 0 ? 0x734528 : 0x17667c, port, 1.469, z + .81, .088, .008, Math.PI / 2);
-        for (let i = 0; i < 4; i++) {
-          const a = Math.PI / 4 + i * Math.PI / 2;
-          box(steel, port + .197 * Math.cos(a), 1.469 + .197 * Math.sin(a), z + .779,
-            .055, .037, .047, 0, 0, a);
-        }
-        glow(tint, port, 1.469, z + .818, .089, .089, .018, 0, 0, Math.PI / 4);
-        glow(ice, port - .055, 1.536, z + .817, .041, .012, .009, 0, 0, .51);
         for (const edge of [-1, 1]) {
           box(aluminium, px + edge * .376, 1.174, z + .877, .037, .065, .305);
         }
@@ -1119,121 +1009,63 @@ function consoles(kit, stagesLit, channels) {
             px, part.matrix.elements[13], z + .805) };
         }
       }
-      // A hollow key bow crowns the left recorder. Its two teeth sit
-      // above the right recorder, mirroring the angle of the map mark.
-      const spine = z - .24, tilt = -Math.PI / 4;
-      cylinder(steel, x - .61, 2.50, spine, .111, 1.62);
-      cylinder(steel, x + .89, 2.10, spine, .111, .81);
-      arc(x - .61, 3.93, spine, .65, 0, TAU, 24, .243, lamp);
-      box(gold, x + .35, 2.97, spine, 1.72, .244, .26, 0, 0, tilt);
-      box(lapis, x + .35, 2.97, spine + .14, 1.59, .147, .03, 0, 0, tilt);
-      signal(lamp, x + .35, 2.97, spine + .161, 1.48, .052, .02, 0, 0, tilt);
-      for (const [offset, length] of [[.38, .61], [.87, .44]]) {
-        const tooth = (length / 2 + .06) * Math.SQRT1_2;
-        box(gold, x + offset + tooth, 3.32 - offset + tooth, spine,
-          .216, length, .24, 0, 0, tilt);
-      }
     }
   }
 }
 
 function coreHousing(kit, live, latch) {
-  const { box, cylinder, casing, rod, glow, signal } = kit;
-  const lapis = 0x153451, gilt = 0xffce7c;
-  // The split antenna behind the iris frames the core from the arrival pad.
-  // Keep its upper right quadrant open so Earth stays clear of the machinery.
-  for (const side of [-1, 1]) {
-    const x = side * 1.38;
-    casing(lapis, x, 3.08, -9.46, .49, 5.83, .96);
-    box(gilt, x + side * .224, 4.11, -8.951, .038, 3.53, .08);
-    // The fork carries the dial by its casing. Leave the centre of each
-    // gusset open and keep the steel bearings behind the brass bezel.
-    for (const end of [-1, 1]) {
-      const slope = -side * end * Math.atan2(.57, .485);
-      const y = 3.82 + end * 1.434;
-      box(steel, side * .977, y, -9.251, .217, .8, .637, 0, 0, slope);
-      box(shell, side * .977, y, -8.947, .114, .78, .087, 0, 0, slope);
+  const { box, cylinder, casing, rod, signal } = kit;
+
+  // The port end of the hoop pivots higher than the return end. Each
+  // sweeping brace lands on a pair of piles just outside the deck.
+  for (const s of [-1, 1]) {
+    const port = s < 0;
+    const bearing = port ? [-8.326, 7.06, -20] : [7.916, 5.04, -20];
+    const knee = port ? [-7.44, 3.91, -20] : [6.93, 3.01, -20];
+    rod(graphite, .256, [s * 6, -.8, -20], bearing);
+    rod(steel, .148, [s * 2.7, -.8, -20], knee);
+    for (const x of [2.7, 6]) {
+      cylinder(graphite, s * x, -.048, -20, .614, 1.076);
+      cylinder(aluminium, s * x, .418, -20, .638, .104);
     }
-    for (let j = 0; j < 8; j++) {
-      const y = 2.35 + j * .46;
-      box(j % 3 ? graphite : brass, x, y, -9.10, .396, .345, .46);
-      box(ink, x, y, -8.87, .228, .265, .051);
-      signal(live, x, y, -8.84, .072, .176, .032);
-    }
-    box(steel, x, 5.926, -9.46, .561, .137, 1.048);
-    box(shell, x, 6.018, -9.56, .368, .129, .598);
-    cylinder(aluminium, x, 6.14, -9.56, .09, 1.4);
-    cylinder(brass, x, 6.76, -9.56, .16, .17);
-    glow(amber, x, 6.94, -9.56, .064, .18, .064);
-    for (let j = 0; j < 19; j++) {
-      const a = side * (.46 + j * .117), r = 5.38;
-      const dx = Math.sin(a), dy = Math.cos(a);
-      box(j % 4 ? lapis : brass, r * dx, 4.85 + r * dy, -20.25,
-        .598, .72, 1.6, 0, 0, -a);
-      box(gilt, 5.664 * dx, 4.85 + 5.664 * dy, -19.43,
-        .653, .064, .07, 0, 0, -a);
-      signal(live, 5.17 * dx, 4.85 + 5.17 * dy, -19.437, .42, .091, .054, 0, 0, -a);
-      if (j % 3 === 0) {
-        box(shell, r * dx, 4.85 + r * dy, -20.25, .13, .86, 1.73, 0, 0, -a);
-      }
-    }
-    rod(steel, .3, [side * 6, -.8, -20], [side * 4.79, 6.8, -20]);
-    rod(graphite, .46, [side * 2.7, -.8, -20], [side * 5.1, 5.2, -20]);
+    cylinder(ink, bearing[0], bearing[1], -20.11, .49, 1.322, Math.PI / 2);
+    cylinder(steel, bearing[0], bearing[1], -19.448, .348, .153, Math.PI / 2);
+    cylinder(graphite, bearing[0], bearing[1], -19.351, .211, .085, Math.PI / 2);
+    casing(shell, s * 1.28, 1.244, -9.534, .418, 2.113, .838);
   }
-  cylinder(ink, 0, 3.82, -9.311, 1.50, 1.22, Math.PI / 2);
-  cylinder(brass, 0, 3.82, -8.702, 1.465, .17, Math.PI / 2);
-  cylinder(lapis, 0, 3.82, -8.589, 1.43, .14, Math.PI / 2);
-  cylinder(ink, 0, 3.82, -8.484, 1.12, .13, Math.PI / 2);
-  // Twelve divisions per leaf. The long index points to its pivot and
-  // interrupts the power band, leaving eight readable arcs at a distance.
-  for (let j = 0; j < 96; j++) {
-    const a = TAU * j / 96, x = Math.sin(a), y = Math.cos(a);
-    const major = j % 12 === 0;
-    const length = major ? .153 : j % 3 ? .051 : .098;
-    const r = 1.315 - length / 2;
-    box(major ? gilt : stripe, r * x, 3.82 + r * y, -8.255,
-      major ? .042 : .016, length, .019, 0, 0, -a);
-    if (major) {
-      box(gilt, 1.088 * x, 3.82 + 1.088 * y, -8.247, .081, .081, .038, 0, 0, Math.PI / 4 - a);
-      cylinder(ink, 1.088 * x, 3.82 + 1.088 * y, -8.226, .019, .012, Math.PI / 2);
-    } else if (j % 2) {
-      signal(live, 1.088 * x, 3.82 + 1.088 * y, -8.254, .111, .036, .017, 0, 0, -a);
-    }
-  }
-  // The socket is hollow. The backplane meets the pack at full insertion
-  // and the sill clears the lowest rear corner as the handle tips up.
+
+  // The closed back of the pressure vessel ends immediately behind the
+  // optical glass. Leave the well and the moving shutter volume empty.
+  cylinder(ink, 0, 3.82, -9.191, 1.473, 1.318, Math.PI / 2);
+  cylinder(graphite, 0, 3.82, -9.863, 1.348, .125, Math.PI / 2);
+
+  // The socket is hollow. The rolled front lip sits below the rear
+  // corner of the pack as it tips. Leave the tray clear between skids.
   box(ink, 0, 1.016, -9.2, 1.85, 1.4, .04);
-  box(graphite, 0, .313, -8.915, 2.13, .14, .69);
-  // The sloped shoe continues the sill onto the plinth. Its raised
-  // shoulders sit outside the swept volume of the pack and handgrip.
-  box(lapis, 0, .268, -8.285, 2.13, .095, .592, .12);
-  box(steel, 0, .24, -8.002, 2.21, .089, .073);
-  box(brass, 0, .274, -7.965, 1.686, .023, .022);
-  for (let j = -3; j <= 3; j++) {
-    box(ink, j * .194, .316, -8.274, .105, .014, .288, .12);
-  }
+  box(graphite, 0, .306, -8.699, 2.17, .118, 1.108);
+  box(steel, 0, .295, -8.09, 2.17, .097, .14, .18);
+  box(ink, 0, .261, -8.012, 2.17, .105, .046);
+
   const pitch = Math.atan2(drop, travel), run = Math.hypot(drop, travel);
   const cos = Math.cos(pitch), sin = Math.sin(pitch);
   for (const s of [-1, 1]) {
-    // Two clamp blocks pin the front edge to the existing mounting plate.
-    box(graphite, s * .968, .372, -8.365, .206, .2, .481);
-    box(shell, s * .968, .461, -8.394, .179, .065, .487, .453);
-    box(brass, s * .968, .345, -8.127, .173, .097, .061);
-    box(lapis, s * .968, .346, -8.091, .064, .064, .023, 0, 0, Math.PI / 4);
-    box(graphite, s * 1.012, .99, -8.93, .224, 1.52, .69);
-    box(ink, s * .993, 1.073, -8.561, .155, .919, .071);
-    signal(latch, s * .993, 1.073, -8.524, .061, .77, .026);
-    // The two lips of each channel straddle the axle, with a stop just
-    // beyond its travel. Measure both offsets in the slide's local frame.
+    // Back the entire length of each channel, including the lower stop.
+    // The indicator faces sit just proud of the machined socket boots.
+    box(graphite, s * .995, .968, -8.849, .18, 1.24, .788);
+    box(ink, s * .994, .831, -8.422, .176, .377, .103);
+    signal(latch, s * 1.01, 1.27, -8.3, .052, .286, .014);
+
+    // The 92 mm roller runs in a 98 mm slot. Measure both lips and the
+    // stop along the same incline as the axle, leaving 3 mm per side.
     for (const offset of [-.071, .071]) {
-      box(offset > 0 ? shell : steel, s * .861, packY - drop / 2 + cos * offset,
+      box(offset > 0 ? steel : aluminium, s * .861, packY - drop / 2 + cos * offset,
         packZ + travel / 2 + sin * offset, .094, .044, run + .128, pitch);
     }
-    box(brass, s * .861, packY - drop - sin * .074,
+    box(graphite, s * .861, packY - drop - sin * .074,
       packZ + travel + cos * .074, .102, .19, .032, pitch);
-    // Contacts sit behind the fitted cover, emerging as the drawer drops.
+
     for (const x of [.32, .58]) {
-      cylinder(brass, x * s, 1.385, -9.1775, .071, .005, Math.PI / 2);
+      cylinder(steel, x * s, 1.385, -9.1775, .071, .005, Math.PI / 2);
       signal(live, x * s, 1.385, -9.1735, .079, .032, .003);
     }
   }
@@ -1244,33 +1076,30 @@ function batteryDrawer(root, latch, live, finishMaterial) {
   drawer.name = 'Vesper removable battery';
   root.add(drawer);
   const { box, casing, cylinder, label, signal, finish } = fabrication(drawer, finishMaterial);
-  casing(brass, 0, 0, 0, 1.58, .79, .57);
-  casing(0x12304a, 0, 0, .243, 1.50, .704, .149);
-  box(stripe, 0, .151, .323, 1.37, .244, .028);
-  label('BATTERY', .102, .15, .342, .152);
+  casing(graphite, 0, 0, -.022, 1.58, .75, .516);
+  // The enamel front is part of cartridge(). Its localized cover sits
+  // over the same stencil, so both travel with the handle and lamp bank.
+  label('BATTERY', .102, .15, .342, .118, ink);
   // Repeat the battery terminal and lightning cut from the map on the
   // nameplate. This stays readable after the latch lights go dark.
   box(ink, -.55, .14, .342, .128, .156, .012);
   box(ink, -.55, .227, .342, .056, .025, .012);
-  box(stripe, -.55, .103, .349, .128, .012, .006);
+  box(shell, -.55, .103, .349, .128, .012, .006);
   for (const side of [-1, 1]) {
-    box(stripe, -.55 + side * .007, .158 - side * .018, .349,
+    box(shell, -.55 + side * .007, .158 - side * .018, .349,
       .022, .063, .006, 0, 0, -.627);
   }
-  box(stripe, -.55, .158, .349, .053, .019, .006);
+  box(shell, -.55, .158, .349, .053, .019, .006);
   const gripZ = .51;
   for (const s of [-1, 1]) {
     cylinder(steel, s * .80, 0, 0, .105, .026, 0, Math.PI / 2);
     cylinder(aluminium, s * .847, 0, 0, .046, .1, 0, Math.PI / 2);
-    // Stand the grip clear of the face so a gloved hand fits behind it.
-    box(shell, s * .477, -.118, .41, .138, .201, .21);
-    cylinder(brass, s * .477, -.115, gripZ, .102, .145, 0, Math.PI / 2);
+    cylinder(aluminium, s * .378, -.115, gripZ, .047, .132, 0, Math.PI / 2);
+    cylinder(graphite, s * .339, -.115, gripZ, .068, .033, 0, Math.PI / 2);
     signal(latch, .666 * s, -.11, .326, .062, .27, .044);
-    for (const x of [.314, .365]) {
-      cylinder(stripe, s * x, -.115, gripZ, .078, .025, 0, Math.PI / 2);
-    }
   }
-  cylinder(ink, 0, -.115, gripZ, .073, .84, 0, Math.PI / 2);
+  // Leave 11 cm behind the overmould for the knuckles of a pressure glove.
+  cylinder(ink, 0, -.115, gripZ, .056, .66, 0, Math.PI / 2);
   signal(latch, 0, -.115, gripZ + .059, .55, .059, .047);
   for (let j = 0; j < 5; j++) {
     signal(live, -.194 + .097 * j, -.25, .329, .069, .045, .045);
@@ -1284,15 +1113,14 @@ function aperture(root, live, pupil) {
   lens.name = 'Vesper lens';
   lens.position.set(0, 3.82, -8.396);
   root.add(lens);
-  // Turn the guard out of a single profile. The raised brass lips catch
-  // grazing light while the broad lapis face hides the opening leaf tips.
-  const gold = 0xf4bd72, lapis = 0x12304a;
+  // Turn the shoulder down into a blackened dish. Only the final cut at
+  // the bore exposes bare metal. Its inward slope picks up the low sun.
   const profile = [
-    [1.405, -.266, brass], [1.405, -.04, brass], [1.38, .019, gold],
-    [1.337, .019, gold], [1.324, .012, lapis], [1.179, .012, lapis],
-    [1.166, .025, gold], [1.15, .025, gold], [1.136, .012, ink],
-    [1.035, .012, ink], [1.019, .031, gold], [.976, .031, gold],
-    [.93, .009, brass], [.93, -.006, ink],
+    [1.405, -.266, ink], [1.405, 0, ink], [1.395, .012, ink],
+    [1.355, .027, graphite], [1.302, .031, graphite], [1.239, .031, graphite],
+    [1.037, .018, ink], [.954, .018, ink],
+    [.95, .017, steel], [.937, .009, aluminium], [.93, .005, steel],
+    [.93, -.006, ink],
   ];
   const turned = new THREE.LatheGeometry(profile.map(([r, depth]) => new THREE.Vector2(r, depth)), 96);
   const colors = new Float32Array(turned.attributes.position.count * 3);
@@ -1303,7 +1131,7 @@ function aperture(root, live, pupil) {
   turned.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   turned.rotateX(Math.PI / 2);
   const bezel = new THREE.Mesh(turned,
-    new THREE.MeshStandardMaterial({ vertexColors: true, metalness: .53, roughness: .34 }));
+    new THREE.MeshStandardMaterial({ vertexColors: true, metalness: .63, roughness: .29 }));
   bezel.name = 'Vesper bezel';
   bezel.position.set(0, 3.82, -8.275);
   root.add(bezel);
@@ -1315,25 +1143,31 @@ function aperture(root, live, pupil) {
 
   // Each 5 mm slot holds a 3 mm leaf with a 1 mm raised star and a
   // millimetre of clearance to the next leaf throughout its sweep.
-  const leafPitch = .005, leafDepth = .003;
+  const leafPitch = .005, leafDepth = .003, halfSpan = .459;
   const shape = new THREE.Shape();
   shape.moveTo(-.88, 0);
-  shape.lineTo(.12, -.459);
+  shape.lineTo(.12, -halfSpan);
   shape.lineTo(.23, 0);
-  shape.lineTo(.12, .459);
+  shape.lineTo(.12, halfSpan);
   shape.closePath();
   const leaf = new THREE.ExtrudeGeometry(shape, { steps: 1, depth: leafDepth, bevelEnabled: false });
+  // The positive-Y shoulder slides beneath the next leaf. Shade the lap
+  // in local space so the brushed faces stay distinct as they rotate.
+  const { position, normal } = leaf.attributes;
+  const shade = new Float32Array(position.count * 3);
+  for (let i = 0; i < position.count; i++) {
+    const value = normal.getZ(i) > 0 ? .62 - .38 * position.getY(i) / halfSpan : .12;
+    shade.fill(value, i * 3, i * 3 + 3);
+  }
+  leaf.setAttribute('color', new THREE.BufferAttribute(shade, 3));
   const shutters = new THREE.InstancedMesh(leaf,
-    new THREE.MeshStandardMaterial({ metalness: .48, roughness: .43 }), 8);
+    new THREE.MeshStandardMaterial({ color: steel, vertexColors: true, metalness: .61, roughness: .46 }), 8);
   shutters.name = 'Vesper aperture';
   const pivot = new THREE.Object3D();
   shutters.position.set(0, 3.82, -8.337);
-  for (let i = 0; i < 8; i++) {
-    shutters.setColorAt(i, new THREE.Color(i % 2 ? 0x345675 : lapis));
-  }
   shutters.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1.38);
   root.add(shutters);
-  // Each leaf carries one hollow brass point. Keep its shoulders just
+  // Each leaf carries one hollow silver point. Keep its shoulders just
   // inside the next leaf's projected edge from the extraction camera.
   const petal = new THREE.Shape();
   petal.moveTo(-.75, 0);
@@ -1349,7 +1183,7 @@ function aperture(root, live, pupil) {
   slot.closePath();
   petal.holes.push(slot);
   const engraving = new THREE.InstancedMesh(new THREE.ShapeGeometry(petal).translate(0, 0, leafDepth + .001),
-    new THREE.MeshStandardMaterial({ color: gold, metalness: .41, roughness: .33 }), 8);
+    new THREE.MeshStandardMaterial({ color: aluminium, metalness: .39, roughness: .42 }), 8);
   engraving.name = 'Vesper shutdown star';
   engraving.position.copy(shutters.position);
   engraving.boundingSphere = shutters.boundingSphere.clone();
@@ -1387,7 +1221,46 @@ export function createLunarHabitat(scene) {
   // view-space position so this works on moving and instanced parts alike.
   metal.onBeforeCompile = shader => {
     finishShader.call(metal, shader);
-    shader.fragmentShader = shader.fragmentShader.replace('#include <aomap_fragment>', `
+    // Keep the relief, machining marks and encoded corner shade shared
+    // with the descent scene. The surface adds an authored finish per part.
+    const profile = 'flat varying vec3 vFinishPair;\n';
+    shader.vertexShader = 'attribute vec3 finishPair;\n' + profile +
+      shader.vertexShader.replace('#include <begin_vertex>', `
+        #include <begin_vertex>
+        vFinishPair = finishPair;
+      `);
+    shader.fragmentShader = profile + shader.fragmentShader.replace('#include <lights_physical_fragment>', `
+      // Use metres in the base frame so a boot-sized rail and a pressure
+      // housing pick up the same fine dust along their bottom edges.
+      vec3 site = cameraPosition - vViewPosition * mat3(viewMatrix);
+      vec3 worldNormal = normal * mat3(viewMatrix);
+      vec2 plane = abs(worldNormal.y) > .65 ? site.xz :
+        vec2(abs(worldNormal.x) > abs(worldNormal.z) ? site.z : site.x, site.y);
+      vec2 grain = texture2D(roughnessMap, plane * .54).rg - .5;
+      float dust = (.43 * (1. - smoothstep(.0, .35, site.y)) +
+        .048 * max(0., worldNormal.y)) * clamp(.88 + 2. * grain.x, .35, 1.5);
+      float bare = texelRoughness.a * .64;
+      float finish = mix(vFinishPair.x, .77, bare);
+      metalnessFactor = finish * (1. - dust);
+      roughnessFactor = clamp(vFinishPair.y + .55 * grain.y +
+        .13 * (texelRoughness.g - .53) + .35 * dust - .09 * bare, .21, .94);
+      float lightness = dot(diffuseColor.rgb, vec3(.25,.58,.17));
+      vec3 coat = mix(diffuseColor.rgb, vec3(lightness), .32 * (1. - bare));
+      diffuseColor.rgb = mix(coat * (1. + .63 * grain.x), vec3(.25,.239,.219), dust);
+      if (vFinishPair.z > .5) {
+        // Continue the two pools of service light down the loading ramp.
+        // The ramp faces the landing rose, along the lock's local +Z.
+        vec2 lock = vec2(${westSites[0][0].toFixed(3)}, ${westSites[0][1].toFixed(3)});
+        vec2 forward = normalize(vec2(0.,12.) - lock);
+        vec2 offset = site.xz - lock;
+        float reach = dot(offset, forward) - 2.19;
+        float across = abs(dot(offset, vec2(forward.y, -forward.x))) - 1.13;
+        float falloff = 1. / (1. + .24 * reach * reach + .79 * across * across);
+        totalEmissiveRadiance += vec3(.27,.37,.46) * falloff * max(0., worldNormal.y)
+          * (diffuseColor.rgb + .016);
+      }
+      #include <lights_physical_fragment>
+    `).replace('#include <aomap_fragment>', `
       #include <aomap_fragment>
       float footHeight = cameraPosition.y - dot(viewMatrix[1].xyz, vViewPosition);
       float bounce = mix(.70, 1., smoothstep(0., .16, footHeight));
@@ -1397,7 +1270,10 @@ export function createLunarHabitat(scene) {
   };
   const kit = fabrication(root, metal, baseShade);
   platform(root, kit, routes);
-  serverRows(kit, channels);
+  const finish = instrumentFinish();
+  const manifolds = serverManifolds(root, finish);
+  serverRows(kit, channels, manifolds);
+  manifolds.mount();
   infrastructure(kit);
   consoles(kit, routes, channels);
   coreHousing(kit, live, latch);
@@ -1407,14 +1283,17 @@ export function createLunarHabitat(scene) {
     if (lit) kit.signal(banks[bank], x, y + 4.85, z - 20.25, w, h, d, 0, 0, turn);
     else kit.box(color, x, y + 4.85, z - 20.25, w, h, d, 0, 0, turn);
   });
+  const battery = batteryDrawer(root, latch, live, metal);
+  fitInstruments(root, battery, kit, routes, live, finish);
+  const updateGlass = installGlass(root);
   const interlock = kit.finish();
+  addOutpostDetails(root, finish.normalMap);
   createLunarContact(root);
   const interiors = createLunarInteriors(root);
   const optics = createVesperLens();
-  const battery = batteryDrawer(root, latch, live, metal);
   addLunarInscriptions(root, battery);
   const close = aperture(root, optics.material, optics.pupil);
-  const trace = new THREE.Color(0x50e6ff);
+  const trace = new THREE.Color(0x62ddf7);
   const cold = new THREE.Color(0x1c3039);
   const red = new THREE.Color(0xff442b).multiplyScalar(2.8);
   const emission = { power: 1, pulse: 1 };
@@ -1450,15 +1329,17 @@ export function createLunarHabitat(scene) {
     emission.power = 1 - dark;
     emission.pulse = pulse;
     optics.update(t, emission.power, reduced);
+    updateGlass(t, index, emission.power, reduced);
     // The initial relay preview also primed the bays. Skip their fade on re-entry.
     interiors.update(t, phase, reduced || restoringShutdown);
     if (index === 2) latch.color.multiplyScalar(1.9 * pulse);
     for (let i = 0; i < 3; i++) {
-      banks[i].color.setHex(index > i && i < 2 ? 0x192a39 : 0xffc076).lerp(cold, dark);
-      if (index === i) routes[i].color.copy(trace).multiplyScalar(2.25 * pulse);
-      else routes[i].color.setHex(i < index ? 0x46978c : 0xb66b31);
+      const retired = index > i && i < 2;
+      banks[i].color.setHex(retired ? 0x242728 : 0xff8648).multiplyScalar(retired ? 1 : 3.15).lerp(cold, dark);
+      if (index === i) routes[i].color.copy(trace).multiplyScalar(1.55 * pulse);
+      else routes[i].color.setHex(i < index ? 0x568178 : 0x975c42);
       const activity = reduced ? 1 : .71 + .29 * Math.sin(t * (2.17 + i) + i * 1.47);
-      channels[i].color.setHex(i === 0 ? amber : ice).multiplyScalar(1.75 * activity).lerp(cold, dark);
+      channels[i].color.setHex(i === 0 ? amber : ice).multiplyScalar(.72 * activity).lerp(cold, dark);
     }
     return emission;
   }

@@ -63,7 +63,9 @@ function localizePage() {
 
 export function install(keys, packs) {
   const params = new URLSearchParams(location.search);
-  const code = choose(params.get('lang'), () => localStorage);
+  // Developer language checks must not change a player's saved preference.
+  const storage = () => document.body.hasAttribute('data-developer') ? sessionStorage : localStorage;
+  const code = choose(params.get('lang'), storage);
   const text = dictionary(keys, packs[code], code);
   globalThis.SimurghLanguage = Object.freeze({ code, text, tr });
   document.documentElement.lang = code;
@@ -94,7 +96,7 @@ export function install(keys, packs) {
   select.addEventListener('change', () => {
     const next = select.value;
     if (!Object.hasOwn(languages, next) || next === code) return;
-    try { localStorage.setItem(preference, next); } catch { /* Keep the URL choice. */ }
+    try { storage().setItem(preference, next); } catch { /* Keep the URL choice. */ }
     params.set('lang', next);
     location.replace('?' + params + location.hash);
   });

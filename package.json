@@ -4,7 +4,7 @@
   "private": true,
   "description": "The Last Slot, an offline first-person mystery aboard an orbital observatory and a lunar data centre",
   "scripts": {
-    "build": "node tools/build-languages.mjs && esbuild game/src/main.js --bundle --format=iife --target=es2020 --minify --legal-comments=linked --outfile=game/dist/game.js",
+    "build": "node tools/build-languages.mjs && node tools/build-game.mjs",
     "test": "node --test plan/prototype/model.test.cjs tests/*.test.cjs"
   },
   "dependencies": {

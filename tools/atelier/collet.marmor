@@ -1,0 +1,14 @@
+# Eight-finger collet. The cams rise over the blade pivots, exposing the
+# dark annular channel beneath. Bore and back stop stay concentric.
+section = [
+    (0.857,-0.124), (0.950,-0.124), (0.995,-0.073),
+    (1.000,0.031), (0.977,0.087), (0.952,0.103),
+    (0.914,0.103), (0.891,0.062), (0.875,0.062),
+    (0.857,0.030), (0.857,-0.124)
+]
+def cam(u,v) = (1 - cos(8 * atan2(v,u)))**2 * 0.25
+def relief(u,v) = 1 - 0.37 * (sqrt(u*u+v*v) - 0.857) * cam(u,v)
+collet = revolve(section, segs=80)
+  | set_position("(x*relief(x,y), y*relief(x,y), z - 0.034*cam(x,y) if z > 0.08 else z)")
+  | smooth(angle=26)
+  | mat("Pale gold",color=(0.80,0.48,0.19),metallic=0.78,roughness=0.26)

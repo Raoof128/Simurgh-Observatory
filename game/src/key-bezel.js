@@ -23,7 +23,7 @@ export function compassSeat() {
   return revolve(enamel, compass, 8, 1, 1, 0);
 }
 
-function revolve({ tooth, faces }, circle, repeats, width, height, base) {
+export function revolve({ tooth, faces }, circle, repeats, width, height, base) {
   const steps = circle.length / repeats;
   const count = tooth.length / 6;
   const position = new Float32Array(repeats * count * 3);

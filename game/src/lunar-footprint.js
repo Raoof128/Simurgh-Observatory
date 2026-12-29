@@ -7,7 +7,7 @@ import { layoutId } from './lunar-shade.js';
 const units = 256, empty = -32768;
 const falloff = [.2, .58, 1, .58, .2];
 
-const casts = mesh => mesh.isInstancedMesh && mesh.castShadow && mesh.visible;
+const casts = mesh => mesh.isMesh && mesh.castShadow && mesh.visible;
 
 // The dust and the deck share one sunlight projection. Recompute both if
 // either receiver, the sun or any of the fixed casters changed in the editor.
@@ -26,7 +26,8 @@ export function footprintLayout(base, ground, map, deck) {
   for (const mesh of base.children) {
     if (!casts(mesh)) continue;
     geometryKey(mesh.geometry);
-    keys.push(mesh.count, layoutId(mesh.matrixWorld.elements), layoutId(mesh.instanceMatrix.array));
+    keys.push(layoutId(mesh.matrixWorld.elements));
+    if (mesh.isInstancedMesh) keys.push(mesh.count, layoutId(mesh.instanceMatrix.array));
   }
   return layoutId(keys);
 }
@@ -174,9 +175,16 @@ export function castHabitat(scene, ground, map) {
   const instance = new Matrix4(), view = new Matrix4();
   base.updateWorldMatrix(true, true);
   for (const mesh of casters) {
-    for (let i = 0; i < mesh.count; i++) {
-      mesh.getMatrixAt(i, instance);
-      instance.premultiply(mesh.matrixWorld);
+    // A merged chassis already stores every part in its mesh frame.
+    // Reproject its triangles once, alongside the repeated vault panels.
+    const count = mesh.isInstancedMesh ? mesh.count : 1;
+    for (let i = 0; i < count; i++) {
+      if (mesh.isInstancedMesh) {
+        mesh.getMatrixAt(i, instance);
+        instance.premultiply(mesh.matrixWorld);
+      } else {
+        instance.copy(mesh.matrixWorld);
+      }
       raster(mesh.geometry, view.multiplyMatrices(light, instance), vertices, beam, cols, rows);
       raster(mesh.geometry, view.multiplyMatrices(floor, instance), vertices, feet, width, height);
     }

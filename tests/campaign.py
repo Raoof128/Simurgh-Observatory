@@ -401,7 +401,9 @@ def exercise(page: Page, touch: bool, voiced: bool, lang: str = "en") -> None:
     expect(flight).to_be_hidden()
     silent()
     assert not page.evaluate(
-        "Array.from(mediaProbe.active).some(clip => clip.currentSrc.includes('/lunar-'))"
+        # A release directory may also start with "lunar-". Match the audio filename.
+        "Array.from(mediaProbe.active).some(clip => "
+        "new URL(clip.currentSrc).pathname.split('/').pop().startsWith('lunar-'))"
     ), "Vesper was still speaking after shutdown"
     page.keyboard.press("Escape")
     open_view(page.locator("#journal"), "l", "log")

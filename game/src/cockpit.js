@@ -41,6 +41,18 @@ const skins = {
   sleeve: [0x0b1a45, .02, .78, CLOTH],
 };
 
+// The two trainers use the same dial and switch hardware. On the lander
+// those parts have anodised collars, steel rims and machined aluminium caps.
+const lunarSkins = {
+  ...skins,
+  fascia: [0x292d2e, .18, .64, HIDE], deck: [0x454a49, .55, .55, WORN],
+  graphite: [0x333636, .38, .54, PLAIN], roll: [0x121619, .04, .72, HIDE],
+  bronze: [0x565952, .72, .42, PLAIN], gold: [0x717676, .68, .4, PLAIN],
+  gilt: [0x979c9a, .8, .34, PLAIN], turned: [0xafb2af, .79, .37, TURNED],
+  enamel: [0xdadad1, .09, .47, PLAIN], safety: [0xc44728, .08, .56, PLAIN],
+  cuff: [0x303636, .12, .68, CLOTH], sleeve: [0xb7b9b6, .03, .78, CLOTH],
+};
+
 function vectors(points) {
   return points.map(p => p.isVector3 ? p : new THREE.Vector3(p[0], p[1], p[2] ?? 0));
 }
@@ -85,13 +97,13 @@ function outsideCabin(x, y, depth) {
 // Collect the cabin into one geometry. The eye never leaves the seat, so
 // faces that turn away from it through the whole travel of the wheel are
 // dropped before upload.
-function workshop() {
+function workshop(palette) {
   const parts = [];
   function add(skin, geometry, { rig = STILL, twin = true, shade, seam, axis } = {}) {
     if (!geometry.index) {
       geometry.setIndex(Array.from({ length: geometry.attributes.position.count }, (_, i) => i));
     }
-    parts.push({ skin: skins[skin], geometry, rig, twin, shade, seam, axis });
+    parts.push({ skin: palette[skin], geometry, rig, twin, shade, seam, axis });
   }
   function grid(skin, rows, options = {}) {
     const wide = rows[0].length, index = [];
@@ -130,7 +142,8 @@ function workshop() {
     const geometry = new THREE.ExtrudeGeometry(shape, {
       depth: thick, bevelEnabled: true, bevelSegments: 2, bevelSize: bevel, bevelThickness: bevel, bevelOffset: -bevel,
     });
-    place(geometry, (x, y, z) => sight(x, y, front - thick - bevel + z));
+    const project = options?.project ?? sight;
+    place(geometry, (x, y, z) => project(x, y, front - thick - bevel + z));
     geometry.computeVertexNormals();
     add(skin, geometry, options);
   }
@@ -295,9 +308,10 @@ const rigging = /* glsl */`
 
 // The dials light the leather around them. The outside world rolls across the
 // polished edges, while the reflection of the console stays with the seat.
-function upholstery(uniforms) {
+function upholstery(uniforms, lunar) {
   const material = new THREE.MeshStandardMaterial({ vertexColors: true, envMapIntensity: .55 });
   material.defines.USE_UV = '';
+  if (lunar) material.defines.LUNAR_CABIN = 1;
   material.onBeforeCompile = shader => {
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = shader.vertexShader
@@ -373,20 +387,32 @@ function upholstery(uniforms) {
           float s = vFinish.w, px = fwidth(s) + .0001;
           grain = texture2D(hide, vUv * 1.7);
           float pale = smoothstep(-px, px, s);
-          diffuseColor.rgb *= mix(vec3(.012, .012, .017), vec3(.5, .4, .3), pale) * (.8 + .28 * grain.r);
+          #ifdef LUNAR_CABIN
+            diffuseColor.rgb *= mix(vec3(.026, .03, .032), vec3(.7, .71, .66), pale) * (.8 + .28 * grain.r);
+          #else
+            diffuseColor.rgb *= mix(vec3(.012, .012, .017), vec3(.5, .4, .3), pale) * (.8 + .28 * grain.r);
+          #endif
           float stitch = step(.38, fract((vUv.x + vUv.y) * 17.)) * (1. - smoothstep(.45, .45 + px, abs(s - 4.6)));
           float cord = 1. - smoothstep(1.25, 1.25 + px, abs(s));
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.62, .37, .13) * vColor, max(cord, stitch * .7));
-          metal = .72 * cord;
-          sheen = mix(sheen, .32, cord);
+          #ifdef LUNAR_CABIN
+            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.18, .2, .19) * vColor, max(cord, stitch * .7));
+          #else
+            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.62, .37, .13) * vColor, max(cord, stitch * .7));
+            metal = .72 * cord;
+            sheen = mix(sheen, .32, cord);
+          #endif
           rise = grain.r * mix(.24, .12, pale) + .9 * (1. - smoothstep(0., 2.4, abs(s))) + .25 * smoothstep(1.2, 4., abs(s));
         } else if (kind == 6.) {
           float s = vFinish.w, px = fwidth(s) + .0001;
           rise = grain.b * .12;
           diffuseColor.rgb *= .82 + .32 * grain.b;
           float cord = 1. - smoothstep(1., 1. + px, abs(abs(s) - 3.4));
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.62, .37, .13), cord);
-          metal = mix(metal, .7, cord);
+          #ifdef LUNAR_CABIN
+            diffuseColor.rgb *= 1. - .4 * cord;
+          #else
+            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.62, .37, .13), cord);
+            metal = mix(metal, .7, cord);
+          #endif
           rise += cord * .5;
         }`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(sheen, .08, 1.);')
@@ -413,7 +439,11 @@ function upholstery(uniforms) {
         reflectedLight.indirectSpecular *= exposed;
         // Low sun skims the glareshield as a warm sheen. It never reaches the
         // throats of the dials, which take their light from the face below.
-        if (kind == 7.) reflectedLight.directSpecular *= vec3(.62, .4, .24);
+        #ifdef LUNAR_CABIN
+          if (kind == 7.) reflectedLight.directSpecular *= .45;
+        #else
+          if (kind == 7.) reflectedLight.directSpecular *= vec3(.62, .4, .24);
+        #endif
         reflectedLight.directSpecular *= 1. - throat;
         reflectedLight.indirectSpecular *= 1. - throat;`)
       .replace('#include <emissivemap_fragment>', /* glsl */`
@@ -490,8 +520,53 @@ function demister({ sheet, polygon, lathe }) {
   }
 }
 
+// A folded glare shield sits over the removable instrument trays. Its top
+// and the two straight glazing posts stay outside the original sight lines.
+function lunarCabin({ sheet, polygon, plaque, lathe }) {
+  const edge = vectors([[0,-113],[48,-113],[76,-129],[212,-132],[243,-146],[346,-150],
+    [412,-156],[626,-175],[736,-208],[950,-260],[1170,-321],[1890,-366]]);
+  const lip = edge.map(p => new THREE.Vector3(p.x, p.y - (p.x < 390 ? 13 : 19)));
+  const foot = vectors([[0,-294],[222,-294],[327,-348],[502,-378],[699,-476],[1080,-850],[1890,-1020]]);
+  sheet('deck', edge, lip, [[0,-108],[.56,-49],[.7,-20]]);
+  sheet('roll', edge, lip, [[.7,-20],[.77,-3],[.91,4],[1,2]]);
+  polygon('fascia', [...lip, ...foot.slice().reverse()], -3);
+  polygon('well', [...foot, [1890,-1400], [0,-1400]], -46);
+  sheet('roll', foot, offset(foot, 11), [[0,-3],[.32,6],[.8,6],[1,-12]]);
+  plaque('deck', [[72,-319],[182,-319],[190,-328],[190,-882],[72,-882]], -30, 6, 2);
+  for (const y of [-341,-365,-389]) polygon('black', [[85,y],[176,y],[176,y-10],[85,y-10]], -28);
+
+  // A bonded black seal and a box section carry the two panes. The narrow
+  // exposed flange turns into a broad mounting shoe below the window.
+  const post = vectors([[660,-212],[710,-107],[773,95],[849,362],[1022,1010]]);
+  const flange = offset(post, 52);
+  sheet('roll', post, flange, [[0,-130],[.16,-70],[.28,-58],[1,-64]]);
+  sheet('enamel', post, flange, [[.22,-57],[.34,-29],[.8,-29],[.89,-52]]);
+  plaque('graphite', [[639,-203],[700,-131],[717,-110],[747,-110],[847,-243]], -21, 6, 3);
+  for (const [x,y] of [[716,-133],[752,-170]]) {
+    lathe('gilt', x, y, -21, [[9,0],[9,4],[6,4],[5,1],[0,1]], { sides: 6 });
+  }
+
+  // Bolted brake and load trays flank the black attitude instrument.
+  plaque('graphite', [[78,-151],[207,-151],[222,-166],[222,-275],[213,-284],[78,-284]], -.5, 4, 2);
+  for (const [x,y] of [[88,-163],[208,-166],[88,-272],[208,-272],[242,-267],[331,-264]]) {
+    lathe('gilt', x, y, 0, [[4.5,0],[4.5,1.8],[2.5,1.8],[2,.5],[0,.5]], { sides: 10 });
+  }
+  // The outboard fairing surrounds a recessed defroster outlet. One short
+  // patch of safety paint identifies the removable starboard cover.
+  const fairing = [[407,-188],[628,-209],[770,-241],[1040,-312],[1040,-697],[780,-511],[640,-368],[580,-283],[431,-269],[407,-245]];
+  plaque('enamel', fairing, 2, 6, 3);
+  plaque('roll', [[433,-201],[633,-221],[669,-239],[658,-258],[456,-238],[433,-225]], 4, 4, 2);
+  for (const dy of [0,-11]) {
+    polygon('deck', [[447,-208+dy],[630,-227+dy],[645,-232+dy],[450,-213+dy]], 5);
+  }
+  polygon('safety', [[680,-229],[712,-236],[712,-267],[680,-260]], 3, { twin: false });
+  for (const [x,y] of [[420,-207],[425,-243],[603,-273],[735,-272],[784,-347]]) {
+    lathe('graphite', x, y, 2, [[6,0],[5,2],[3,2],[2,1],[0,1]], { sides: 12 });
+  }
+}
+
 function cabin(shop) {
-  const { sheet, bead, polygon, plaque, lathe, grid } = shop;
+  const { sheet, bead, polygon, plaque, lathe } = shop;
   const edge = half(lip, 75), top = half(browTop, 75), foot = half(browFoot, 75), well = half(knee, 60);
 
   // Glareshield: a rolled lip, then a polished inlay running up to the hide.
@@ -549,11 +624,15 @@ function cabin(shop) {
   plaque('lapis', lower, 5, 6, 3);
   bead('gold', lower.map(([x, y]) => [x, y, 4]), 2.6, { closed: true, steps: 64 });
   rose(shop, 'gilt', 17, 4, (x, y, h) => sight(640 + x, -440 + y, 6 + h), STILL);
+}
 
+function instruments({ plaque, bead, lathe, grid }, lunar) {
   // Annunciator and trim panel.
-  const panel = [[356,-292],[560,-289],[574,-296],[628,-370],[620,-380],[596,-379],[460,-360],[362,-347],[340,-328],[340,-308]];
+  const panel = lunar
+    ? [[341,-292],[570,-292],[617,-358],[617,-379],[351,-353],[341,-343]]
+    : [[356,-292],[560,-289],[574,-296],[628,-370],[620,-380],[596,-379],[460,-360],[362,-347],[340,-328],[340,-308]];
   plaque('fascia', panel, 5, 5, 2);
-  bead('gold', panel.map(([x, y]) => [x, y, 5]), 2.2, { closed: true, steps: 72 });
+  if (!lunar) bead('gold', panel.map(([x, y]) => [x, y, 5]), 2.2, { closed: true, steps: 72 });
   bead('black', [[449, -295, 5.2], [462, -357, 5.2]], 1.2, { sides: 5 });
   for (const x of [374, 403, 432]) lathe('gold', x, -322, 5, [[13, 0], [12.4, 4], [10.6, 5.6], [9.2, 4.4], [9, 0]], { sides: 32 });
   for (const [x, y, z] of [[368,-251,0],[493,-318,5],[555,-331,5]]) {
@@ -723,7 +802,7 @@ function within(outline, x, y) {
   return inside ? near : -near;
 }
 
-function pilot(shop) {
+function pilot(shop, lunar) {
   const hand = glove();
   // The pale panel over the back of the hand, as seen from the seat.
   const back = [[288,44],[312,36],[336,16],[360,1],[392,-12],[470,-30],[440,-150],[286,-150],[296,-92],[309,-44],[307,-8],[297,20]];
@@ -777,14 +856,18 @@ function pilot(shop) {
   const span = (a, b, n) => Array.from({ length: n + 1 }, (_, i) => lerp(a, b, i / n));
   const HEM = .31, cuff = s => 43.5 + 40 * s;
   tube('cuff', span(-.012, HEM + .01, 8), s => cuff(s) + 1.1 * Math.sin(Math.PI * clamp(s / HEM, 0, 1)), 44);
-  for (const s of [0, HEM]) {
+  for (const s of lunar ? [0] : [0, HEM]) {
     const f = frame(s);
     shop.bead('gold', Array.from({ length: 36 }, (_, j) => reach(spot(f, j / 36 * TAU, cuff(s) + 1).toArray())), 1.9, { closed: true, steps: 60, rig: WHEEL });
   }
-  rose(shop, 'gilt', 23, 1.6, (x, y, h) => {
-    const s = HEM * .5 - y / length, f = frame(s);
-    return reach(spot(f, .1 - x / 49, cuff(s) + 1.3 + h).toArray());
-  }, WHEEL);
+  if (lunar) {
+    tube('safety', [HEM - .064, HEM - .06, HEM - .01, HEM], s => cuff(s) + 2, 44);
+  } else {
+    rose(shop, 'gilt', 23, 1.6, (x, y, h) => {
+      const s = HEM * .5 - y / length, f = frame(s);
+      return reach(spot(f, .1 - x / 49, cuff(s) + 1.3 + h).toArray());
+    }, WHEEL);
+  }
   const fold = (s, angle) => {
     // Long creases run round the arm on two slants and break each other up.
     const run = (s - HEM) * 34;
@@ -811,7 +894,23 @@ function horn(x, y, z) {
   return near;
 }
 
-function wheel(shop) {
+// The lander's cast spar terminates inside the same grips as the trainer.
+// Keep its fittings in wheel space so they turn rigidly with both hands.
+function lunarYoke(shop) {
+  const project = (x, y, z) => reach([x, y, z]);
+  const casting = (skin, points, front, thickness, bevel, twin = true) =>
+    shop.plaque(skin, points, front, thickness, bevel, { project, twin, rig: WHEEL });
+  casting('enamel', [[22,-11],[138,-12],[181,-21],[200,-32],[200,-43],[181,-50],[131,-49],[22,-49]], 12, 24, 3);
+  casting('graphite', [[53,-21],[136,-21],[164,-27],[168,-38],[53,-38]], 13, 3, 1);
+  casting('deck', [[-41,30],[41,30],[54,17],[54,-49],[38,-65],[-38,-65],[-54,-49],[-54,17]], 21, 37, 4, false);
+  casting('roll', [[-36,21],[36,21],[44,13],[44,-44],[33,-55],[-33,-55],[-44,-44],[-44,13]], 24, 4, 2, false);
+  casting('safety', [[-5,19],[5,19],[5,-1],[-5,-1]], 25, 2, .5, false);
+  for (const y of [9,-42]) {
+    casting('gilt', [[25,y+5],[32,y+5],[35,y],[32,y-5],[25,y-5],[22,y]], 27, 4, 1);
+  }
+}
+
+function wheel(shop, lunar) {
   const hand = glove(), last = rim.length - 1;
   const ring = i => {
     const a = rim[Math.max(0, i - 1)], b = rim[Math.min(last, i + 1)], l = Math.hypot(b.x - a.x, b.y - a.y);
@@ -835,28 +934,42 @@ function wheel(shop) {
     }
     shop.grid(skin, rows, { outward: true, rig: WHEEL, shade });
   }
-  const seat = 17, outer = () => 3.5;
-  strip('lapis', 0, seat, () => -.7, () => 3.9, 20);
-  strip('lapis', seat, last, () => -1.1, parting, 12);
-  strip('ivory', seat, last, parting, outer, 16);
+  const seat = lunar ? 29 : 17, outer = () => 3.5;
+  if (!lunar) strip('lapis', 0, seat, () => -.7, () => 3.9, 20);
+  strip(lunar ? 'graphite' : 'lapis', seat, last, () => -1.1, parting, 12);
+  strip(lunar ? 'roll' : 'ivory', seat, last, parting, outer, 16);
   strip('roll', seat, last, outer, () => 4.4, 4);
-  const pipe = (angle, from = seat) => Array.from({ length: last - from + 1 }, (_, i) => reach(ring(i + from)(angle(i + from), .4)));
-  shop.bead('gilt', pipe(parting), 1.25, { rig: WHEEL, sides: 6 });
-  shop.bead('gilt', pipe(outer), 1.35, { rig: WHEEL, sides: 6 });
+  if (!lunar) {
+    const pipe = (angle, from = seat) => Array.from({ length: last - from + 1 }, (_, i) => reach(ring(i + from)(angle(i + from), .4)));
+    shop.bead('gilt', pipe(parting), 1.25, { rig: WHEEL, sides: 6 });
+    shop.bead('gilt', pipe(outer), 1.35, { rig: WHEEL, sides: 6 });
+  }
   shop.bead('gold', Array.from({ length: 15 }, (_, j) => reach(ring(seat)(lerp(-.7, 3.9, j / 14), .6))), 1.5, { rig: WHEEL, steps: 28 });
 
-  // Cap: a gold collar turned about the horn, with a lapis dome.
+  // A low thumb switch on the lander, a domed cap on the trainer.
   const foot = rim[last], tilt = new THREE.Vector3(-.24, .92, .3).normalize();
   const stand = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), tilt);
-  for (const [skin, profile] of [
+  const cap = lunar ? [
+    ['graphite', [[22,-10],[23,-8],[23,8],[21,10],[16,10],[15,8]]],
+    ['safety', [[15,8],[15,11],[13,13],[0,13]]],
+  ] : [
     ['gold', [[22.6, -12], [23.4, -9], [23, -6], [25.4, 6], [26, 9], [24.8, 12], [21, 12.8], [20, 12]]],
     ['lapis', [[20, 12], [17, 14.6], [11, 16.6], [0, 17.6]]],
-  ]) {
+  ];
+  for (const [skin, profile] of cap) {
     const geometry = new THREE.LatheGeometry(profile.map(p => new THREE.Vector2(...p)), 40).applyQuaternion(stand);
     place(geometry, (x, y, z) => reach([x + foot.x, y + foot.y, z]));
     shop.add(skin, geometry, { rig: WHEEL });
   }
 
+  if (lunar) lunarYoke(shop);
+  else stationHub(shop);
+  const column = [[30, -40], [25, -110], [34, -260], [40, -900]].map(([x, y]) => new THREE.Vector3(x, y));
+  const spine = column.map(p => new THREE.Vector3(0, p.y));
+  shop.grid('graphite', [0, .55, .85, 1].map((t, i) => column.map((p, j) => reach([lerp(spine[j].x, p.x, t), p.y, [-6, -8, -14, -30][i]]))));
+}
+
+function stationHub(shop) {
   const boss = EYE * (1 - YOKE), centre = { rig: WHEEL, twin: false, sides: 48 };
   shop.lathe('lapis', 0, HUB, boss, [[43, -14], [42, 3], [39, 8], [37, 9]], centre);
   shop.lathe('gilt', 0, HUB, boss, [[37.6, 8], [37, 12], [34.4, 13.6], [31.6, 12.4], [31, 9.6]], centre);
@@ -864,14 +977,11 @@ function wheel(shop) {
   const seatY = HUB * YOKE;
   shop.add('lapis', compassSeat().translate(0, seatY, boss), { ...centre, axis: [0, seatY] });
   rose(shop, 'gilt', 25, 6.5, (x, y, h) => sight(0, HUB, boss).map((v, i) => v + [x, y, 10 + h][i]), WHEEL);
-  const column = [[30, -40], [25, -110], [34, -260], [40, -900]].map(([x, y]) => new THREE.Vector3(x, y));
-  const spine = column.map(p => new THREE.Vector3(0, p.y));
-  shop.grid('graphite', [0, .55, .85, 1].map((t, i) => column.map((p, j) => reach([lerp(spine[j].x, p.x, t), p.y, [-6, -8, -14, -30][i]]))));
 }
 
 // Dials are drawn once into four quarters of a single sheet.
 const faces = { attitude: [0, 0], trim: [1, 0], brake: [0, 1], load: [1, 1] };
-function dialSheet() {
+function dialSheet(lunar) {
   const size = 512, canvas = document.createElement('canvas');
   canvas.width = canvas.height = size * 2;
   const ctx = canvas.getContext('2d');
@@ -887,11 +997,12 @@ function dialSheet() {
       const heavy = i % major === 0;
       ctx.save();
       ctx.rotate(i * TAU / count);
-      ctx.fillStyle = heavy ? '#ffd998' : '#c98f4a';
+      ctx.fillStyle = heavy ? majorTick : minorTick;
       ctx.fillRect(heavy ? -3.5 : -1.7, -236, heavy ? 7 : 3.4, heavy ? long : long * .48);
       ctx.restore();
     }
   }
+  const majorTick = lunar ? '#f3f2e9' : '#ffd998', minorTick = lunar ? '#b6caca' : '#c98f4a';
   for (const [kind, [column, row]] of Object.entries(faces)) {
     ctx.save();
     ctx.beginPath();
@@ -936,13 +1047,13 @@ function dialSheet() {
       ticks(60, i => i > 25 && i < 35, 32, 5);
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillStyle = '#ffd998';
+      ctx.fillStyle = majorTick;
       ctx.font = '600 37px ui-monospace, Menlo, monospace';
       for (let i = 0; i <= 10; i++) {
         const angle = (i * 5 - 25) * TAU / 60;
         ctx.fillText(String(i * (kind === 'brake' ? 10 : 1)), 172 * Math.sin(angle), -172 * Math.cos(angle));
       }
-      ctx.fillStyle = '#e0ad66';
+      ctx.fillStyle = lunar ? '#a3dee4' : '#e0ad66';
       ctx.font = '600 30px ui-monospace, Menlo, monospace';
       // Keep the brake caption between the 0 and 100 tick labels.
       if (kind === 'brake' && locale !== 'en') ctx.fillText(tr('BRK %'), 0, 128, 108);
@@ -957,7 +1068,7 @@ function dialSheet() {
 }
 
 // Dials, needles and lamps emit display light, so their amber keeps its hue.
-function illuminated(uniforms) {
+function illuminated(uniforms, lunar) {
   const position = [], face = [], color = [], rig = [], index = [];
   const vertex = (p, colour, turn, u = -9, v = -9, quarter = 0) => {
     position.push(...p);
@@ -1004,7 +1115,7 @@ function illuminated(uniforms) {
   }
   geometry.setIndex(index);
   const material = new THREE.ShaderMaterial({
-    uniforms: { ...uniforms, sheet: { value: dialSheet() } },
+    uniforms: { ...uniforms, sheet: { value: dialSheet(lunar) } },
     vertexShader: /* glsl */`
       ${rigging}
       attribute vec3 face, color;
@@ -1124,13 +1235,15 @@ export function createCockpit(camera, lunar = false) {
   // The outer rail lamp sits in the brighter threshold's reflection and the
   // innermost lies beyond the stop. Only the four between them pass the eye.
   const rail = { x: 6.58, first: 13.03, pitch: 7.03, pairs: 4 };
-  const shop = workshop();
-  cabin(shop);
-  wheel(shop);
-  pilot(shop);
-  const body = new THREE.Mesh(shop.finish(), upholstery(uniforms));
+  const shop = workshop(lunar ? lunarSkins : skins);
+  if (lunar) lunarCabin(shop);
+  else cabin(shop);
+  instruments(shop, lunar);
+  wheel(shop, lunar);
+  pilot(shop, lunar);
+  const body = new THREE.Mesh(shop.finish(), upholstery(uniforms, lunar));
   body.name = 'Cabin, wheel and pilot';
-  const lit = illuminated(uniforms), glass = glazing(uniforms);
+  const lit = illuminated(uniforms, lunar), glass = glazing(uniforms);
   lit.name = 'Dials and lamps';
   glass.name = 'Dial glass';
   group.add(body, lit, glass);

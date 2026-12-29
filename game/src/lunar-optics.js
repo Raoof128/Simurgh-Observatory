@@ -97,23 +97,29 @@ function bloomChain(renderer) {
       vec3 lit = readLight(coord);
       // Keep the centre gain of a thin service strip while tightening its halo.
       float peak = max(max(lit.r, lit.g), lit.b);
-      lit += texture2D(scatter, coord).rgb * (.263 / (1. + .23 * peak));
+      lit += texture2D(scatter, coord).rgb * (.325 / (1. + .36 * peak));
       // Match the Observatory visor's falloff, keeping the regulators
       // near the frame edge legible under the cooler lunar bounce.
       vec2 d = coord - .5;
-      gl_FragColor = vec4(lit * (1. - .44 * dot(d, d)), 1.);
+      gl_FragColor = vec4(lit * (1. - .51 * dot(d, d)), 1.);
       #include <tonemapping_fragment>
       vec3 c = gl_FragColor.rgb;
       float luminance = dot(c, vec3(.2126, .7152, .0722));
-      c = max(mix(vec3(luminance), c, 1.14), 0.);
-      gl_FragColor.rgb = mix(c, c * c * (3. - 2. * c), .18 * (1. - luminance));
+      // Cool the unlit sides of the pressure shells. Leave high-chroma
+      // instrument lamps and the pure black of the sky outside the grade.
+      float spread = max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b));
+      float neutral = 1. - smoothstep(.036, .22, spread);
+      float dark = 1. - smoothstep(.035, .38, luminance);
+      c = max(mix(vec3(luminance), c, 1.03 - .19 * neutral), 0.);
+      c *= 1. + vec3(-.089, .032, .149) * neutral * dark;
+      gl_FragColor.rgb = mix(c, c * c * (3. - 2. * c), .125 * (1. - luminance));
       #include <colorspace_fragment>
       // Break up 8-bit bands in the halo without lifting the black sky.
       // Screen-locked noise stays still when the player pauses.
       vec2 p = gl_FragCoord.xy;
       float dither = grain(p) + grain(p.yx + 47.) - 1.;
       float level = max(max(gl_FragColor.r, gl_FragColor.g), gl_FragColor.b);
-      gl_FragColor.rgb += dither * smoothstep(0., .04, level) / 255.;
+      gl_FragColor.rgb += dither * smoothstep(0., .08, level) * (1. + 2.2 * (1. - level)) / 255.;
     }
   `, { original: { value: main.texture }, scatter: { value: near.texture } });
   const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), threshold);

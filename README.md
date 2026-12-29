@@ -20,15 +20,19 @@ In this development build, press **P** on foot or select **Pause → Survey lens
 
 The game runs locally without an account, API key or installation. **Reloading starts a new shift.** If 3D is unavailable, open `plan/prototype/index.html` for the original fixed-view investigation.
 
+## Test a level
+
+Open [dev.html](dev.html) for the separate developer build. Choose one of 28 starting points and select **Start here**. Use **Levels**, **F2** or the backquote key to pick another. The [developer guide](docs/DEVELOPMENT.md#testing-a-level) covers the live stats and starting beside a console.
+
 ## From orbit to the Moon
 
 | In orbit | On the Moon |
 | --- | --- |
-| ![The pilot lines up the winged station in the cockpit’s docking ring.](game/views/approach.jpg) | ![Twelve radiators frame Vesper between the relay mast and witness key. Vega stands beside the pilot.](game/views/lunar-deck.jpg) |
+| ![The pilot lines up the winged station in the cockpit’s docking ring.](game/views/approach.jpg) | ![A broken ring frames Vesper. The receiving dish stands on the left, the twin Witness lenses on the right.](game/views/lunar-deck.jpg) |
 
 Follow Vega through two lockdowns. Repair the rover’s power circuit, compare what the two receivers recorded and decide which orders the station should obey. Four optional flight logs tell the story behind your sister’s request.
 
-On the [second approach](game/views/lunar-approach.jpg), look for the gold edges of the radiators above the dock. Once you land, their lights tell you how much of Vesper’s system is still running. See [how the lunar deck was built](plan/lunar/GRAPHICS.md).
+On the [second approach](game/views/lunar-approach.jpg), look for a break at the top of the ring above the dock. After landing, watch its lights go out in three stages as you shut down Vesper. See [how the lunar deck was built](plan/lunar/GRAPHICS.md).
 
 The lab uses three [recorded comparisons](plan/evidence/last-slot.json) from Project Simurgh. The characters and their decisions are scripted. The [research notes](RESEARCH.md) explain what the records establish and where the fiction begins.
 

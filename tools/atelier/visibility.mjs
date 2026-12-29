@@ -67,6 +67,14 @@ export function deckVisibility(geometry, deck) {
       eyes.some(([u, v]) => Math.max(Math.abs(u), Math.abs(v)) > 23)) {
     throw new Error('Update the lunar deck visibility bounds');
   }
+  // A jagged skyline can block a distant face with a different peak
+  // from each corner of the pad. Each tile must independently pass
+  // the entire convex crossing test before its shared face can be culled.
+  const divisions = 4;
+  const corners = Array.from({ length: divisions }, (_, i) =>
+    [2 * i / divisions - 1, 2 * (i + 1) / divisions - 1]);
+  const tiles = corners.flatMap(us => corners.map(vs =>
+    us.flatMap(u => vs.map(v => project(u * x, z + v * half, ceiling)))));
   const bits = Buffer.alloc(Math.ceil(order.length / 24));
   const a = new Vector3(), b = new Vector3(), c = new Vector3(), n = new Vector3();
   const buried = p => Math.abs(p.x) < x && Math.abs(p.z - z) < half && p.y < -.01;
@@ -82,7 +90,8 @@ export function deckVisibility(geometry, deck) {
     // possible view. Leave a safety margin around grazing angles.
     const facing = x * Math.abs(n.x) + ceiling * n.y + z * n.z + half * Math.abs(n.z);
     if (facing < n.dot(a) - .15) continue;
-    if (obscured([grid[order[i]], grid[order[i + 1]], grid[order[i + 2]]], eyes)) continue;
+    const triangle = [grid[order[i]], grid[order[i + 1]], grid[order[i + 2]]];
+    if (tiles.every(tile => obscured(triangle, tile))) continue;
     const face = i / 3;
     bits[face >> 3] |= 1 << (face % 8);
     count++;

@@ -253,7 +253,8 @@ test('both baked metal batches match their transforms, with exposed and sheltere
 
 test('Low deck shade follows the Sun while leaving the powered rack light independent', () => {
   const { width, height, data } = deck.material.normalMap.image;
-  const hardware = base.children.filter(m => m.isInstancedMesh && m.castShadow && m.visible);
+  const hardware = base.children.filter(m => m.isMesh && m.castShadow && m.visible);
+  assert.ok(hardware.some(m => !m.isInstancedMesh), 'merged chassis cast onto the deck');
   const ray = new THREE.Raycaster(new THREE.Vector3(), lunarSunDirection.clone(), .08, 130);
   let lit = 0, dark = 0;
   const sample = (x, y) => data[(y * width + x) * 4 + 3];

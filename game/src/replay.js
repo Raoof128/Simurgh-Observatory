@@ -556,5 +556,5 @@ export function createReplay(renderer, environment, audio, onDock, still, destin
     releaseScene(scene);
     reflection?.dispose();
   }
-  return { ready, start, resize, frame, stop, dispose, docked: () => phase === 'docked' };
+  return { ready, start, resize, frame, pause, stop, dispose, docked: () => phase === 'docked' };
 }

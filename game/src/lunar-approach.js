@@ -13,7 +13,7 @@ const { smoothstep } = THREE.MathUtils;
 const sides = [-1, 1];
 // Horizontal travel and rise per metre towards the Sun, in the same frame
 // as the lunar sky and the walkable deck. Positive Z runs towards the pilot.
-const west = sun.x / sun.z, rise = -sun.y / sun.z;
+const west = -sun.x / sun.z, rise = sun.y / sun.z;
 
 function grit(random) {
   const size = 128;
@@ -94,7 +94,7 @@ function yard(group, dust, shadows) {
   function shade(x, y, z) {
     let light = 1;
     for (const b of masses) {
-      if (y >= b.top || x < b.left - 1.5 || z < b.back - 1.5) continue;
+      if (y >= b.top || x < b.left - 1.5 || z > b.front + 1.5) continue;
       const dx = max(b.left - x, x - b.right, 0);
       const dz = max(b.back - z, z - b.front, 0);
       const dy = max(0, b.bottom - y);
@@ -102,8 +102,8 @@ function yard(group, dust, shadows) {
       // High resolves the same silhouette in the sun view. Leave only
       // the contact term here so its direct shadow is counted once.
       if (shadows) { light = min(light, contact); continue; }
-      const enter = max(0, (x - b.right) / west, z - b.front, (b.bottom - y) / rise);
-      const leave = min((x - b.left) / west, z - b.back, (b.top - y) / rise);
+      const enter = max(0, (x - b.right) / west, b.back - z, (b.bottom - y) / rise);
+      const leave = min((x - b.left) / west, b.front - z, (b.top - y) / rise);
       light = min(light, contact * (1 - .78 * smoothstep(leave - enter, -.38, .38)));
     }
     return light;
@@ -145,7 +145,7 @@ function valley(group, factory, dust, random, shadows) {
   }
   craters.push({ x: -15, z: 83, r: 12 }, { x: 17, z: 53, r: 9.5 });
   const tone = new THREE.Color(), stones = [];
-  const basalt = new THREE.Color(0x636878), feldspar = new THREE.Color(0xe9ddc9);
+  const basalt = new THREE.Color(0x777570), feldspar = new THREE.Color(0xdedbd3);
   const colours = new THREE.BufferAttribute(new Float32Array(position.count * 3), 3);
   const blocks = new Float32Array(position.count);
   for (let j = 0; j < rows; j++) {
@@ -159,26 +159,39 @@ function valley(group, factory, dust, random, shadows) {
       const bed = fault(x * .039 - z * .012, z * .044 + x * .021);
       const fracture = abs(fault(x * .136 + z * .07, z * .072 - x * .05));
       const chips = fault(x * .41, z * .37);
-      // From the flight line, the lower shoulders pass by before the high
-      // rim. The same survey cuts reappear beyond the containment rail.
-      const radius = max(abs(x), -z * .77);
-      const wall = smoothstep(radius + bed * 12, 23, 86);
-      const saddle = .37 + .63 * smoothstep(abs(x), 16, 65);
-      const cross = 20 + .145 * x, along = 20 + .132 * z;
-      const valley = littrow(cross + .83 * bed, along - 1.18 * fracture);
-      const scarp = hadley(16 + .155 * abs(x) - 5 * bed, 18 + .133 * z);
-      const shelf = smoothstep(radius + 8 * bed, 32, 49) - smoothstep(radius, 49, 66);
-      const buttress = littrow(20 + .112 * x, 23 - .209 * z - .04 * x);
-      const front = 13 + 27 * valley + 9 * bed - 8 * fracture + 1.7 * chips;
-      const tooth = 4 + 24 * buttress + 5.4 * bed;
-      const rear = 16 + 28 * scarp + 8 * bed - 5.1 * fracture + 1.84 * chips;
-      const outer = smoothstep(radius, 90, 122);
-      const crest = saddle * (max(front, tooth) * (1 - outer) + outer * rear);
-      const pass = x < 0 ? 3 + .84 * abs(x) * rise / west : 4 + .526 * x;
-      const massif = min(crest, pass + 2.6 * bed - 2.6 * fracture);
-      let height = -6.85 + wall * massif + .76 * bed - .38 * fracture + .19 * chips;
-      height += shelf * (2.1 + 4 * bed + 3.7 * buttress - 2.6 * fracture);
-      let albedo = .79 + .25 * bed + .27 * chips - .22 * outer;
+      // The east face breaks towards the Sun. Its two scarps step past
+      // one another as the ship descends. Across the basin the opposing
+      // blocks dip away, leaving the landing strip in direct sunlight.
+      const across = abs(x), radius = max(across, -z * .77);
+      const step = x > 0 ? .26 * (z - 53) : -.18 * (z - 19);
+      const strike = max(across + step, -z * .72 + .17 * x) + 7 * bed - 3 * fracture;
+      const ledge = smoothstep(strike, 27, 34) * (1 - smoothstep(strike, 36, 58));
+      const wall = smoothstep(strike, 43, 55);
+      const outer = smoothstep(radius, 77, 111);
+      const saddle = .21 + .79 * smoothstep(across, 13, 57);
+      const front = wall > 0 && outer < 1 ? littrow(20 + .14 * x + bed, 20 + .129 * z - 1.4 * fracture) : 0;
+      const rear = outer > 0 ? hadley(16 + .14 * across - 4 * bed, 18 + .13 * z) : 0;
+      const buttress = ledge > 0 ? littrow(20 + .112 * x, 23 - .209 * z - .04 * x) : 0;
+
+      // Cut oblique gullies into the survey contours. Expose pale fresh
+      // faces along broken edges and leave darker talus below each lip.
+      const joint = fault(x * .062 - z * .034, z * .103 + x * .039);
+      const split = smoothstep(abs(joint + .11 * chips), .02, .34);
+      const scar = max(0, 1 - 2.3 * fracture);
+      const shoulder = 3 + 6 * buttress + 3 * bed + 2.8 * split - 4 * fracture;
+      const peak = 10 + 31 * front + 11 * bed + 8 * split - 9 * fracture;
+      const ridgeback = 14 + 32 * rear + 12 * bed + 7 * scar - 6 * fracture;
+      const crest = saddle * (wall * peak * (1 - outer) + outer * ridgeback);
+      const bluff = max(crest, ledge * shoulder);
+      const pass = x < 0 ? 1 + .86 * across * rise / west : 3 + .53 * across;
+      // A sunken block cuts through the western skyline at a shallow
+      // angle. The exposed spur in front separates from it on approach.
+      const notch = x < 0 ? max(0, 1 - .05 * abs(x - .51 * z + 74 + 6 * bed)) : 0;
+      const cap = pass - wall * (5.8 * fracture + 5 * (1 - split) + 12 * notch);
+      const massif = min(bluff, max(0, cap));
+      let height = -6.85 + channel * massif + .76 * bed - .38 * fracture +
+        chips * (.19 + .98 * wall + .45 * ledge);
+      let albedo = .78 + .18 * bed + .22 * chips - .18 * outer + .13 * (split - 1);
       let chalk = 0;
       for (const c of nearby) {
         const dx = (x - c.x) / c.r, dz = (z - c.z) / c.r;
@@ -200,18 +213,18 @@ function valley(group, factory, dust, random, shadows) {
           chalk += .43 * debris;
         }
       }
-      // Grade the footings under each bank and the raised landing deck.
-      // The apron blends back into the crater bowls beyond the last pier.
-      const bank = max(abs(x) - 31, -z - 26, z - 13);
-      const apron = max(abs(x) - 7.1, z - 43, -z);
+      // Include the first vertex beyond each footing so interpolated
+      // triangles remain level all the way out to the slab edges.
+      const bank = max(across - 33, -z - 26.5, z - 13.2);
+      const apron = max(across - 7.85, z - 43.6, -z);
       const cut = 1 - smoothstep(min(bank, apron), 0, 4.6);
-      height += (-6.4 + .05 * sin(3.7 * z + x) - height) * cut;
+      height += (-6.4 - height) * cut;
       height = min(height, -5.15 + 40 * channel);
       position.setXYZ(k, x, height, z);
       uv.setXY(k, x / 8 + bed * .3, z / 8 + fracture * .17 + height * .039);
       if (abs(x) > 8 && abs(x) < 69 && z > 8 && z < 133 && random() < .055 + chalk * .18) {
         const size = .13 + (1.22 + .68 * chalk) * (random() ** 4);
-        const paint = random() < .45 ? 0x898078 : 0x4a515e;
+        const paint = random() < .45 ? 0xa39e95 : 0x545351;
         const rotation = [random(), random(), random() * PI];
         // Beyond the verge, small grains already live in the relief map.
         const visible = abs(x) < 21 || size >= .14;
@@ -222,7 +235,7 @@ function valley(group, factory, dust, random, shadows) {
       }
       const seam = height * .23 - .045 * x + bed * 1.5 + chips * .3;
       const vein = exp(-abs(seam - Math.round(seam)) * 15);
-      const ridge = smoothstep(height, -4, 16) * (.58 + .22 * vein);
+      const ridge = smoothstep(height, -5, 11) * (.27 + .22 * scar + .25 * vein);
       tone.copy(basalt).lerp(feldspar, min(1, ridge + chalk)).multiplyScalar(max(.25, albedo));
       colours.setXYZ(k, tone.r, tone.g, tone.b);
     }
@@ -233,7 +246,9 @@ function valley(group, factory, dust, random, shadows) {
   // The next row carries the highest previous horizon at this sun angle.
   const dz = 304 / (rows - 1), horizon = new Float32Array(position.count);
   foundations(factory, position, columns, dz);
-  for (let j = 0; j < rows; j++) {
+  // Positive Z is sunward. Sweep back towards the gate, so a row samples
+  // an already traced horizon even when the shadow crosses the runway.
+  for (let j = rows - 1; j >= 0; j--) {
     let left = 0;
     for (let i = 0; i < columns; i++) {
       const k = j * columns + i, x = position.getX(k), y = position.getY(k);
@@ -242,11 +257,11 @@ function valley(group, factory, dust, random, shadows) {
       // Carry the exposed part of a block into the next scan line only.
       // This gives scattered basalt long shadows without self-occlusion.
       horizon[k] = shadows ? y : y + max(0, blocks[k] - .36);
-      if (j && probe >= position.getX(0)) {
+      if (j < rows - 1 && probe >= position.getX(0)) {
         while (left + 1 < i && position.getX(left + 1) < probe) left++;
         const x0 = position.getX(left);
         const fraction = (probe - x0) / (position.getX(left + 1) - x0);
-        const q = (j - 1) * columns + left;
+        const q = (j + 1) * columns + left;
         const obstruction = horizon[q] * (1 - fraction) + horizon[q + 1] * fraction - rise * dz;
         horizon[k] = max(horizon[k], obstruction);
         // A ridge and a vault can hide the same Sun, but only once.
@@ -267,8 +282,7 @@ function valley(group, factory, dust, random, shadows) {
       }
       light /= 1 + .16 * cover * smoothstep(abs(x), 7, 26);
       visibility[k] = light;
-      colours.setXYZ(k, colours.getX(k) * light, colours.getY(k) * (.94 * light + .06),
-        colours.getZ(k) * (.84 * light + .16));
+      colours.setXYZ(k, colours.getX(k) * light, colours.getY(k) * light, colours.getZ(k) * light);
     }
   }
   for (const { k, x, z, size, paint, rotation } of stones) {
@@ -308,312 +322,442 @@ function valley(group, factory, dust, random, shadows) {
   group.add(floor);
 }
 
-const ivory = 0xe1d9c5, copper = 0xc57741, brass = 0xf1b75d, carbon = 0x161d27;
-const stone = 0x909499, navy = 0x24384b, black = 0x070c14, tin = 0x607583;
-const amber = 0xffac45, ice = 0x88f5ff, signal = 0xe94223;
+const ivory = 0xe0dfd6, chalk = 0xb7b9b6, tin = 0x8a9091;
+const carbon = 0x2e3336, black = 0x121619, signal = 0xc44728;
+const amber = 0xffac45, ice = 0x88f5ff, task = 0xfff2db;
 
-function repository({ box, mass, strip, drum, rim }) {
-  const exchangerZ = -13.2, lift = 6.2, reach = 3.45;
-  // Cant the exchangers outboard to separate the two dishes from the crown
-  // until the braking line. Their feet still stand on the outer vaults.
-  function exchanger(base, roof, side) {
-    const x = base + side * reach;
-    const z = exchangerZ, y = roof + lift + 3.1;
-    const length = Math.hypot(lift, reach), angle = -side * Math.atan2(reach, lift);
-    for (const s of sides) {
-      const foot = base + s * 2.77, mid = foot + side * reach / 2;
-      box(navy, mid, roof + lift / 2, z, .56, length, 2.68, angle);
-      box(ivory, foot, roof + .5, z, 1.06, .56, 3.02);
-      drum(copper, mid - s * .58, roof + lift / 2, z + .9, .49, length, .49, angle);
-      box(ivory, (foot + x) / 2, roof + 2.41, z + 1.31, .35,
-        Math.hypot(x - foot, 4.82), .41, -Math.atan2(x - foot, 4.82));
-    }
-    // The cooling lines enter a recessed header. A short rear barrel
-    // leaves the rim overhanging the supports in the oblique runway view.
-    mass(carbon, x, y, z - .72, 5.8, 5.8, 2.24);
-    drum(tin, x, y, z - .89, 8.48, 1.85, 8.48, 0, PI / 2);
-    drum(copper, x, y, z - .04, 8.84, .37, 8.84, 0, PI / 2);
-    drum(black, x, y, z + .41, 8.52, .58, 8.52, 0, PI / 2);
-    // Each fixed, folded cooling panel widens towards the outer rail.
-    // The exposed edge faces the sky, the darker return carries coolant.
-    for (let i = 0; i < 12; i++) {
-      const a = (i + .5) * PI / 6, c = cos(a), s = sin(a);
-      box(0x214560, x + 1.92 * c, y + 1.92 * s, z + 1.05,
-        1.73, 1.08, .25, a, side * .81, -.23);
-      box(0x467c92, x + 3.35 * c, y + 3.35 * s, z + 1.41,
-        1.77, 1.78, .23, a, side * .81, -.31);
-      box(0xc7d9da, x + 3.34 * c - side * .56 * s, y + 3.34 * s + side * .56 * c,
-        z + 2.02, 1.85, .14, .17, a, side * .81, -.31);
-    }
-    // Segmented ceramic shroud. Three raised saddles carry converging
-    // braces to the nose, with a visible gap above the fins between them.
-    for (let i = 0; i < 24; i++) {
-      const a = (i + 2) * PI / 12, c = cos(a), s = sin(a);
-      const saddle = i % 8 === 0;
-      box(i % 2 ? navy : lapis, x + 4.31 * c, y + 4.31 * s, z + .97,
-        .5, 1.17, 2.06, a);
-      box(saddle ? copper : ivory, x + 4.39 * c, y + 4.39 * s, z + 2.04,
-        saddle ? .94 : .65, 1.14, saddle ? .94 : .47, a, 0, .28);
-      if (!saddle) continue;
-      box(gold, x + 2.6 * c, y + 2.6 * s, z + 2.79, 3.8, .21, .32, a, 0, .31);
-      strip(amber, x + 4.39 * c, y + 4.39 * s, z + 2.555, .27, .65, .12, a, 0, .28);
-    }
-    rim(0xbb864b, x, y, z + 2.27, 4.037, 4.037, 2.81);
-    drum(navy, x, y, z + 1.86, 2.55, 2.56, 2.55, 0, PI / 2);
-    drum(brass, x, y, z + 3.18, 2.22, .37, 2.22, 0, PI / 2);
-    drum(lapis, x, y, z + 3.51, 1.86, .5, 1.86, 0, PI / 2);
-    drum(0xc7d9da, x, y, z + 3.76, .95, .2, .95, 0, PI / 2);
-    drum(lapis, x, y, z + 3.89, .711, .156, .711, 0, PI / 2);
-    drum(brass, x, y, z + 3.976, .336, .11, .336, 0, PI / 2);
+function westVault({ box, mass, strip, drum }) {
+  // A buried raft takes both shear walls. The slot between the walls is
+  // deep enough to keep the lift trunk and its two coolant lines in shade.
+  mass(carbon, -20.4, -5.3, -10, 21.8, 3, 26);
+  mass(tin, -20.6, -3.67, -10.2, 19.6, .54, 24.6);
+  mass(chalk, -24, 8.15, -12.5, 5.8, 23.3, 14.6);
+  mass(carbon, -20, 7.38, -12.4, 2.4, 21.76, 10.4);
+  mass(ivory, -16.98, 3.63, -10.5, 3.84, 14.26, 12.6);
+  for (const x of [-20.56, -19.83]) {
+    drum(tin, x, 7.38, -7.09, .34, 21.5, .34);
+    for (const y of [-1, 6.3, 15.8]) box(black, x, y, -7.13, .52, .38, .64);
+  }
+  box(tin, -20, 17.97, -6.87, 2.42, .48, 1.34);
+  box(signal, -19.1, 13.4, -6.5, .34, 3.9, 1.85);
+
+  // Replaceable outer shield. Exposed joint covers stop short of the
+  // edges where the plates slide into the two vertical retainers.
+  for (const [low, high] of [[-3.4, 1.6], [1.67, 10.2], [10.27, 19.8]]) {
+    box(ivory, -24.1, (low + high) / 2, -5.05, 5.54, high - low, .58);
+  }
+  for (const x of [-26.63, -21.59]) box(chalk, x, 8.2, -4.72, .18, 22.94, .22);
+  box(carbon, -24.22, 15.55, -4.73, 3.61, 1.06, .14);
+  for (let i = 0; i < 4; i++) box(tin, -24.22, 15.17 + .26 * i, -4.59, 3.53, .09, .35, 0, .4);
+  box(signal, -25.5, 17.91, -4.73, .96, 3.64, .14);
+  box(chalk, -18.5, 3.54, -4.03, .65, 13.9, .52);
+  box(black, -16.49, 2.13, -4.13, 2.11, 4.67, .21);
+  box(tin, -16.49, 2.13, -3.99, 1.87, 4.42, .17);
+  box(carbon, -16.49, 3.65, -3.88, 1.63, .44, .12);
+
+  // The two deep knees resolve the spotting room load into the east
+  // wall, leaving an uninterrupted sight line beneath the gallery.
+  for (const z of [-11.5, -5.13]) {
+    box(carbon, -15.02, 6.93, z, .51, 7.64, 1.11);
+    box(chalk, -13.26, 7.12, z, .88, Math.hypot(3.68, 6.45), .81, -Math.atan2(3.68, 6.45));
+    box(tin, -13.92, 10.36, z, 7.8, .72, 1.2);
+    box(carbon, -11.46, 9.98, z, 1.33, .34, 1.27);
+  }
+  mass(chalk, -14.42, 11.2, -8.04, 9.4, 1.08, 11.2);
+  mass(black, -14.5, 12.66, -8.18, 8.48, 1.92, 10.14);
+  mass(ivory, -14.7, 14.4, -8.28, 10.1, 1.68, 12.3);
+  box(tin, -14.44, 13.65, -2.21, 9.88, .28, .85);
+  box(ivory, -14.41, 11.29, -2.32, 9.48, .8, .53);
+  box(signal, -10.39, 11.31, -2.027, 1.3, .75, .09);
+  box(signal, -9.65, 11.31, -3.48, .09, .75, 2.89);
+  box(chalk, -14.54, 15.42, -10.16, 7.3, .44, 6.74);
+  box(carbon, -16.81, 15.95, -11.7, 2.34, .7, 2.82);
+
+  // Recess the glass behind a projecting visor. Only a few occupied
+  // stations have lamps, mounted high to avoid reflecting off the deck.
+  for (let i = 0; i < 6; i++) {
+    const x = -17.96 + 1.39 * i;
+    box(carbon, x, 12.63, -2.99, 1.29, 1.67, .16, 0, .16);
+    box(tin, x - .68, 12.63, -2.85, .091, 1.94, .54, 0, .16);
+    if (i === 1 || i === 2 || i === 5) strip(task, x, 13.04, -2.82, .99, .136, .088);
+  }
+  for (let i = 0; i < 5; i++) {
+    const z = -4.14 - i * 1.95;
+    box(carbon, -10.17, 12.63, z, .22, 1.58, 1.8);
+    box(tin, -10, 12.63, z - .93, .63, 1.89, .13);
+    if (i < 2) strip(task, -10.03, 13.04, z, .09, .13, 1.48);
   }
 
+  // The folded optical axis turns out over the approach. The barrel
+  // stands proud of the head so the front baffle casts a deep shadow.
+  box(tin, -24, 19.92, -12.5, 5.95, .32, 14.98);
+  drum(carbon, -23.92, 20.33, -8.1, 4.01, .57, 4.01);
+  drum(chalk, -23.92, 21.35, -8.1, 2.94, 1.56, 2.94);
+  drum(black, -23.92, 22.17, -8.1, 3.13, .25, 3.13);
+  box(ivory, -23.92, 23.69, -7.67, 3.59, 2.92, 4.15);
+  box(chalk, -23.92, 24.95, -5.32, 3.62, .41, 1.13);
+  drum(tin, -23.92, 23.58, -5.48, 2.48, .54, 2.48, 0, PI / 2);
+  drum(black, -23.92, 23.58, -5.11, 2.14, .24, 2.14, 0, PI / 2);
+  drum(carbon, -23.92, 23.58, -4.98, 1.49, .08, 1.49, 0, PI / 2);
+  box(carbon, -22.1, 23.51, -8.52, .23, 1.86, 1.75);
+  box(tin, -21.89, 23.51, -8.52, .22, 1.59, 1.57);
+
+  for (const [x, z, height] of [[-26.28, -17.9, 5.71], [-21.89, -14.9, 3.59]]) {
+    box(carbon, x, 20.39, z, .85, .67, .91);
+    box(chalk, x, 20.09 + height / 2, z, .116, height, .116);
+    box(tin, x, 21.65, z, .29, 2.18, .29);
+    box(tin, x, 19.7 + height, z, 1.57, .11, .16);
+    strip(signal, x, 20.15 + height, z, .17, .19, .17);
+  }
+
+  // A shielded freight lock sits under the bridge. Its lowered sill
+  // runs out onto the raft, below the pilot's path through the seal.
+  mass(carbon, -12.24, -3.2, -5.2, 8.6, 6.75, 14.48);
+  mass(chalk, -12.15, .49, -5.08, 8.91, .73, 15.1);
+  mass(tin, -12.29, -5.29, 3.67, 9.51, 2.68, 4.44);
+  box(black, -12.13, -1.88, 2.08, 6.24, 3.93, .26);
+  for (const s of sides) {
+    const x = -12.13 + s * 1.32;
+    box(tin, x, -2.11, 2.19, 2.58, 3.58, .19);
+    box(chalk, x, -2.05, 2.31, 2.36, 2.96, .15);
+    box(carbon, x, -1.27, 2.41, 1.61, .47, .12);
+    box(signal, -12.13 + s * 2.91, -1.12, 2.27, .24, 1.42, .44);
+    strip(task, x, .013, 2.87, 1.31, .126, .14);
+  }
+  box(tin, -12.13, .21, 2.67, 6.53, .31, 1.52);
+  box(chalk, -12.13, -3.85, 4, 6.22, .25, 3.8);
+}
+
+function eastVault({ box, mass, strip, drum }) {
+  // Pull the upper wall back behind the loading doors. The deep reveal
+  // shelters the coolant mains and lets the crane reach their couplings.
+  mass(carbon, 19.68, -.62, -13.1, 23.54, 11.56, 20.8);
+  mass(black, 19.56, -2.04, -1.15, 23.32, 8.72, 3.2);
+  mass(carbon, 19.4, -4.78, 1.98, 22.94, 3.24, 3.28);
+  box(tin, 19.38, -3.08, 2.01, 23.14, .18, 3.48);
+  box(black, 15.08, -2.94, 1.98, 10.55, .11, 3.4);
+
+  // Unequal roof spans share a continuous structural deck. The outboard
+  // lift gear needs more headroom and sits behind the loading line.
+  mass(carbon, 19.47, 5.4, -10.45, 23.82, .64, 25.9);
+  box(black, 16.54, 5.49, 2.91, 17.96, .54, 1.14);
+  box(ivory, 16.52, 6.08, .1, 18.3, .86, 7.56);
+  box(chalk, 16.52, 6.27, -13.78, 18.26, .48, 20.18);
+  box(carbon, 16.65, 5.83, -13.68, 17.98, .38, 20.15);
+  box(ivory, 28.58, 5.99, -10.88, 5.78, .66, 26.1);
+  for (const x of [9.21, 20.93, 24.72]) {
+    box(carbon, x, 4.86, .27, .52, .64, 5.99);
+    box(tin, x, 4.37, -.49, .34, .43, 4.96, 0, -.27);
+  }
+  box(signal, 8.32, 6.08, 3.89, .74, .85, .07);
+  box(black, 22.14, 6.08, 3.886, .09, .85, .045);
+  mass(carbon, 26.04, 7.54, -15.34, 9.92, 2.54, 15.82);
+  box(black, 26.12, 8.34, -7.18, 9.74, .71, .66);
+  box(ivory, 26.31, 9.11, -14.71, 11.34, .75, 18.46);
+  box(tin, 26.19, 8.71, -6.58, 10.84, .18, 1.94);
+  box(chalk, 30.13, 7.57, -7.33, 1.87, 2.31, 1.47);
+  for (const x of [22.04, 23.2, 24.36, 25.52]) {
+    box(tin, x, 8.35, -6.82, .11, .7, .24, -.24);
+  }
+
+  // Separate sliding leaves land on a common recessed sill. The diagonal
+  // stiffeners carry the free edges back to their top roller carriages.
+  for (const s of sides) {
+    const x = 15.1 + s * 2.56;
+    box(carbon, x, -.38, .69, 5.02, 4.92, .52);
+    box(black, x, .94, .99, 4.79, .09, .13);
+    box(tin, x, -.61, 1.03, 5.99, .18, .16, s * .66);
+    box(tin, 15.1 + s * 4.96, -.4, 1.2, .27, 5.04, .55);
+    box(black, 15.1 + s * .19, -.39, 1.16, .29, 4.89, .42);
+    box(chalk, 15.1 + s * .19, -.25, 1.4, .12, .86, .12);
+    box(signal, 15.1 + s * 4.96, 1.48, 1.49, .28, .76, .08);
+    box(tin, 15.1 + s * 3.31, -2.91, 2.21, .21, .13, 2.97);
+  }
+  box(carbon, 8.93, -.34, 1.2, 2.06, 5.65, 1.68);
+  box(chalk, 8.67, -.28, 2.08, 1.28, 5.31, .24);
+  box(carbon, 25.86, -.34, .93, 11.18, 5.54, 1.32);
+  box(black, 26.68, -.28, 1.64, 6.9, 3.96, .18);
+  for (let i = 0; i < 5; i++) {
+    box(carbon, 26.68, 1.19 - i * .73, 1.86, 6.71, .53, .58, 0, -.45);
+  }
+  box(tin, 21.58, -.99, 1.64, 1.52, 3.91, .4);
+  box(black, 21.58, .19, 1.86, .94, .67, .1);
+  box(signal, 22.08, -1.21, 1.92, .1, .61, .16);
+
+  // The narrow service walk doubles as the door track housing.
+  box(carbon, 19.6, 2.39, .25, 23.74, .49, 4.76);
+  box(tin, 19.56, 2.65, .31, 23.84, .1, 4.82);
+  box(black, 19.58, 2.32, 2.65, 23.28, .18, .18);
+  box(black, 19.52, 3.86, -2.56, 23.1, 2.49, .44);
+  for (const [y, diameter] of [[3.26, .42], [4.15, .64]]) {
+    drum(tin, 18.72, y, -.67, diameter, 19.04, diameter, PI / 2);
+    for (const x of [11.92, 18.74, 23.35]) {
+      drum(carbon, x, y, -.67, diameter + .19, .38, diameter + .19, PI / 2);
+    }
+  }
+  for (const x of [9.36, 18.74, 27.89]) {
+    box(carbon, x, 3.86, -1.5, 1.34, 2.41, 1.97);
+    box(chalk, x, 3.84, -.37, 1.06, 2.28, .86);
+    box(black, x, 3.65, .08, .78, .64, .12);
+    box(tin, x, 3.68, .16, .38, .32, .14);
+  }
+  for (const [x, width] of [[10.77, 1.3], [16.93, 2.07], [26.46, 1.16]]) {
+    box(black, x, 4.94, 1.67, width + .3, .38, .82);
+    strip(task, x, 4.88, 2.08, width, .13, .12);
+  }
+
+  // A short guard protects access to the lift. Keep the pipe bay open
+  // above the doors so replacement spools can come straight out.
+  for (const x of [21.1, 24.24, 27.38, 30.52]) {
+    box(tin, x, 3.2, 2.43, .09, 1.09, .1);
+  }
+  box(tin, 25.81, 3.72, 2.43, 9.58, .1, .11);
+  box(tin, 25.81, 3.21, 2.43, 9.49, .06, .09);
+}
+
+function repairCrane({ box, mass, strip, drum }) {
+  const axis = 22.5, z = 8.5;
+  // Place inclined members by their pin centres so each end lands on a seat.
+  function beam(colour, x0, y0, x1, y1, depth, gauge, plane = z) {
+    const dx = x1 - x0, dy = y1 - y0;
+    box(colour, (x0 + x1) / 2, (y0 + y1) / 2, plane,
+      Math.hypot(dx, dy), gauge, depth, Math.atan2(dy, dx));
+  }
+
+  // The two buried shoes take the overturning load. Leave the passage
+  // beneath the bearing open for access to the repository behind it.
   for (const side of sides) {
-    for (let bay = 0; bay < 3; bay++) {
-      const x = side * (11 + 7.55 * bay);
-      const z = -.5 - 4.2 * bay;
-      const h = [9.65, 6.25, 3.35][bay];
-      mass(carbon, x, (h - 8) / 2, z - 8, 7.4, h + 8, 16);
-      box(steelTint(bay), x, h, z - 7.56, 7.54, .58, 17.58);
-      box(brass, x, h - .29, z + 1.18, 7.36, .23, .43, 0, .49);
-      box(black, x, h - 1.13, z + .22, 7.04, 1.52, .52);
-      // A recessed observation gallery wraps the front of each cold aisle.
-      // A few dark panes break the luminous line without animation.
-      for (let i = -4; i <= 4; i++) {
-        const wx = x + i * .73;
-        const lit = (i * side + 2 * bay + 4) % 6 !== 0;
-        box(navy, wx, h - 1.02, z + .51, .68, .96, .14, 0, .16);
-        if (lit) {
-          strip(bay === 1 ? 0x86b4ce : 0xffc273, wx, h - .9, z + .608, .59, .55, .08, 0, .16);
-        }
-        box(tin, wx + .336, h - 1.02, z + .73, .068, 1.03, .46, 0, .16);
-      }
-      box(steelTint(bay), x, h - 1.64, z + .52, 7.05, .22, 1.28);
-      // Four cassette stacks under the observation gallery. Stagger the
-      // cold plates in depth so their hinges and return slots pass in
-      // front of one another when viewed from the sides of the runway.
-      const count = 4 - bay;
-      const pitch = (h - 1.8 + (bay === 2 ? 5.2 : 3)) / count;
-      for (let rack = 0; rack < 4; rack++) {
-        const rx = x + side * (rack - 1.5) * 1.625;
-        const front = z + (rack % 2 ? .73 : .51);
-        box(black, rx, (h - 7.1) / 2, z + .17, 1.61, h + 3.6, .39);
-        box(carbon, rx, h - 1.81, front + .176, 1.42, .176, .23);
-        strip(ice, rx, h - 1.86, front + .25, 1.13, .077, .14);
-        for (let u = 0; u < count; u++) {
-          const y = h - 1.82 - (u + .5) * pitch;
-          box(lapis, rx, y, front - .16, 1.45, pitch - .12, .53);
-          box(black, rx, y + pitch * .07, front + .11, 1.23, pitch * .63, .095);
-          for (let blade = 0; blade < 3; blade++) {
-            box(blade === 0 ? 0x41677c : navy, rx, y + (.29 - .205 * blade) * pitch,
-              front + .222, 1.18, .135 * pitch, .29, 0, -.49);
-          }
-          box(tin, rx, y - pitch * .37, front + .126, 1.37, .13, .22, 0, -.32);
-          box(copper, rx - .637 * side, y + .11, front + .247, .099, pitch * .6, .19);
-          strip((u + rack + bay) % 4 ? ice : amber, rx + .41 * side, y - pitch * .36,
-            front + .252, .24, .075, .074);
-        }
-      }
-      for (const sign of sides) {
-        const column = x + 3.51 * sign;
-        box(steelTint(bay), column, (h - 6) / 2, z + .5, .35, h + 6, 1.67);
-        box(copper, column, h - 1.3, z + 1.37, .37, 2.4, .15);
-        box(tin, column, h - 2.8, z + .9, .37, .47, 1.06);
-        box(navy, column, h + .135, z + .83, .32, .36, .32);
-        strip(amber, column, h + .42, z + .83, .12, .23, .13);
-      }
-      if (bay === 2) exchanger(x, h, side);
-      else {
-        // Shallow, receding heat pipes keep the space above the seal free.
-        for (let i = 0; i < 2; i++) {
-          const y = h + .68 + i * .44, pz = z - 1.14 - i * 2.36;
-          drum(i % 2 ? tin : copper, x, y, pz, .86, 6.91, .86, PI / 2);
-          for (const sign of sides) {
-            box(steelTint(bay), x + sign * 2.83, (h + y) / 2, pz, .32, y - h + 1, 1.28);
-          }
-        }
-      }
-      // The supply manifold sits clear of the upper landing terrace.
-      const foot = bay === 2 ? -4.79 : -2.64;
-      drum(copper, x, foot, z + 1.15, .37, 7.12, .37, PI / 2);
-      for (const s of sides) box(tin, x + 2.4 * s, foot, z + .87, .3, .62, 1.17);
+    const foot = axis + side * 3.65;
+    mass(carbon, foot, -6.06, z, 3.16, 1.12, 4.8);
+    box(tin, foot, -5.43, z, 2.8, .26, 4.23);
+    box(black, foot, -4.91, z, 1.98, .84, 3.44);
+    const shoulder = axis + side * .78;
+    beam(carbon, foot, -4.94, shoulder, 9.86, 2.38, 1.19);
+    for (const face of sides) {
+      beam(side < 0 ? ivory : chalk, foot, -5.08, shoulder, 9.82,
+        .34, 1.33, z + face * 1.31);
     }
-    // Stepped landing terraces anchored in the regolith.
-    for (let tier = 0; tier < 3; tier++) {
-      const y = -3.25 - tier * 1.07, z = 6.6 + tier * 3.13;
-      const w = 14 + tier * 2.1;
-      mass(carbon, side * (7 + w / 2), y - .82, z - 8, w, 1.75, 16);
-      box(stone, side * (7 + w / 2), y + .14, z - 8, w, .32, 16.4);
-      box(copper, side * (7 + w / 2), y - .13, z + .12, w, .09, .29);
-      for (let i = 0; i < 8; i++) {
-        strip(amber, side * (7.7 + i * (w - 1) / 8), y + .33, z, .5, .075, .28);
-      }
-    }
+    drum(tin, foot, -4.91, z, .65, 3.72, .65, 0, PI / 2);
   }
-  // The west exchanger carries the site antenna, clear of the central seal.
-  const mast = -26.1 - reach, z = exchangerZ;
-  box(tin, mast, 17.16, z + .06, 1.9, .54, 2.55);
-  box(navy, mast, 17.65, z, 2.21, .81, 1.58);
-  box(copper, mast, 18, z, 2.29, .16, 1.65);
+  box(tin, axis, 4.68, z, 3.76, .54, 2.24);
+  beam(carbon, 20.8, 4.76, 23.32, 9.72, 1.04, .52);
+  mass(carbon, axis, 9.7, z, 4.18, 1.18, 3.61);
+  drum(tin, axis, 10.41, z, 3.45, .36, 3.45);
+  drum(black, axis, 10.76, z, 3.14, .41, 3.14);
+
+  // The running surface continues under the jib, clear of the upper stays.
+  mass(carbon, 18.16, 11.47, z, 19.92, 1.1, 1.43);
+  box(chalk, 18.16, 12.04, z, 20.04, .23, 1.75);
+  box(tin, 14.62, 10.9, z, 12.8, .18, 1.86);
+  for (const face of sides) {
+    const plane = z + face * .77;
+    box(ivory, 14.86, 11.61, plane, 12.8, .82, .26);
+    beam(chalk, 10.41, 12.08, axis, 15.32, .16, .18, plane);
+    beam(tin, 16.58, 12.08, axis, 15.32, .14, .14, plane);
+    beam(carbon, axis, 15.32, 27.36, 12.08, .31, .32, plane);
+    beam(ivory, 21.49, 11.46, axis, 15.34, .53, .63, plane);
+    beam(tin, 23.53, 11.46, axis, 15.34, .46, .4, plane);
+  }
+  for (const x of [10.41, 16.58, 27.36]) box(carbon, x, 12.18, z, .52, .37, 2.04);
+  drum(carbon, axis, 15.32, z, .85, 2.33, .85, 0, PI / 2);
+  drum(chalk, axis, 15.32, z, .49, 2.42, .49, 0, PI / 2);
+  box(signal, 8.25, 11.5, z, .45, 1.37, 1.98);
+
+  // A short stack of ballast slabs hangs in a cradle under the tail.
+  mass(black, 26.94, 10.25, z, 3.35, 3.44, 2.58);
   for (let i = 0; i < 3; i++) {
-    const h = 19.2 + i * 2.3;
-    for (const s of sides) {
-      box(i % 2 ? copper : ivory, mast + s * .75, h, z, .17, 2.33, .17);
-      box(tin, mast, h, z + .08 * s, .086, 2.65, .082, .565 * s);
-    }
-    box(tin, mast, h + 1.14, z, 1.83, .12, .52);
-    if (i % 2 === 0) strip(signal, mast, h + 1.15, z + .3, .21, .18, .16);
+    box(i === 0 ? tin : chalk, 26.94, 9.02 + i * .97, z, 3.54, .89, 2.89);
   }
-  drum(ivory, mast, 26.7, z, .14, 3.6, .14);
-  strip(signal, mast, 28.6, z, .21, .23, .21);
+  for (const face of sides) {
+    box(carbon, 27.36, 10.35, z + face * 1.48, .47, 3.56, .23);
+  }
+  box(carbon, 26.94, 8.55, z, 3.74, .24, 3.26);
+
+  // The trolley carries a twin-fall hoist. Keep the unloaded gripping
+  // jaws open and parked outboard of the pilot's approach corridor.
+  const trolley = 9.96;
+  box(black, trolley, 10.54, z, 2.24, .67, 2.12);
+  drum(tin, trolley, 10.04, z, 1.04, 1.89, 1.04, 0, PI / 2);
+  for (const side of sides) {
+    box(chalk, trolley, 10.27, z + side * 1.1, 2.08, 1.22, .24);
+    box(tin, trolley + side * .47, 7.53, z, .108, 5.04, .108);
+  }
+  strip(task, trolley, 9.78, z + 1.225, .68, .13, .07);
+  drum(black, trolley, 5.04, z, 1.03, .88, 1.03, 0, PI / 2);
+  for (const side of sides) {
+    box(signal, trolley, 5.04, z + side * .47, 1.29, 1.08, .23);
+    const elbow = trolley + side * .73;
+    beam(tin, trolley + side * .34, 4.77, elbow, 3.82, .46, .29);
+    beam(ivory, elbow, 3.93, trolley + side * .43, 3.53, .54, .27);
+  }
+  drum(tin, trolley, 5.04, z, .43, 1.24, .43, 0, PI / 2);
 }
 
-function steelTint(bay) {
-  return bay === 1 ? tin : ivory;
+function receivingHall({ box, mass, strip, drum }) {
+  // A low transverse bunker joins the archives. Both ends of the radiator
+  // seat on pivots above the raft, behind the two very different rooflines.
+  mass(carbon, 0, -4.91, -7.24, 16.2, 3.66, 20.48);
+  mass(black, 0, .24, -5.12, 14.8, 6.88, 12.22);
+  for (const s of sides) {
+    const bearing = 13.3 * s;
+    mass(carbon, bearing, -.98, -2.14, 2.14, 4.78, 3.47);
+    box(tin, bearing, 1.03, -.52, 2.45, 1.16, 2.36);
+    drum(black, bearing, 1.34, .73, 1.53, .71, 1.53, 0, PI / 2);
+    drum(chalk, bearing, 1.34, 1.09, .92, .28, .92, 0, PI / 2);
+
+    // The runway blades pass through sprung buffers. A tall replaceable
+    // cheek guards each ram from the outwash at the end of a descent.
+    const x = s * 6.58;
+    mass(carbon, x, .32, .6, 1.88, 7.53, 5.39);
+    box(black, x, 2.38, 3.25, .95, 1.37, .74);
+    box(s < 0 ? chalk : ivory, x + s * .68, .46, 3.43, .43, 6.99, 1.13);
+    box(signal, x + s * .68, 2.25, 4, .43, 1.17, .06);
+    drum(tin, x, -.28, 3.27, .46, 4.94, .46);
+    drum(black, x, -1.68, 3.29, .85, 2.29, .85);
+    drum(chalk, x, -.61, 3.29, .92, .18, .92);
+    box(black, x, 3.26, 3.18, 1.14, .47, 1.27);
+    strip(task, x, 3.23, 3.81, .93, .13, .14);
+
+    // Slab doors retract into the side pockets. The drive heads remain
+    // behind their rubber bump rails, outboard of the pressure coupling.
+    const door = s * 4.15;
+    mass(carbon, door, .24, 1.53, 3.19, 6.56, 1.68);
+    box(s < 0 ? chalk : tin, door, .24, 2.41, 2.69, 6.38, .42);
+    box(black, s * 5.31, .24, 2.67, .32, 6.03, .32);
+    box(tin, s * 5.3, .24, 2.79, .145, 5.85, .14);
+    for (const y of [-2.02, 2.43]) {
+      box(carbon, door, y, 2.7, 2.74, .38, .27);
+      box(black, s * 3.07, y, 2.89, .61, .73, .39);
+      drum(tin, s * 3.07, y, 3.1, .35, .2, .35, 0, PI / 2);
+      box(black, s * 5.29, y, 2.86, .58, .59, .38);
+    }
+    box(black, s * 3.34, .5, 2.83, 1.55, 1.55, .52);
+    box(carbon, s * 3.26, .5, 3.09, 1.39, 1.32, .34);
+    for (const y of [.08, .92]) {
+      drum(tin, s * 3.84, y, 3.25, .22, 1.93, .22, PI / 2);
+      drum(carbon, s * 4.35, y, 3.25, .46, 1.42, .46, PI / 2);
+      drum(chalk, s * 3.76, y, 3.25, .49, .14, .49, PI / 2);
+      box(black, s * 4.87, y, 2.94, .42, .56, .76);
+    }
+    // The braking brackets have their own black backing. Leave their
+    // faces at z=3.49 to clear all three windows of the animated lights.
+    box(black, s * 2.48, .5, 2.11, .63, 1.92, 2.53);
+    box(carbon, s * 2.5, .5, 3.39, .59, 1.39, .2);
+    for (const y of [-.25, 1.25]) box(ivory, s * 2.48, y, 3.42, .62, .14, .26);
+    box(signal, s * 2.82, .5, 3.24, .15, 1.63, .37);
+  }
+
+  // The overhead transfer beam runs out over the western truck. A gap
+  // between the two girders exposes the traveller and its suspended brake.
+  mass(carbon, -.13, 3.91, -1.81, 15.18, .91, 10.59);
+  mass(black, .04, 4.78, -.17, 14.29, 1.02, 4.83);
+  mass(ivory, -1.15, 6.1, -.09, 17.16, 1.64, 8.63);
+  box(tin, -.15, 5.24, 3.68, 15.24, .19, 1.25);
+  box(black, -.15, 4.38, 3.53, 14.88, .22, 1.37);
+  for (const x of [-6.8, -3.64, .05, 2.32, 6.86]) {
+    box(tin, x, 4.79, 2.96, .23, .91, 1.64);
+  }
+  box(carbon, -4.97, 4.59, 3.87, 2.15, 1.24, 1.39);
+  box(signal, -4.97, 4.65, 4.51, 1.94, .84, .31);
+  for (const x of [-5.57, -4.37]) drum(black, x, 4.65, 4.69, .44, .16, .44, 0, PI / 2);
+  box(tin, -5.01, 3.94, 3.76, .82, .63, 1.12);
+  box(black, -4.97, 3.66, 3.77, 1.34, .32, 1.25);
+  strip(task, -4.97, 3.6, 4.39, .85, .1, .08);
+  for (const x of [-7.28, .17, 3.92]) box(carbon, x, 6.1, 4.231, .059, 1.63, .034);
+  box(signal, -8.85, 6.1, 4.22, 1.49, 1.63, .08);
+
+  // The bay number is stencilled on the last shield, above the door
+  // travel. The flat bars are part of the metal batch like the paint below.
+  for (const y of [5.61, 6.59]) {
+    box(carbon, 5.24, y, 4.234, .65, .155, .032);
+    box(carbon, 6.21, y, 4.234, .78, .155, .032);
+  }
+  for (const x of [4.94, 5.54]) box(carbon, x, 6.1, 4.234, .16, .87, .032);
+  box(carbon, 6.52, 6.4, 4.234, .16, .34, .032);
+  box(carbon, 6.214, 6.1, 4.234, .78, .16, .032, .45);
+  box(carbon, 5.9, 5.8, 4.234, .16, .34, .032);
+
+  // An external service platform reaches the drive on the west side.
+  // The access stair rises from the freight lock, clear of both rails.
+  mass(carbon, -8.25, 2.03, .76, 1.61, 4.45, 4.94);
+  box(tin, -8.69, 3.32, 3.54, 3.16, .22, 2.85);
+  for (const x of [-10.1, -8.71, -7.37]) {
+    box(chalk, x, 3.93, 4.86, .068, 1.17, .068);
+    box(carbon, x, 2.68, 3.69, .17, .16, 2.61, 0, -.46);
+  }
+  for (const y of [3.91, 4.5]) box(chalk, -8.74, y, 4.86, 2.81, .074, .07);
+  for (let i = 0; i < 10; i++) {
+    box(tin, -12.92 + .28 * i, .97 + .245 * i, 3.95, .34, .082, 1.31);
+  }
+  const angle = Math.atan2(2.45, 2.8);
+  for (const z of [3.34, 4.56]) {
+    box(carbon, -11.64, 1.94, z, 3.89, .27, .16, angle);
+    box(chalk, -11.64, 3.05, z, 3.81, .072, .069, angle);
+    for (const i of [0, 4, 9]) box(tin, -12.92 + .28 * i, 1.34 + .245 * i, z, .057, 1.2, .057);
+  }
+  mass(carbon, -13.97, .64, 3.32, 2.92, .47, 3.05);
+  box(black, -13.97, .24, 2.47, 2.76, .63, .87);
 }
 
-const lapis = 0x0c2944, gold = 0xf4bf71;
+function captureBay({ box, strip, drum, rim }) {
+  // The ship meets a pressure coupling, recessed far inside the sliding
+  // shutters. The four triangular gussets transfer its load into the wall.
+  box(black, 0, .26, 1.53, 5.34, 6.42, 1.46);
+  for (const s of sides) {
+    box(carbon, s * 2.02, .46, 2.38, .38, 6.11, .49);
+    for (const edge of sides) {
+      const y = .5 + edge * 1.85;
+      box(tin, s * 1.62, y, 2.58, 1.69, .42, .64, -s * edge * PI / 4);
+      box(carbon, s * 1.89, y, 2.87, .62, 1.02, .52);
+      drum(chalk, s * 1.89, y, 3.14, .29, .11, .29, 0, PI / 2);
+    }
+  }
+  function face(colour, radius, depth, z) {
+    drum(colour, 0, .5, z, 2 * radius, depth, 2 * radius, 0, PI / 2);
+  }
+  face(carbon, 1.95, .86, 2.65);
+  face(tin, 1.81, .28, 3.12);
+  face(black, 1.73, .26, 3.28);
+  rim(carbon, 0, .5, 3.36, 1.69, 1.69, 2.1);
+  face(carbon, 1.1, .22, 3.49);
+  face(black, .54, .14, 3.64);
+  face(tin, .37, .19, 3.76);
+  face(black, .29, .14, 3.91);
+  rim(tin, 0, .5, 3.97, .256, .256, .48);
+  face(0x283331, .141, .037, 3.99);
+  face(black, .117, .017, 4.012);
+  strip(ice, 0, .5, 4.022, .057, .057, .014);
 
-function captureBay({ box, mass, strip, drum, rim }) {
-  // A recessed seal sits behind the guide ring. Nothing inside the full
-  // lateral and vertical flight envelope projects past the docking face.
-  mass(carbon, 0, -.14, -5, 14.8, 14.5, 13.6);
-  // Eight segments carry the vault roof around the pressure seal. The
-  // lower ends disappear into the runway on either side of the threshold.
-  box(lapis, 0, 6.72, 1.8, 14.5, .66, 1.68);
-  box(brass, 0, 6.93, 2.65, 14.65, .12, .18, 0, .36);
-  for (const side of sides) {
-    for (let i = -1; i < 3; i++) {
-      const a = (i + .5) * PI / 6, c = side * cos(a), s = sin(a);
-      const turn = side > 0 ? a : PI - a;
-      box(navy, c * 5.91, .5 + s * 5.91, 2.32, .81, 3.34, 1.44, turn);
-      box(ivory, c * 5.94, .5 + s * 5.94, 3.048, .51, 3.03, .29, turn, 0, .48);
-      box(copper, c * 5.64, .5 + s * 5.64, 3.17, .18, 3, .24, turn, 0, -.35);
-    }
-  }
-  // A stepped bronze lip surrounds a recessed, blue enamel annulus. The
-  // scale sits on its own front face, clear of the descending clamp shoes.
-  drum(carbon, 0, .5, 2.17, 11.44, .96, 11.44, 0, PI / 2);
-  drum(copper, 0, .5, 2.68, 10.95, .2, 10.95, 0, PI / 2);
-  drum(lapis, 0, .5, 2.89, 10.38, .33, 10.38, 0, PI / 2);
-  drum(navy, 0, .5, 2.96, 7.42, .22, 7.42, 0, PI / 2);
-  drum(black, 0, .5, 3.08, 6.2, .38, 6.2, 0, PI / 2);
-  for (const [radius, z, colour] of [[5.18, 2.95, gold], [4.21, 3.17, copper],
-    [3.23, 3.88, brass], [2.91, 3.87, ivory]]) {
-    rim(colour, 0, .5, z, radius, radius, radius);
-  }
-  // Twelve hour marks, subdivided to match the four locking shoes in
-  // each sector. Only the cardinal indices carry their own light.
-  for (let i = 0; i < 96; i++) {
-    const a = i * PI / 48, c = cos(a), s = sin(a);
-    const hour = i % 8 === 0;
-    const length = hour ? .55 : i % 4 === 0 ? .36 : i % 2 === 0 ? .23 : .12;
-    const r = 4.94 - length / 2;
-    box(hour ? gold : ivory, r * c, .5 + r * s, 3.07, length, hour ? .145 : .049, .045, a);
-    if (hour) {
-      // The keystone clears the inward bevel on both neighbouring panels.
-      box(navy, c * 5.737, .5 + s * 5.737, 2.94, 1.16, .61, .82, a);
-      box(copper, c * 5.43, .5 + s * 5.43, 3.25, .7, .53, .4, a, 0, -.28);
-      box(black, c * 5.37, .5 + s * 5.37, 3.434, .33, .43, .12, a, 0, -.28);
-      if (i % 24 === 0) strip(amber, c * 5.37, .5 + s * 5.37, 3.502, .17, .35, .07, a, 0, -.28);
-      else box(ivory, c * 5.37, .5 + s * 5.37, 3.54, .15, .15, .19, a + PI / 4);
-    }
-  }
-  // Individual clamp shoes, enamel panels, fasteners and inset guidance lights.
-  for (let i = 0; i < 48; i++) {
-    const a = i * PI / 24, c = cos(a), s = sin(a);
-    const major = i % 4 === 0;
-    // Behind each lock shoe, ceramic standoffs carry the illuminated seal.
-    box(black, c * 3.015, .5 + s * 3.015, 3.356, .77, .387, 1.11, a);
-    box(major ? copper : i % 2 ? lapis : navy, c * 3.69, .5 + s * 3.69, 3.15,
-      major ? .99 : .74, .414, major ? 1.37 : .83, a);
-    if (major) {
-      // The enamel pressure arms bridge the raised guide rings. A pin
-      // passes through the root of each arm on the outer bronze race.
-      box(carbon, c * 3.55, .5 + s * 3.55, 3.934, 1.08, .37, .37, a, 0, .26);
-      box(ivory, c * 3.54, .5 + s * 3.54, 4.111, .93, .306, .164, a, 0, .26);
-      drum(copper, c * 3.942, .5 + s * 3.942, 4.039, .319, .176, .319, 0, PI / 2);
-      box(gold, c * 3.942, .5 + s * 3.942, 4.132, .14, .14, .067, a + PI / 4);
-      box(copper, c * 2.985, .5 + s * 2.985, 4.091, .446, .43, .484, a, 0, -.23);
-      strip(amber, c * 2.908, .5 + s * 2.908, 4.327, .146, .306, .077, a, 0, -.23);
-      // The two horizontal shoes carry the final pair of brake indicators.
-      const indicator = i % 24 === 0;
-      box(carbon, 2.48 * c, .5 + 2.48 * s, 3.41, indicator ? .46 : .33, 1.22, .18, a);
-      if (!indicator) box(ivory, 2.48 * c, .5 + 2.48 * s, 3.51, .054, .3, .06, a);
-    } else if (i % 2 === 0) {
-      box(tin, c * 3.7, .5 + s * 3.7, 3.6, .315, .29, .132, a);
-      strip(amber, c * 3.066, .5 + s * 3.066, 3.94, .076, .255, .074, a);
-      drum(brass, c * 3.7, .5 + s * 3.7, 3.71, .146, .121, .146, 0, PI / 2);
-    } else {
-      box(0x46647c, c * 3.7, .5 + s * 3.7, 3.568, .44, .31, .183, a, 0, .37);
-      box(gold, c * 3.54, .5 + s * 3.54, 3.705, .056, .264, .066, a, 0, .37);
-    }
-  }
-  // The rotating frame runs over uninterrupted enamel. Keep the lip below
-  // the lowest brass crossing, including when the lock is partway closed.
-  drum(0x123959, 0, .5, 3.385, 4.46, .26, 4.46, 0, PI / 2);
-  rim(copper, 0, .5, 3.47, 2.192, 2.192, 1.55);
-  for (const side of sides) {
-    // Arrestor rails terminate in a pair of cylinder housings. The exposed
-    // piston is held at both ends, with a collar at the same height as the rail.
-    const x = side * 6.58;
-    box(carbon, x, 1.64, 2.24, 1.19, 9.11, 1.64);
-    drum(tin, x, 1.64, 3.033, .59, 8.82, .59);
-    for (const y of [-1.62, 4.81]) {
-      drum(navy, x, y, 3.052, .992, 2.38, .992);
-      for (const s of sides) drum(copper, x, y + .91 * s, 3.052, 1.04, .25, 1.04);
-    }
-    box(ivory, side * 7.055, 1.42, 2.56, .286, 8.52, 1.9);
-    box(copper, x, 2.21, 3.109, .94, 1.21, .961);
-    box(navy, x, 2.21, 3.586, .794, .94, .243);
-    strip(ice, side * 7.056, 1.43, 3.521, .09, 5.48, .14);
-  }
-
-  // A six-jaw collet surrounds the spindle. The open shoes cover the
-  // amber windows in their tracks. Closure exposes the lamps mechanically.
-  drum(lapis, 0, .5, 3.58, 2.66, .24, 2.66, 0, PI / 2);
-  rim(gold, 0, .5, 3.71, 1.32, 1.32, 1.32);
-  drum(copper, 0, .5, 3.81, .88, .32, .88, 0, PI / 2);
-  drum(lapis, 0, .5, 3.98, .74, .12, .74, 0, PI / 2);
-  rim(gold, 0, .5, 4.026, .362, .362, 1.56);
-  drum(brass, 0, .5, 4.057, .328, .104, .328, 0, PI / 2);
-  drum(0x28577a, 0, .5, 4.11, .264, .054, .264, 0, PI / 2);
-  drum(gold, 0, .5, 4.139, .082, .041, .082, 0, PI / 2);
+  // Each shoe has a recessed amber indicator uncovered by closure. A
+  // machined slide carries the nose up to the central pin without contact.
   for (let i = 0; i < 6; i++) {
     const a = i * PI / 3, c = cos(a), s = sin(a);
-    box(black, .861 * c, .5 + .861 * s, 3.704, .858, .405, .042, a);
-    for (const side of sides) {
-      // Bearing strips support the moving shoe at z=3.752 without
-      // rubbing against the status window in the middle of the track.
-      box(carbon, .86 * c - side * .169 * s, .5 + .86 * s + side * .169 * c,
-        3.736, .82, .072, .032, a);
-      box(tin, .889 * c - side * .238 * s, .5 + .889 * s + side * .238 * c,
-        3.755, .782, .092, .14, a);
-      box(0xb3cfdf, .897 * c - side * .254 * s, .5 + .897 * s + side * .254 * c,
-        3.819, .738, .068, .059, a, side * .52);
+    box(black, .796 * c, .5 + .796 * s, 3.61, .73, .43, .06, a);
+    for (const edge of sides) {
+      const x = .825 * c - edge * .208 * s, y = .5 + .825 * s + edge * .208 * c;
+      box(tin, x, y, 3.673, .69, .066, .19, a);
+      box(chalk, x, y, 3.764, .68, .035, .026, a);
     }
-    strip(amber, 1.08 * c, .5 + 1.08 * s, 3.722, .13, .25, .055, a);
-    strip(ivory, .264 * c, .5 + .264 * s, 4.045, .071, .227, .034, a);
+    strip(amber, .971 * c, .5 + .971 * s, 3.647, .12, .213, .042, a);
   }
 
-  // Pack all moving parts together in the existing cladding buffer. The
-  // three square frames turn a half-index to line up with the twelve shoes.
+  // All moving parts are contiguous, so the drive only uploads its own
+  // transforms. The six dogs rotate first, then the fingers close radially.
   const parts = [];
   function moving(colour, a, r, z, w, h, d, rotor = false) {
     const index = box(colour, r * cos(a), .5 + r * sin(a), z, w, h, d, a);
     parts.push({ index, a, r, z, w, h, d, rotor });
   }
-  const apothem = 2.13 / Math.SQRT2;
-  for (let i = 0; i < 12; i++) {
-    const a = i * PI / 6, z = 3.554 + .041 * (i % 3);
-    moving(copper, a, 1.407, z - .009, .227, .136, .093, true);
-    moving(i % 3 === 0 ? ivory : gold, a, apothem, z,
-      .057, 2 * apothem + .05, .038, true);
-  }
   for (let i = 0; i < 6; i++) {
     const a = i * PI / 3;
-    moving(copper, a, 1.04, 3.838, .44, .36, .172);
-    moving(ivory, a, 1.015, 3.932, .364, .336, .068);
-    moving(lapis, a, 1.128, 3.967, .094, .227, .035);
+    moving(carbon, a, 1.35, 3.48, .4, .7, .17, true);
+    moving(i % 3 ? chalk : ivory, a, 1.41, 3.61, .328, .612, .16, true);
+    moving(black, a, 1.451, 3.686, .123, .3, .027, true);
+    moving(tin, a, 1.45, 3.7, .077, .142, .023, true);
+    moving(black, a, .98, 3.743, .39, .334, .145);
+    moving(ivory, a, .962, 3.846, .396, .323, .118);
+    moving(signal, a, .839, 3.918, .087, .291, .062);
+    moving(tin, a, 1.072, 3.912, .084, .195, .038);
   }
   return colletDrive(parts);
 }
@@ -658,137 +802,178 @@ function colletDrive(parts) {
 const mastX = 6.85;
 const gateSpacing = 10, gateCount = 9, threshold = 43;
 
-// A lip and a crater floor can differ by five metres at the same gate.
-// Seat each mast on its own terrain triangle, not a nominal flat runway.
 function foundations({ mass, box }, position, columns, dz) {
   for (const side of sides) {
     const x = side * mastX;
     let col = 0;
     while (col < columns - 2 && position.getX(col + 1) < x) col++;
-    const u = (x - position.getX(col)) / (position.getX(col + 1) - position.getX(col));
+    const left = position.getX(col);
+    const u = (x - left) / (position.getX(col + 1) - left);
     for (let i = 0; i < gateCount; i++) {
       const z = threshold + gateSpacing * i;
-      const row = (z - position.getZ(0)) / dz, j = Math.floor(row), v = row - j;
-      const k = j * columns + col;
+      // Match the diagonal of the terrain mesh so opposite masts may sit
+      // on a crater rim and floor while their lamps share one datum.
+      const row = (z - position.getZ(0)) / dz;
+      const v = row % 1;
+      const k = (row - v) * columns + col;
       const a = position.getY(k), b = position.getY(k + 1);
       const c = position.getY(k + columns), d = position.getY(k + columns + 1);
       const base = u + v <= 1 ? a + (b - a) * u + (c - a) * v :
         d + (c - d) * (1 - u) + (b - d) * (1 - v);
-      // A buried pile carries a copper isolator and two splayed braces.
-      mass(navy, x, base - .83, z, 1.37, 2.42, 1.16);
-      box(copper, x, base + .45, z, 1.21, .14, 1.05);
-      for (const leg of sides) {
-        box(tin, x + .26 * leg, base + 1.02, z, .14, 1.22, .33, leg * .43);
+
+      // Socket cast into a buried footing, with a removable dust cover.
+      mass(carbon, x, base - .87, z, .92, 2.2, 1.12);
+      box(chalk, x, base + .25, z, .99, .12, 1.18);
+      box(tin, x, base + .55, z, .39, .51, .52);
+    }
+  }
+}
+
+function approachGates({ box, mass, strip, drum }) {
+  for (const side of sides) {
+    const x = side * mastX;
+    for (let i = 0; i < gateCount; i++) {
+      const z = threshold + gateSpacing * i;
+      const height = i === 0 ? .45 : -1.38;
+      const length = i === 0 ? 1.71 : 1.28;
+      const centre = x - side * (length / 2 - .28);
+      const light = i === 0 ? amber : ice;
+
+      // The buried stalk reaches below the deepest bowl. A cross-pin
+      // supports the cantilever without a brace across the sight line.
+      mass(tin, x, (height - 16.25) / 2, z, .17, height + 15.75, .28);
+      drum(carbon, x, height - .31, z, .36, .42, .36, PI / 2);
+      mass(black, centre, height, z + .09, length, .46, .43);
+      // The ceramic visor flares upward towards the approaching pilot.
+      // Leave the inboard end open for the oblique view at each flyby.
+      box(ivory, centre, height + .279, z + .128, length + .12, .074, .66, 0, -.24);
+      box(i === 0 ? signal : chalk, x + side * .248, height - .024, z + .054,
+        .094, .55, .52);
+      for (const band of sides) {
+        strip(light, centre, height + band * .12, z + .34, length - .191, .14, .085);
+      }
+
+      // Single, double and triple range marks at 60 m, 30 m and the lip.
+      if (i % 3 !== 0) continue;
+      const marks = 3 - i / 3;
+      mass(black, x, height - .21 - .3 * marks, z + .22, 1.04, .6 * marks, .2);
+      for (let j = 0; j < marks; j++) {
+        strip(light, x, height - .51 - j * .6, z + .36, .87, .21, .1);
       }
     }
   }
 }
 
-function runway(group, { box, mass, strip, drum, shade }) {
-  // The braking surface begins 34 metres out from the pilot's stop at z=9.
-  // Beyond it pairs of poles mark the open channel through the crater field.
-  const stop = 9, edge = threshold, span = 40;
-  const pitch = 7.03, slope = .1, rake = Math.atan(slope);
-  const rail = z => 1.96 - slope * (z - 6);
-  mass(black, 0, -3.6, 23, 13.6, 1.29, span);
+function arrestorDeck({ box, mass, strip, drum, shade }) {
+  const span = threshold - 3, middle = threshold - span / 2;
+  const rail = z => 1.96 - .1 * (z - 6);
+  const rake = Math.atan(.1); // One metre of rise in ten metres of travel.
+  const length = (span - .08) / cos(rake);
+
+  // The leading edge is a replaceable crush beam ahead of the deep keel.
+  // Leave the centre span open underneath, in silhouette against the dust.
+  mass(black, 0, -3.55, middle, 13.56, 1.22, span);
+  mass(carbon, 0, -4.28, middle, 10.8, .34, span - .16);
+  box(tin, 0, -4.36, threshold - .04, 10.94, .1, .21);
   for (const side of sides) {
     const x = side * 5.52;
-    box(navy, x, -4.39, 23, .84, .44, span);
-    // The rising arrestor rails join the last gate to the sides of the
-    // collar. Their open trusses leave the scale of the galleries visible.
-    const track = side * 6.58;
-    box(navy, track, rail(23) - .1, 23, .43, .49, span / cos(rake), 0, rake);
-    box(ivory, track, rail(23) + .192, 23, .48, .155, span / cos(rake), 0, rake);
-    box(copper, track, rail(23) - .35, 23, .47, .08, span / cos(rake), 0, rake);
     for (let i = 0; i < 6; i++) {
-      const z = 6 + pitch * i;
-      mass(tin, x, -5.6, z, 1.05, 2.48, 1.19);
-      box(carbon, x, -6.39, z, 2.2, .65, 2.4);
-      box(copper, x, -4.82, z, 1.13, .2, 1.27);
-      // Knee braces meet the beam at the underside of the braking deck.
-      box(stone, x - side * .96, -4.96, z, 2.38, .29, .52, -side * .66);
-      const top = rail(z) - .24;
-      mass(navy, track, (top - 2.95) / 2, z, .4, top + 2.95, .6);
-      box(tin, track, -2.66, z, .51, .64, .96);
-      box(copper, track, rail(z), z, .54, .65, .74, 0, rake);
-      strip(amber, track, rail(z) + .357, z, .2, .08, .46, 0, rake);
-      if (i < 5) {
-        const fall = top + 2.68;
-        box(tin, track, top - fall / 2, z + 1.6, .26, .27,
-          Math.hypot(3.2, fall), 0, Math.atan2(fall, 3.2));
-      }
+      const z = 6 + 7.03 * i;
+      mass(carbon, x, -5.37, z, 1.61, 2.52, 2.28);
+      box(black, x, -6.28, z, 2.44, .69, 3.18);
+      box(tin, x, -4.56, z, 1.84, .25, 2.6);
+      box(chalk, x - side * .36, -5.36, z + 1.16, .72, 1.19, .12);
     }
-    // A split crash beam carries the threshold stripes around the lip.
-    // Its front face stays visible at grazing angles over the crater field.
-    box(navy, side * 3.18, -3.58, edge, 6.26, 1.11, .16);
-    box(ivory, side * 5.43, -3.54, edge + .11, 1.61, .77, .18);
-    box(copper, side * 3.18, -4.12, edge + .08, 6.26, .11, .24);
-    // Continuous channels keep the paired sweep legible in foreshortening.
-    box(black, side * 4.17, -2.82, 23, .92, .065, span);
-    box(ivory, side * 3.61, -2.82, 23, .14, .065, span);
-    box(copper, side * 4.74, -2.82, 23, .18, .065, span);
-  }
-  const plate = new THREE.Color();
-  for (let row = 0; row < 20; row++) {
-    const z = 4 + 2 * row;
-    for (let i = -3; i <= 3; i++) {
-      const x = 1.87 * i;
-      const light = shade(x, -2.836, z);
-      plate.set(i % 2 ? tin : navy).multiplyScalar(.32 + .68 * light);
-      box(plate, x, -2.901, z, 1.84, .13, 1.97);
-    }
-    for (const side of sides) {
-      box(navy, 6.31 * side, -2.753, z, .45, .21, 1.94);
-      box(brass, 6.31 * side, -2.64, z, .32, .045, 1.89);
-      if (row % 3 === 1 && row < 19) {
-        box(ivory, side * 1.31, -2.82, z, 2.71, .042, .34, 0, 0, -side * .43);
+    box(carbon, 3.24 * side, -3.56, threshold, 6.39, 1.04, .22);
+    box(black, 4.65 * side, -3.55, threshold + .1, 2.31, .62, .12);
+    box(tin, 4.64 * side, -3.42, threshold + .16, 1.87, .16, .07);
+    box(signal, 6.13 * side, -3.56, threshold + .12, .38, .91, .14);
+
+    // An exposed guide blade rides in deep sockets. Alternate high and low
+    // webs let the low sun reach the bed between the taller bearing blocks.
+    const track = side * 6.58;
+    box(carbon, track, rail(middle) - .08, middle, .4, .56, length, 0, rake);
+    box(tin, track, rail(middle) + .2, middle, .45, .09, length, 0, rake);
+    box(black, side * 6.36, rail(middle) - .025, middle, .095, .22, length, 0, rake);
+    box(tin, side * 6.29, rail(middle) - .116, middle, .095, .062, length, 0, rake);
+    for (let i = 0; i < 6; i++) {
+      const z = 6 + 7.03 * i;
+      const y = rail(z), height = y + 2.68;
+      const web = i === 0 || i === 2 ? 2.54 : .68;
+      mass(carbon, side * 6.43, -2.97 + height / 2, z, .7, height, web);
+      box(black, side * 6.31, -2.75, z, .94, .42, web + .38);
+      if (web > 1) {
+        box(chalk, side * 6.06, -2.55 + (height - .73) / 2, z,
+          .16, height - .73, web - .13);
+        box(tin, side * 6.35, -2.72 + height / 2, z + web / 2, .61, height - .48, .15);
+        box(signal, side * 6.04, y - .93, z + .65, .23, .37, .61);
       }
+      box(black, track, y + .197, z, .53, .26, .98, 0, rake);
+      strip(amber, track, y + .357, z, .2, .08, .46, 0, rake);
     }
-  }
-  for (const side of sides) {
-    const x = side * mastX;
-    for (let i = 0; i < gateCount; i++) {
-      const z = edge + gateSpacing * i;
-      const height = i === 0 ? .45 : -1.38;
-      // The deepest possible bowl on the approach drops below -12 m.
-      mass(tin, x, (height - 16) / 2, z, .21, 16 + height, .21);
-      drum(i === 0 ? copper : navy, x, height - .61, z, .48, 1.22, .48);
-      box(brass, x, height - .36, z, .51, .12, .51);
-      // A hood and an inward pointing twin bar make a paired gate even
-      // while the landing surface itself is hidden below the windscreen.
-      const length = i === 0 ? 1.71 : 1.28;
-      const centre = x - side * (length / 2 - .28);
-      mass(carbon, centre, height, z, length, .57, .64);
-      box(brass, centre, height + .31, z + .046, length + .13, .093, .91, 0, -.095);
-      // Lips shade each tube individually at the low solar angle.
-      box(navy, centre, height + .32, z + .18, length + .20, .067, .85, 0, -.095);
-      box(black, centre, height, z + .405, length, .06, .21);
-      for (const band of sides) {
-        box(i === 0 ? copper : ivory, centre + band * length / 2, height, z,
-          .093, .56, .862);
-        box(copper, centre + band * (length / 2 - .066), height, z + .34, .038, .52, .076);
-        strip(i === 0 ? amber : ice, centre, height + band * .12, z + .34,
-          length - .191, .14, .085);
-      }
-      box(navy, centre, height - .288, z + .02, length + .096, .085, .82);
-      box(tin, x - side * .4, height - .61, z, .12, 1.02, .21, side * .78);
-      // One, two, then three bars at 60 m, 30 m and the braking line.
-      if (i % 3 === 0) {
-        const marks = 3 - i / 3;
-        mass(carbon, x, height - .21 - .3 * marks, z + .23, 1.29, .6 * marks, .18);
-        for (let j = 0; j < marks; j++) {
-          strip(i === 0 ? amber : ice, x, height - .51 - j * .6, z + .36, .87, .21, .1);
-        }
-      }
+
+    // Preserve the open sightline along both moving light channels all the
+    // way to the stop. Their lenses sit proud of the black ceramic liners.
+    box(black, side * 4.17, -2.872, middle, .94, .164, span);
+    box(tin, side * 4.69, -2.88, middle, .1, .18, span);
+    box(ivory, side * 3.55, -2.88, middle, .21, .17, span);
+    for (let j = 0; j < 10; j++) {
+      const z = 5 + 4 * j;
+      const bed = shade(side * 1.73, -2.836, z) < .48 ? black : carbon;
+      box(bed, side * 1.728, -2.901, z, 3.406, .13, 3.955);
+      box(carbon, side * 5.745, -2.897, z, 1.96, .15, 3.95);
+      box(black, side * 5.17, -2.814, z + 1.3, .53, .024, .24);
+      box(tin, side * 5.17, -2.803, z + 1.3, .31, .037, .054);
     }
-  }
-  // Fold the threshold markings over the lip between the two light channels.
-  for (let i = -3; i <= 3; i++) {
-    box(ivory, i * .98, -2.82, edge - .6, .53, .045, 1.34);
-    box(ivory, i * .98, -3.12, edge + .065, .53, .61, .095);
+
+    // Broad aiming blocks shorten towards the stop. The outer threshold
+    // bars turn down the face so they survive a nearly edge-on approach.
+    for (const z of [13, 21, 29, 37]) {
+      box(ivory, side * 2.82, -2.834, z, .49, .053, (z - 1) * .068);
+    }
+    box(ivory, side * 1.97, -2.834, 9, 2.53, .053, .32);
+    for (const lane of [.83, 1.89, 2.95]) {
+      box(ivory, side * lane, -2.831, threshold - .88, .59, .068, 1.98);
+      box(ivory, side * lane, -3.17, threshold + .11, .59, .74, .096);
+    }
   }
 
-  const deckPairs = (edge - stop) / 2;
+  // A pair of cable reels feed the port guide. Their hoods bolt to the
+  // outer bearing plates, leaving the inboard hubs exposed for service.
+  for (const z of [6.91, 9.47]) {
+    mass(black, -5.54, -2.21, z, 1.39, 1.34, 2.28);
+    box(carbon, -6.29, -1.48, z, .21, 2.46, 1.06);
+    box(tin, -6.24, -.36, z, .22, .27, 1.26);
+    drum(tin, -5.62, -1.11, z, 1.46, 1.13, 1.46, PI / 2);
+    for (const x of [-6.12, -5.08]) {
+      drum(carbon, x, -1.11, z, 1.83, .12, 1.83, PI / 2);
+    }
+    drum(signal, -5.01, -1.11, z, .63, .23, .63, PI / 2);
+    box(chalk, -5.57, -.2, z, 1.35, .19, 1.43);
+    box(tin, -5.73, -.4, z + .79, 1.02, .17, .75, 0, .64);
+  }
+
+  // The opposite carriage encloses its hydraulic pack behind two lift-off
+  // panels. Leave a narrow inspection slit beneath the overhanging cap.
+  mass(carbon, 5.59, -1.87, 19.78, 1.57, 2.07, 5.18);
+  box(black, 5.58, -.78, 19.78, 1.52, .36, 5.03);
+  box(chalk, 5.53, -.57, 19.78, 1.62, .16, 5.27);
+  for (const z of [18.5, 21.06]) {
+    box(ivory, 4.81, -1.89, z, .15, 1.67, 2.48);
+    box(black, 4.73, -1.37, z + .75, .075, .16, .43);
+  }
+  box(signal, 5.13, -1.82, 22.4, .48, 1.62, .16);
+  for (let i = 0; i < 5; i++) {
+    box(black, 5.78, -1.22 - .22 * i, 22.38, .65, .105, .2, 0, .28);
+  }
+  strip(task, 5.24, -.787, 22.32, .64, .064, .16);
+}
+
+function runway(group, factory) {
+  arrestorDeck(factory);
+  approachGates(factory);
+  const stop = 9;
+  const deckPairs = (threshold - stop) / 2;
   const lights = new THREE.InstancedMesh(new THREE.BoxGeometry(),
     new THREE.MeshBasicMaterial(), 2 * (deckPairs + 3));
   lights.name = 'Lunar approach centreline cues';
@@ -836,21 +1021,17 @@ export function createLunarApproach(scene, shadows = false) {
   const random = sequence();
   const dust = grit(random);
   const factory = yard(group, dust, shadows);
-  repository(factory);
+  westVault(factory);
+  eastVault(factory);
+  repairCrane(factory);
+  receivingHall(factory);
   const receive = captureBay(factory);
   radiatorCrown((color, x, y, z, w, h, d, turn, lamp) => {
     const part = lamp ? factory.strip : factory.box;
     const scale = 1.82;
-    part(color, x * scale, y * scale + 3.5, z * scale - 2.5,
+    part(color, x * scale, y * scale + 3.5, z * scale - .45,
       w * scale, h * scale, d * scale, turn);
   });
-  for (const side of sides) {
-    for (let j = 0; j < 10; j++) {
-      const a = side * (.46 + j * .106);
-      factory.box(brass, 9.5 * sin(a), 3.5 + 9.5 * cos(a), -3, 1.12, .72, 3.1, -a);
-    }
-    factory.box(navy, side * 5.32, 8.8, -3, 1.1, 6.5, 1.6, side * .39);
-  }
   const lamps = runway(group, factory);
   valley(group, factory, dust, random, shadows);
   const cladding = factory.finish();

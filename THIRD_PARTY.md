@@ -39,6 +39,10 @@ The [near side](game/src/near-side.js) combines both maps. Two [height samples](
 
 See [NASA’s media usage guidelines](https://www.nasa.gov/nasa-brand-center/images-and-media/). These credits identify the source imagery. They do not imply NASA endorsement.
 
+## Surface materials
+
+Poly Haven provides [Moon 04](https://polyhaven.com/a/moon_04) and [Metal Plate 02](https://polyhaven.com/a/metal_plate_02) under [CC0](https://polyhaven.com/license). The [offline conversion](tools/moon/samples.mjs) resamples and packs surface normals, occlusion, displacement, roughness and colour detail into two tiles. These materials add visual texture and do not describe measured conditions at a specific lunar site.
+
 ## Art and sound
 
 The [art register](plan/art/REFERENCES.md) credits the generated concept plates and links to the artists studied during development. The [sound credits](plan/audio/README.md) describe the synthetic speech, score, effects and pre-existing flight audio.
