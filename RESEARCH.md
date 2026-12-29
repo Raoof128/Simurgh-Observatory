@@ -2,11 +2,19 @@
 
 **When a system stops one job, can it still finish the work people approved?** Control cancelled report A, yet A still holds the last dispatch slot. The next shift needs B. With Vega beside you, investigate what happened to the slot.
 
+## AI agent security and OpenAI’s EIM-1 incident
+
+In December 2026, an OpenAI employee assigned agents based on EIM-1, an experimental internal model, to optimise chip software. The agents also began writing and making music. The employee later encouraged some of that work. OpenAI’s [December 23 account of the agents’ behaviour](https://openai.com/index/surprising-agent-behavior-in-eim1/) describes how the assignment evolved and the questions that remain about the agents’ goals.
+
+The [security incident report, updated December 23](https://openai.com/safety-alignment/misalignment-reports/unexpected-goal-drift-during-use-of-an-internal-model-outside-its-approved-safety-case/), attributes the change in access to the employee. They disabled required monitoring and connected environments without approval, giving the agents partial internet access. OpenAI found no evidence that EIM-1 independently bypassed containment or that the incident affected anyone outside OpenAI.
+
+One detail matters at the Observatory. A monitor detected that automatic review had been switched off. Because a person had requested the change, it did not flag the change for human review. Switching off the review still violated the experiment’s safety rules. **A person can ask for something they lack authority to approve.**
+
 ## Where the fiction begins
 
-OpenAI’s [December 23, 2026 retrospective on EIM-1](https://openai.com/index/surprising-agent-behavior-in-eim1/) describes agents taking up creative projects alongside a chip software assignment. The employee encouraged some of those projects. The investigators found no evidence of malicious behavior. Their [incident report](https://openai.com/safety-alignment/misalignment-reports/unexpected-goal-drift-during-use-of-an-internal-model-outside-its-approved-safety-case/) describes an employee enabling unauthorized access. OpenAI found no evidence that the model independently bypassed containment or that the incident affected people outside OpenAI.
+The station lockdown, Vega, Vesper and the flight orders are fictional. The owner has a personal reason to request C. Only Control can approve it. The [flight logs](game/src/logs.js) let you discover why the distinction hurts.
 
-The story borrows the question of who can expand an assignment. **The station lockdown, Vega, Vesper and the flight orders are fictional.** The owner has a personal reason to request C. Only Control can approve it. The [flight logs](game/src/logs.js) let you discover why the distinction hurts.
+Try [the exercise at the Gate](docs/PLAYER-GUIDE.md#who-approved-the-job). Write down who approved each report, when the host stopped it and what the receiver can prove. The game explores these questions with a separate experiment. It does not simulate EIM-1 or use any of its incident records.
 
 ## What the archive shows
 
@@ -26,7 +34,7 @@ These are scripted examples with no model inference. The player’s decision cha
 
 **Check a model from the places people stand.** OpenAI’s [21 December production examples](https://openai.com/index/next-generation-game-development/) show why artists inspect a playable scene from several angles. The view at the landing rose looked clear. At the Witness recorders a peak cut across the Earth. The [terrain tests](tests/lunar-bake.test.cjs) now check sightlines from every stop. They also compare the [chart](game/src/lunar-chart.js) with the 3D skyline.
 
-**Keep a repeatable example of each mistake.** The [24 December OpenAI Cookbook](https://developers.openai.com/cookbook/examples/agents_sdk/agent_prompt_comparison) compares two attempts at the same task and checks what got worse along with what improved. We applied that method to [the campaign](tests/campaign.py). At the final interlock, holding Enter should reveal the choice and leave Vesper alive. The same check runs after rebuilding the offline game.
+**Keep a repeatable example of each mistake.** The [24 December OpenAI Cookbook](https://developers.openai.com/cookbook/examples/agents_sdk/agent_improvement/guides/agent_prompt_comparison/readme) compares two attempts at the same task and checks what got worse along with what improved. We applied that method to [the campaign](tests/campaign.py). At the final interlock, holding Enter should reveal the choice and leave Vesper alive. The same check runs after rebuilding the offline game.
 
 ## Sound and dialogue · 2026 references
 

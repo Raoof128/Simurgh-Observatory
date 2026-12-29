@@ -47,8 +47,12 @@ const prefs = createPreferences(__SIMURGH_DEV__ ? { storage: () => sessionStorag
 let qualityLow = prefs.detail ? prefs.detail === 'low' : matchMedia('(pointer:coarse)').matches && innerWidth < 900;
 const motion = matchMedia('(prefers-reduced-motion: reduce)');
 // A saved Full never overrules a system that asks for less motion.
-let reduced = motion.matches || prefs.motion === 'reduced', sound = true;
-motion.addEventListener('change', event => { reduced = event.matches || prefs.get('motion') === 'reduced'; dirty = true; });
+let reduced = motion.matches || prefs.motion === 'reduced', sound = prefs.sound !== false;
+motion.addEventListener('change', () => {
+  reduced = motion.matches || prefs.get('motion') === 'reduced';
+  showMotion();
+  dirty = true;
+});
 const cutaway = createCutaway();
 const hud = createHud({ panel, reduced: () => reduced });
 // Phones in either orientation read the trace from the compact pair of gates.
@@ -143,20 +147,44 @@ const practice = createPractice({
   content, openPanel, cue: audio.cue,
   journal: () => { closePanel(); journal(); },
 });
+function showSound() {
+  const label = tr(sound ? 'Sound on' : 'Sound off');
+  for (const el of document.querySelectorAll('[data-sound]')) {
+    (el.querySelector('span') ?? el).textContent = label;
+    el.setAttribute('aria-pressed', String(sound));
+  }
+  $('title-sound').title = label;
+}
 function toggleSound() {
   sound = !sound;
   audio.enable(sound);
   prefs.set({ sound });
-  for (const el of document.querySelectorAll('[data-sound]')) {
-    el.textContent = tr(sound ? 'Sound on' : 'Sound off');
-    el.setAttribute('aria-pressed', String(sound));
-  }
+  showSound();
 }
-for (const el of document.querySelectorAll('[data-sound]')) {
-  el.setAttribute('aria-pressed', 'true');
-  el.onclick = toggleSound;
+for (const el of document.querySelectorAll('[data-sound]')) el.onclick = toggleSound;
+showSound();
+
+// The same preference applies before launch and on deck. A temporary device
+// override never replaces the pilot's saved choice.
+function showMotion() {
+  const toggle = $('title-motion');
+  const label = tr('Motion');
+  const state = label + ' · ' + tr(reduced ? 'Reduced' : 'Full');
+  toggle.querySelector('span').textContent = state;
+  toggle.setAttribute('aria-label', label);
+  toggle.setAttribute('aria-pressed', String(!reduced));
+  toggle.title = motion.matches ? tr('Reduced motion is on in your device settings.') : state;
+  toggle.disabled = motion.matches;
 }
-if (prefs.sound === false) toggleSound();
+function toggleMotion() {
+  if (motion.matches) return;
+  reduced = !reduced;
+  prefs.set({ motion: reduced ? 'reduced' : 'full' });
+  showMotion();
+  dirty = true;
+}
+$('title-motion').onclick = toggleMotion;
+showMotion();
 
 function updateMission() {
   const transfer = state.scene === 'solved' && !breach;
@@ -460,13 +488,9 @@ function pause() {
     },
     motion: {
       requested: () => prefs.get('motion') === 'reduced',
-      toggle() {
-        if (motion.matches) return;
-        reduced = !reduced;
-        prefs.set({ motion: reduced ? 'reduced' : 'full' });
-      },
+      toggle: toggleMotion,
     },
-    room: { canvas, draw: () => draw(0) },
+    room: { canvas, draw: () => draw(0), arrange: hud.arrange },
   });
 }
 function confirmReset() {
@@ -945,6 +969,9 @@ function updateFrame(now) {
     lens.render();
     dirty = false;
   }
+  // The mixer pauses on blur, even when the page is still visible. Keep the
+  // final cue and the blackout together until the pilot comes back.
+  if (shutdownUntil && !focused) return;
   if (mode === 'play' && !document.hidden && (active() || dirty || animating || shutdownUntil || now < gestureUntil)) {
     time += dt;
     draw(dt);
@@ -995,7 +1022,12 @@ function unavailable() {
   if (panel.open) closePanel();
   dismissBrief?.();
   canvas.inert = true;
-  for (const scene of [replay, approach, moonbase, lunarWorld, world]) scene?.dispose();
+  // GPU resources can already be gone. Keep releasing the other scenes
+  // and make the fixed-view link available even if one disposer fails.
+  for (const scene of new Set([replay, approach, moonbase, lunarWorld, world])) {
+    try { scene?.dispose(); }
+    catch (error) { console.warn('Scene cleanup failed after display loss', error); }
+  }
   replay = approach = dismissBrief = moonbase = lunarWorld = world = moonWindow = opening = undefined;
   audio.stop();
   $('title').hidden = false;
@@ -1071,7 +1103,8 @@ function filmFailure() {
   filmFailed = true;
   movie.pause();
   $('hold').textContent = tr('Resume');
-  $('cc').textContent = tr('Playback unavailable. Choose Begin approach to fly to the station.');
+  $('film-line').textContent = '';
+  $('film-error').textContent = tr('Playback unavailable. Choose Begin approach to fly to the station.');
 }
 let filmPlayAttempt = 0;
 function playMovie() {
@@ -1093,7 +1126,7 @@ $('watch').onclick = () => {
   filmFailed = false;
   $('title').hidden = true;
   $('cinema').hidden = false;
-  $('cc').textContent = '';
+  $('film-line').textContent = $('film-error').textContent = '';
   $('hold').focus();
   audio.mode('film');
   audio.enable(sound);
@@ -1107,12 +1140,13 @@ function updateCaptions() {
   if (mode !== 'film' || filmFailed) return;
   const t = movie.currentTime;
   $('cinema').style.setProperty('--played', t / (movie.duration || 110));
-  $('cc').textContent = tr(captions.find(([start, end]) => t >= start && t < end)?.[2] ?? '');
+  $('film-line').textContent = tr(captions.find(([start, end]) => t >= start && t < end)?.[2] ?? '');
 }
 movie.ontimeupdate = updateCaptions;
 movie.onplaying = () => {
   if (mode !== 'film' || movie.paused || movie.error) return;
   filmFailed = false;
+  $('film-error').textContent = '';
   updateCaptions();
 };
 movie.onerror = filmFailure;

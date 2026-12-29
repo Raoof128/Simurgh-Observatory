@@ -30,6 +30,18 @@ Try **Rover circuit** to test the first lockdown, **Station lost** for the attac
 
 The [checkpoint list](../game/src/checkpoints.js) replays fixed actions against the station and lunar rules. No progress is imported. A `?level=rover&lang=es` query on `dev.html` preselects the rover in Spanish. It does not start it. The [build script](../tools/build-game.mjs) generates the developer page from the same player markup and removes the selector and checkpoint modules from the regular player bundle. Rebuild after changing the markup, either game entry point or the level list.
 
+## Verifying the AI agent security exercise
+
+The [EIM-1 incident notes](../RESEARCH.md) explain the question of authority behind the story. The game uses scripted events throughout. To check what a player can actually infer from those events, run the following offline tests.
+
+```sh
+node --test tests/archive.test.cjs tests/records.test.cjs tests/relay.test.cjs
+```
+
+Compare the [saved cases](../plan/evidence/last-slot.json) with the [browser data](../plan/evidence/record.js). In the middle case, follow each host through event #5 and then to its final receipt. A cancellation, a free slot and a delivery are three separate observations. The [receiver drills](../game/src/relay.js) also let you lose an acknowledgement and check for a duplicate.
+
+The [archive checks](../plan/audit/README.md#how-the-archive-check-works) catch inconsistent evidence within a trusted copy of the game. Someone who replaces the entire program could replace its checks too. These tests make no measurement of EIM-1 or any deployed agent.
+
 ## Where to work
 
 | Area | Entry point |
@@ -129,6 +141,7 @@ python -m pip install playwright
 python -m playwright install chromium
 python tests/route.py
 python tests/landing.py
+python tests/touch_flight.py
 python tests/checkpoint.py
 python tests/campaign.py
 python tests/campaign.py --voiced
@@ -141,7 +154,8 @@ python tests/developer.py --lang ar --width 390 --height 844
 
 - **Route** exercises both lockdowns, the evidence filing, all three station outcomes and four recordings. Try `--low` or `--width 390 --height 844` separately.
 - **Landing** deliberately misses the first approach, retries with manual steering and verifies the aircraft is locked.
-- **Checkpoint** covers film recovery, system motion preferences, Vega’s clue and the map at 150% text size.
+- **Touch flight** uses Chromium’s touch input in a portrait station approach and a landscape lunar approach. It takes over from assist, steers, brakes through contact and checks that releasing the brake leaves the docking message open for the pilot.
+- **Checkpoint** covers film recovery, pre-flight and system motion preferences, Vega’s clue and the map at 150% text size. It also compares the objective with the size preview at 20 combinations of viewport and text scale with the direction strip off.
 - **Campaign** flies both assisted approaches, checks the lunar interlocks and restarts after shutdown. The voiced run checks playback events and speaker order. The narrow run emulates touch.
 - **Fixed languages** plays all three fixed-view outcomes at desktop and phone widths in every language. Use `--locale ja --viewport phone` to repeat one case.
 - **Developer mode** checks the regular player first, then switches between all 28 checkpoints in one tab. It also tests the panel shortcut, live counters, on-foot entry, battery removal and return from the Moon. On macOS add `--metal` to use hardware rendering.

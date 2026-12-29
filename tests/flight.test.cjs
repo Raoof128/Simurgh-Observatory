@@ -74,6 +74,27 @@ test('lunar approach can still draw if shader preparation fails', async t => {
   assert.equal(draws.length, 1);
 });
 
+for (const { destination } of legs) {
+  test(destination + ' cancels synthesized taps from a flight control hidden on contact', t => {
+    const { root, replay, click, pad } = flightDisplay(t, destination);
+    click('start');
+    const brake = pad('brake');
+    timedInput(brake, 'pointerdown', 0, { button: 0, pointerId: 18, pointerType: 'touch' });
+    for (let i = 1; i <= 600 && root.dataset.phase === 'flying'; i++) replay.frame(i / 10, .1);
+    assert.equal(root.dataset.phase, 'missed');
+    timedInput(window, 'pointerup', 61000, { pointerId: 18, pointerType: 'touch' });
+    const end = new Event('touchend', { cancelable: true });
+    brake.dispatchEvent(end);
+    assert.equal(end.defaultPrevented, true);
+    assert.equal(root.dataset.phase, 'missed');
+    click('start');
+    assert.equal(root.dataset.phase, 'flying');
+    replay.dispose();
+    // Session-specific listeners must not survive a return to the deck.
+    assert.equal(brake.dispatchEvent(new Event('touchend', { cancelable: true })), true);
+  });
+}
+
 test('non-pointer steering gives a short input without repeating a physical press', t => {
   const { replay, draws, click, pad } = flightDisplay(t, 'moon');
   click('start');
@@ -243,6 +264,34 @@ test('touch steering survives Command and pause clears all steering without chan
 });
 
 for (const { destination, capture, limit, radius } of legs) {
+  test(destination + ' redraws a retry once when blurred before its first frame', async t => {
+    const { replay, root, draws, brake, click } = flightDisplay(t, destination);
+    await new Promise(resolve => setImmediate(resolve));
+    replay.frame(0, 0);
+    const start = draws.at(-1);
+    click('start');
+    for (let i = 1; i <= 300 && root.dataset.phase === 'flying'; i++) replay.frame(i / 10, .1);
+    assert.equal(root.dataset.phase, 'missed');
+    assert.equal(draws.at(-1).position[2], 9);
+
+    const count = draws.length;
+    click('start');
+    window.dispatchEvent(new Event('blur'));
+    replay.frame(31, .1);
+    assert.equal(root.dataset.phase, 'paused');
+    assert.equal(brake.textContent, 'Brake at ' + capture + ' m');
+    assert.deepEqual(draws.at(-1), start);
+    replay.frame(32, .1);
+    assert.equal(draws.length, count + 1);
+
+    click('resume');
+    replay.frame(32.1, .1);
+    const expected = initialFlight(destination);
+    advanceFlight(expected, .1);
+    assert.deepEqual(draws.at(-1).position, [expected.x, .5 + expected.y, 9 + expected.range]);
+    assert.equal(draws.length, count + 2);
+  });
+
   test(destination + ' refreshes manual guidance and preserves an immediate pause', t => {
     const { replay, root, body, brake, draws, click } = flightDisplay(t, destination);
     const initial = initialFlight(destination);

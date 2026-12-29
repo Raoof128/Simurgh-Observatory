@@ -98,6 +98,16 @@ test('the packaged Three.js license matches the installed release', () => {
   assert.equal(read('game/THREE-LICENSE.txt'), fs.readFileSync(license, 'utf8').replaceAll('\r\n', '\n'));
 });
 
+test('the rectangular light tables ship with their paper citation and notice', () => {
+  const credits = read('THIRD_PARTY.md');
+  const notice = read('game/LTC-LICENSE.txt');
+  assert.ok(credits.includes('(game/LTC-LICENSE.txt)'));
+  assert.ok(credits.includes('Real-Time Polygonal-Light Shading with Linearly Transformed Cosines'));
+  assert.match(notice, /Eric Heitz, Jonathan Dupuy, Stephen Hill and David Neubelt/);
+  assert.match(notice, /Redistributions in binary form must reproduce/);
+  assert.match(notice, /OF THE POSSIBILITY OF SUCH DAMAGE\.\s*$/);
+});
+
 test('shipped game and linked notices match a clean in-memory build with no external imports', () => {
   const build = buildSync({
     absWorkingDir: root, entryPoints: ['game/src/main.js'], bundle: true,

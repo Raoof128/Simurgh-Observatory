@@ -92,6 +92,22 @@ h1 {
 }
 .title-tools > :hover {background:none; color:var(--gold)}
 .title-tools a {text-decoration:underline; text-decoration-color:#d9b67c99}
+#title-motion svg,#title-sound svg {flex:none; color:var(--gold)}
+#title-motion[aria-pressed=true] path:last-child,
+#title-motion[aria-pressed=false] path:first-child,
+#title-sound:not([aria-pressed=false]) .muted,
+#title-sound[aria-pressed=false] .audible,
+#title-sound::before {display:none}
+#title-motion:disabled {opacity:1; color:var(--steel)}
+@media (max-width:960px) {
+  #title-motion {flex:0 0 44px; justify-content:center}
+  #title-motion span {display:none}
+}
+@media (max-width:540px) {
+  #title-sound {flex:0 0 44px; justify-content:center}
+  /* Keep the translated name in the accessibility tree at every size. */
+  #title-sound span {position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap}
+}
 [data-sound]::before {
   content:""; width:1.05em; height:.95em; background:currentColor;
   clip-path:polygon(0 60%,22% 60%,22% 100%,0 100%,0 60%,39% 60%,39% 30%,61% 30%,61% 100%,39% 100%,39% 60%,78% 60%,78% 0,100% 0,100% 100%,78% 100%,78% 60%)
@@ -119,7 +135,9 @@ h1 {
 }
 
 #cinema {display:grid; grid-template:minmax(0,1fr) auto/minmax(0,1fr); overflow:auto; background:#02060b}
-#movie {width:100%; height:100%; object-fit:contain}
+/* Let the film shrink on phones without enlarging the flickering star field
+   beyond the original 1600 × 900 frame on wide monitors. */
+#movie {width:100%; height:100%; object-fit:scale-down}
 /* Words and controls have their own shelf, so nothing covers the picture. */
 .cinema-deck {
   position:relative; display:grid; grid-template-columns:1fr minmax(0,auto) 1fr; align-items:center; gap:1.2rem;

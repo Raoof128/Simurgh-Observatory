@@ -175,7 +175,7 @@
   }
   #replay .on-runway ~ .flight-controls [data-fly=brake] {background:linear-gradient(#ffeabe,#ffcd7e); color:#201608}
   /* The brake stays brass on approach. A recessed edge confirms the hold. */
-  #replay [data-fly].held {background:#fffaf0; color:var(--night); box-shadow:inset 0 0 0 3px #061422,inset 0 5px 9px #06142266}
+  #replay [data-fly].flight-held {background:#fffaf0; color:var(--night); box-shadow:inset 0 0 0 3px #061422,inset 0 5px 9px #06142266}
 }
 /* The chosen instrument scale can put a wide window in the same space as
    a phone. Keep Pause outside the visor, including at 150% text size. */

@@ -36,15 +36,22 @@ export function clean(saved) {
   return kept;
 }
 
-// Even reading the property can throw when a browser blocks site data.
+function savedChoices(store) {
+  // A malformed record can be replaced. A blocked read must also stop the
+  // write, since another tab may have saved choices we cannot see yet.
+  const text = store.getItem(place);
+  if (!text || text.length >= 2000) return {};
+  try { return clean(JSON.parse(text)); } catch { return {}; }
+}
 export function recall(storage) {
-  try {
-    const text = storage().getItem(place);
-    return text && text.length < 2000 ? clean(JSON.parse(text)) : {};
-  } catch { return {}; }
+  try { return savedChoices(storage()); } catch { return {}; }
 }
 export function keep(storage, prefs) {
-  try { storage().setItem(place, JSON.stringify(clean(prefs))); } catch { /* The choice still holds until reload. */ }
+  try {
+    const store = storage();
+    store.setItem(place, JSON.stringify({ ...savedChoices(store), ...clean(prefs) }));
+    return true;
+  } catch { return false; }
 }
 
 // The whole contract with the stylesheets: one size, one backing, one list. The
@@ -63,17 +70,20 @@ export function createPreferences({
   contrast = globalThis.matchMedia?.('(prefers-contrast: more)').matches,
 } = {}) {
   // Saving sound or size must not turn a device contrast default into a permanent override.
-  const choices = recall(storage);
-  const prefs = { scale: 1, backing: contrast ? 'strong' : 'soft', hide: [], ...choices };
+  const prefs = { scale: 1, backing: contrast ? 'strong' : 'soft', hide: [], ...recall(storage) };
+  let pending = {};
   dress(root, prefs);
   return {
     ...prefs,
     get: key => prefs[key],
     set(change) {
-      Object.assign(choices, clean(change));
-      Object.assign(prefs, choices);
+      // Merge only unsaved edits into the latest record. Applying another
+      // tab's whole record here could resize the game in mid-shift.
+      const edits = clean(change);
+      Object.assign(prefs, edits);
       dress(root, prefs);
-      keep(storage, choices);
+      Object.assign(pending, edits);
+      if (keep(storage, pending)) pending = {};
     },
   };
 }
@@ -215,7 +225,12 @@ function preview(parent, room) {
         plate.hidden = true;
       }
     },
-    refresh: () => sample(source, copy),
+    refresh() {
+      // The scale can cross a layout breakpoint before ResizeObserver runs.
+      // Fit the real plate first so the sample shows the size the pilot gets.
+      room.arrange();
+      sample(source, copy);
+    },
   };
 }
 

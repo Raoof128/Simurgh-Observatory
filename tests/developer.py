@@ -159,6 +159,12 @@ def exercise(page: Page, touch: bool, lang: str) -> None:
     expect(stop).to_be_enabled()
     expect(content.locator("#lunar-warning")).to_be_visible()
     activate(stop)
+    # The tab stays visible while focus is elsewhere. Wait beyond even the
+    # full-motion cutoff to prove the final cue and message wait together.
+    page.evaluate("window.dispatchEvent(new Event('blur'))")
+    page.wait_for_timeout(2700)
+    expect(ending).to_be_hidden()
+    page.evaluate("window.dispatchEvent(new Event('focus'))")
     last_message()
     # Dismiss the real ending so it cannot satisfy the direct ending check.
     page.keyboard.press("Escape")

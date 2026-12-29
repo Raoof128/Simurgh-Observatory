@@ -246,7 +246,7 @@ export function createReplay(renderer, environment, audio, onDock, still, destin
   const pending = [keyTaps, taps];
   let inputFrame = 0;
   let session, phase = 'off', delivered = false, drawable = false;
-  let resizePending = false;
+  let redrawPending = false;
   let withinClearance = false;
   let enginePower = null, brakeHeard = false;
   let lastBank = 0;
@@ -308,7 +308,7 @@ export function createReplay(renderer, environment, audio, onDock, still, destin
     taps.clear();
     keys.clear();
     fingers.clear();
-    for (const button of ui.buttons) button.classList.remove('held');
+    for (const button of ui.buttons) button.classList.remove('flight-held');
   }
   function change(next) {
     phase = next;
@@ -346,9 +346,14 @@ export function createReplay(renderer, environment, audio, onDock, still, destin
       'Use WASD or arrows to centre the wings in the ring. At {0} m, hold Space to slow to {1} m/s or less. Flight assist can fly this leg for you.';
     return tr(prompt, route.brakeAt, route.limit);
   }
-  function positionCamera(f) {
+  function updateView(f, time, reduced) {
     camera.position.set(f.x, .5 + f.y, 9 + f.range);
     camera.rotation.set(-.045 - (lunar ? .025 : .05) * Math.min(1, f.range / 28), 0, -lastBank * .075);
+    const ambient = reduced ? 0 : time;
+    sky?.update(ambient);
+    if (lunar) approach.update(ambient, f, reduced, withinClearance);
+    else approach.update(ambient);
+    cockpit.update(ambient, lastBank, phase === 'flying' && f.braking);
   }
   function fly(assisted = false) {
     if (document.hidden || !['ready', 'missed', 'paused'].includes(phase)) return;
@@ -356,9 +361,10 @@ export function createReplay(renderer, environment, audio, onDock, still, destin
       flight = initialFlight(destination, assisted);
       brakeHeard = false;
       lastBank = 0;
-      // An immediate pause can redraw before the first flying frame.
-      positionCamera(flight);
       readout();
+      // A blur can pause a retry before its first frame replaces the missed landing.
+      updateView(flight, 0, reducedMotion());
+      redrawPending = true;
     }
     audio.mode('play');
     change('flying');
@@ -486,6 +492,12 @@ export function createReplay(renderer, environment, audio, onDock, still, destin
     document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); }, options);
     for (const button of ui.buttons) {
       button.addEventListener('pointerdown', press, options);
+      // Touch can synthesize a click on the newly exposed Continue or Retry
+      // button when Brake disappears under a held finger. The pointer events
+      // already own the gesture. Keep keyboard and assistive clicks intact.
+      button.addEventListener('touchend', event => {
+        if (event.cancelable) event.preventDefault();
+      }, { ...options, passive: false });
       button.addEventListener('keydown', event => {
         if (phase !== 'flying' || flight.assisted || event.defaultPrevented ||
             event.ctrlKey || event.metaKey || event.altKey || event.isComposing ||
@@ -529,7 +541,7 @@ export function createReplay(renderer, environment, audio, onDock, still, destin
     camera.aspect = Math.max(1, window.innerWidth) / Math.max(1, window.innerHeight);
     camera.fov = flightFov(camera.aspect);
     camera.updateProjectionMatrix();
-    resizePending = true;
+    redrawPending = true;
   }
   // The gallery uses a window-specific filter which darkens anything
   // outside its beam. The valley stays sunlit beyond the local shadow.
@@ -538,7 +550,10 @@ export function createReplay(renderer, environment, audio, onDock, still, destin
     if (shadows) renderer.shadowMap.type = THREE.PCFShadowMap;
     try {
       if (prepare) renderer.compile(scene, camera);
-      else renderer.render(scene, camera);
+      else {
+        renderer.render(scene, camera);
+        redrawPending = false;
+      }
     } finally {
       if (shadows) renderer.shadowMap.type = filter;
     }
@@ -553,18 +568,16 @@ export function createReplay(renderer, environment, audio, onDock, still, destin
   function frame(time, dt) {
     if (!session || document.hidden || root.hidden) return;
     if (phase === 'paused') {
-      // Resizing clears the drawing buffer. Restore the frozen view without ticking the instruments.
-      if (resizePending) draw();
-      resizePending = false;
+      // Retry and resize can both invalidate the frozen view before the next frame.
+      if (redrawPending) draw();
       return;
     }
     if (!drawable && phase !== 'flying') return;
-    resizePending = false;
     const f = flight;
     const step = Number.isFinite(dt) ? clamp(dt, 0, .1) : 0;
     if (phase === 'flying') {
       const before = f.range;
-      for (const button of ui.buttons) button.classList.toggle('held', held(button.dataset.fly));
+      for (const button of ui.buttons) button.classList.toggle('flight-held', held(button.dataset.fly));
       const braking = flyInputs(step);
       if (before > route.brakeAt && f.range <= route.brakeAt) audio.cue('guide');
       if (braking && !brakeHeard) {
@@ -577,12 +590,7 @@ export function createReplay(renderer, environment, audio, onDock, still, destin
     const reduced = reducedMotion();
     const bank = phase === 'flying' ? clamp(f.vx / 3.5, -1, 1) : 0;
     lastBank = reduced ? 0 : damp(lastBank, bank, 7, step);
-    positionCamera(f);
-    const ambient = reduced ? 0 : time;
-    sky?.update(ambient);
-    if (lunar) approach.update(ambient, f, reduced, withinClearance);
-    else approach.update(ambient);
-    cockpit.update(ambient, lastBank, phase === 'flying' && f.braking);
+    updateView(f, time, reduced);
     draw();
   }
   function stop() {

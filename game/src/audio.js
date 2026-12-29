@@ -1,6 +1,6 @@
 import { lines } from './lines.js';
 import { vesperLines } from './vesper.js';
-import { tr } from './locale.js';
+import { locale, tr } from './locale.js';
 
 const effects = Object.freeze({
   press: .55, step: .55, deny: .57, free: 1, reserve: .65, send: .72,
@@ -225,6 +225,21 @@ export function createAudio(movie, caption) {
     }
   }
 
+  let graphemes;
+  function captionDuration(script, translated, limit) {
+    // Keep the original cadence for short translations. Count a letter with
+    // its combining marks once, falling back to code points on older devices.
+    let count = script.length;
+    if (translated.length > count) {
+      if (graphemes === undefined) {
+        graphemes = globalThis.Intl?.Segmenter ? new Intl.Segmenter(locale, { granularity: 'grapheme' }) : null;
+      }
+      const characters = graphemes?.segment(translated) ?? translated;
+      count = Math.max(count, Array.from(characters).length);
+    }
+    return Math.min(limit, Math.max(3000, 700 + count * 63));
+  }
+
   // Only the active transmission owns the next line. A new action, blur or
   // pause invalidates late decoder callbacks as well as the waiting reply.
   function say(key, enemy = false, next = '', force = false) {
@@ -242,9 +257,8 @@ export function createAudio(movie, caption) {
     const replies = Array.isArray(next) ? next : next ? [next] : [];
     const message = { key, enemy, replies };
     speech = message;
-    // Radio and history share the translated caption. The original script
-    // still sets the reply clock, and replay uses the original speaker and key.
-    caption(enemy ? 'Vesper' : 'Vega', tr(text), key);
+    const translated = tr(text);
+    caption(enemy ? 'Vesper' : 'Vega', translated, key);
     const lunar = enemy && key.startsWith('lunar-');
     const station = enemy && !lunar;
     // The station signal is a mechanical effect. The two speakers share Voice
@@ -269,7 +283,9 @@ export function createAudio(movie, caption) {
       start(voice, .94 * levels.voice, false, finished);
     }
     mix();
-    const deadline = performance.now() + (lunar ? 12000 : 8000);
+    // One bounded timer owns both the caption and its reply, even on mute.
+    const limit = lunar ? 12000 : 8000;
+    const deadline = performance.now() + limit;
     function finish() {
       if (speech !== message) return;
       if (voice && !voice.paused && !voice.ended && performance.now() < deadline) {
@@ -281,7 +297,7 @@ export function createAudio(movie, caption) {
       if (reply && playable()) say(reply, false, rest);
       else mix();
     }
-    timer = setTimeout(finish, Math.max(3000, 700 + text.length * 63));
+    timer = setTimeout(finish, captionDuration(text, translated, limit));
   }
 
   function arrive(key) {

@@ -13,8 +13,35 @@ def recovery(page: Page) -> None:
     page.goto(ENTRY.as_uri(), wait_until="domcontentloaded")
     world = page.locator("#world")
     expect(world).to_have_js_property("inert", True)
+    motion = page.locator("#title-motion")
+    expect(motion).to_be_disabled()
+    expect(motion).to_have_attribute("aria-pressed", "false")
+    page.emulate_media(reduced_motion="no-preference")
+    expect(motion).to_be_enabled()
+    expect(motion).to_have_attribute("aria-pressed", "true")
+    motion.click()
+    page.reload(wait_until="domcontentloaded")
+    expect(motion).to_be_enabled()
+    expect(motion).to_have_attribute("aria-pressed", "false")
+    expect(motion).to_contain_text("Reduced")
+    motion.click()
+    page.emulate_media(reduced_motion="reduce")
+    expect(motion).to_be_disabled()
+    page.set_viewport_size({"width": 320, "height": 568})
+    sound = page.locator("#title-sound")
+    expect(sound).to_have_accessible_name("Sound on")
+    sound.click()
+    expect(sound).to_have_accessible_name("Sound off")
+    page.reload(wait_until="domcontentloaded")
+    expect(sound).to_have_attribute("aria-pressed", "false")
+    expect(sound).to_have_accessible_name("Sound off")
+    sound.click()
+    expect(sound).to_have_accessible_name("Sound on")
+    page.set_viewport_size({"width": 1280, "height": 720})
+    print("Pre-flight motion choice, reload and system override passed", flush=True)
     page.locator("#watch").click()
     movie = page.locator("#movie")
+    expect(movie).to_have_css("object-fit", "scale-down")
     expect(movie).to_have_js_property("paused", False)
     # Delay one play rejection until the pilot has already resumed a second time.
     movie.evaluate("""video => {
@@ -42,10 +69,14 @@ def recovery(page: Page) -> None:
     movie.dispatch_event("timeupdate")
     caption = page.locator("#cc")
     expect(caption).to_contain_text("Choose Begin approach", timeout=2000)
+    status = caption.get_by_role("status")
+    expect(status).to_contain_text("Playback unavailable")
+    expect(page.locator("#film-line")).to_be_empty()
     expect(page.locator("#skip")).to_be_enabled()
     hold.click()
     expect(movie).to_have_js_property("paused", False)
     expect(caption).not_to_contain_text("Choose Begin approach")
+    expect(status).to_be_empty()
     print("Film failure survives a late time update and clears on playback", flush=True)
     page.keyboard.press("Shift+Tab")
     expect(world).not_to_be_focused()
@@ -59,6 +90,35 @@ def recovery(page: Page) -> None:
     expect(page.locator("#title")).to_have_attribute("data-state", "unavailable")
     expect(page.locator("#enter")).to_be_disabled()
     print("Film context loss and delayed end event passed", flush=True)
+
+
+def compact_objective(page: Page) -> None:
+    """The preview, live objective and distance must agree across fitting changes."""
+    page.goto(ENTRY.with_name("dev.html").as_uri() + "?level=station")
+    page.locator("#dev-start").click()
+    page.locator("#pause").click()
+    page.locator('[data-setting="bearing"]').click()
+    page.keyboard.press("Escape")
+    for width, height in [(320, 568), (360, 800), (390, 844), (414, 896), (568, 320)]:
+        page.set_viewport_size({"width": width, "height": height})
+        previous = 0
+        for size in (100, 115, 130, 150):
+            page.locator("#pause").click()
+            page.locator(".sizes label").filter(has_text=f"{size}%").click()
+            preview = page.locator(".preview strong").evaluate(
+                "e => parseFloat(getComputedStyle(e).fontSize)"
+            )
+            page.keyboard.press("Escape")
+            expect(page.locator("#stage .range")).to_be_visible()
+            expect(page.locator("#stage .range")).to_have_text("3 m")
+            actual = page.locator("#goal").evaluate(
+                "e => parseFloat(getComputedStyle(e).fontSize)"
+            )
+            assert actual >= previous and abs(actual - preview) < 0.01, (
+                width, height, size, previous, actual, preview
+            )
+            previous = actual
+    print("Objective size, preview and distance passed at 20 viewport/scale pairs", flush=True)
 
 
 def scaled_map(page: Page) -> None:
@@ -173,6 +233,7 @@ def main() -> None:
             page.on("pageerror", lambda error: errors.append(str(error)))
             recovery(page)
             on_foot(page)
+            compact_objective(page)
             assert not errors, errors
         finally:
             browser.close()

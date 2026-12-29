@@ -4,6 +4,12 @@
 
 ## Unreleased
 
+- **AI agent security.** [The exercise at the Gate](docs/PLAYER-GUIDE.md#who-approved-the-job) separates approval, cancellation and delivery. The [research notes](RESEARCH.md) explain how OpenAI’s EIM-1 incident informed the story and identify the independent source of the game’s records.
+- **Before takeoff.** Choose reduced motion on the title screen. The film keeps its original maximum picture size in both editions. Playback errors have a separate status message, and the [transcript](plan/intro/STORY.md) covers the whole introduction.
+- **Touch landings.** Holding Brake keeps its label centred. Releasing it after touchdown leaves the docking message on screen until you choose to enter the station or lunar base.
+- **High contrast.** In forced colours, the spent slot uses the system palette for the report letter and its outline. A frozen slot keeps its bars.
+- **Small screens.** Larger text keeps the objective at least as large on upright phones. Its size preview follows the current layout, and the distance stays visible when the direction strip is off. Longer translated radio lines get more reading time.
+- **Recovery.** A paused retry shows the new approach. Losing window focus holds the final shutdown cue. A missed pointer movement no longer turns a survey swipe into a tap. Saving settings in another tab preserves unrelated choices. The fixed-view link remains available if a scene fails to release its graphics resources.
 - **Developer mode.** Open [dev.html](dev.html) to test 28 checkpoints, preview each location and inspect live performance. The regular game keeps its progression checks.
 - **Languages.** Choose a language with the globe on either title screen. Spanish, Simplified Chinese, Hindi, Arabic, Brazilian Portuguese, French, German, Japanese, Korean and Russian join English. The offline files include translated controls, instruments, puzzle clues, captions and endings.
 - **Survey lens.** Press **P** on foot or choose **Pause → Survey lens**. Look around, zoom up to 4× and save a local PNG with or without Vega. Closing the lens restores your original heading.

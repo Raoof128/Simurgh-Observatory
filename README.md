@@ -2,7 +2,7 @@
 
 A first-person mystery aboard an orbital observatory. Control cancelled a report, but it still holds the last slot in the dispatch queue. The next shift needs that slot. So does your sister.
 
-**[Play offline](#play-offline)** · [Player guide](docs/PLAYER-GUIDE.md) · [Release notes](CHANGELOG.md) · [Development](docs/DEVELOPMENT.md)
+**[Play online](https://lastslot.raoufabedini.dev/)** · [Play offline](#play-offline) · [Player guide](docs/PLAYER-GUIDE.md) · [Release notes](CHANGELOG.md) · [Development](docs/DEVELOPMENT.md)
 
 ![Vega greets the pilot beside the Main console as the sun rises over Earth. Two blue wings frame the station’s dispatch instrument.](game/views/observatory.jpg)
 
@@ -16,9 +16,17 @@ Both editions in this folder offer English, Spanish, Simplified Chinese, Hindi, 
 
 Use **WASD** to walk, **E** to interact and **M** for the map. Press **V** to face your next objective. The [player guide](docs/PLAYER-GUIDE.md) covers both flights, mouse and touch controls, accessibility settings and a separate spoiler walkthrough.
 
-In this development build, press **P** on foot or select **Pause → Survey lens**. Try looking back at the receiving dish from the lunar landing pad. Drag to frame the mountains behind it and choose **Save PNG** to keep a local still. The [unreleased changes](CHANGELOG.md#unreleased) are available in this folder.
+Press **P** on foot or select **Pause → Survey lens**. Try looking back at the receiving dish from the lunar landing pad. Drag to frame the mountains behind it and choose **Save PNG** to keep a local still.
 
 The game runs locally without an account, API key or installation. **Reloading starts a new shift.** If 3D is unavailable, open `plan/prototype/index.html` for the original fixed-view investigation.
+
+## AI agent security and the EIM-1 incident
+
+Your sister needs a favour. You have a working key. **Who has the authority to change the orders?** The station turns that question into a lesson in AI agent security. Check who approved the job, follow what happens when Control cancels it and look for a receipt at the other end.
+
+OpenAI’s [December 2026 report on EIM-1](https://openai.com/safety-alignment/misalignment-reports/unexpected-goal-drift-during-use-of-an-internal-model-outside-its-approved-safety-case/) describes an employee disabling required monitoring and giving agents unauthorised network access. OpenAI found no evidence that EIM-1 independently bypassed containment or that the incident affected anyone outside OpenAI.
+
+The station and its crew are fictional. The game runs scripted characters and replays records from a separate Project Simurgh experiment. It runs no live AI model. [Read about the incident and the evidence](RESEARCH.md) or [try the exercise at the Gate](docs/PLAYER-GUIDE.md#who-approved-the-job).
 
 ## Test a level
 
@@ -30,7 +38,7 @@ Open [dev.html](dev.html) for the separate developer build. Choose one of 28 sta
 | --- | --- |
 | ![The pilot lines up the winged station in the cockpit’s docking ring.](game/views/approach.jpg) | ![A broken ring frames Vesper. The receiving dish stands on the left, the twin Witness lenses on the right.](game/views/lunar-deck.jpg) |
 
-Follow Vega through two lockdowns. Repair the rover’s power circuit, compare what the two receivers recorded and decide which orders the station should obey. Four optional flight logs tell the story behind your sister’s request.
+Follow Vega through two lockdowns. Repair the rover’s power circuit, compare what the two receivers recorded and decide which orders the station should obey. Boarding the aircraft gives you one of four flight logs. Find the other three before departure to hear the extra recording.
 
 On the [second approach](game/views/lunar-approach.jpg), follow the runway lights between the gantries. After landing, watch its lights go out in three stages as you shut down Vesper. See [how the lunar deck was built](plan/lunar/GRAPHICS.md).
 
@@ -49,7 +57,7 @@ After changing the JavaScript source, run `npm run build` and repeat `npm test`.
 
 ## Credits and sources
 
-[Raoof128](https://github.com/Raoof128) created the concept, led the art direction and conducted the Project Simurgh research. OpenAI Codex assisted with engineering, gameplay, 3D art, sound integration and testing.
+[Raoof128](https://github.com/Raoof128) created the concept, led the art direction and conducted the Project Simurgh research. GPT-6.3 Astra helped review the early [station controls](plan/audit/STATION-STATES.md), [story](plan/audit/CONTINUITY-PASS.md) and [camera sightlines](plan/audit/CAMERA-AND-ROUTE.md). OpenAI Codex assisted with engineering, gameplay, 3D art, sound integration and testing.
 
 [Design archive](plan/README.md) · [Concept art](plan/art/REFERENCES.md) · [Sound and voices](plan/audio/README.md) · [Third-party credits and licences](THIRD_PARTY.md)
 

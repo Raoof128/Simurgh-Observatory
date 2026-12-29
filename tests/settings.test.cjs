@@ -68,6 +68,54 @@ test('each choice reaches the page at once and survives a reload', () => {
   assert.equal(prefs.get('scale'), 1.5);
 });
 
+test('a stale tab saves only its edits and leaves other choices in place', () => {
+  const { open } = disk();
+  const load = () => createPreferences({ root: page(), storage: open, contrast: true });
+  const first = load(), second = load();
+  first.set({ scale: 1.5, sound: false, motion: 'reduced', hide: ['keys'], levels: { voice: .35 } });
+  second.set({ detail: 'low', scale: 9, backing: 'invalid' });
+  assert.deepEqual(recall(open), {
+    scale: 1.5, sound: false, motion: 'reduced', hide: ['keys'], levels: { voice: .35 }, detail: 'low',
+  });
+  // Changes in another tab must not resize a running game or pin its device defaults.
+  assert.equal(second.get('scale'), 1);
+  second.set({ scale: 1.15 });
+  first.set({ sound: true });
+  const next = load();
+  assert.deepEqual([next.scale, next.sound, next.detail], [1.15, true, 'low']);
+  assert.equal(first.get('scale'), 1.5);
+});
+
+test('unavailable storage retains local edits and retries them without overwriting another tab', () => {
+  const { open } = disk();
+  const root = page();
+  let failure = 'write';
+  const storage = () => ({
+    getItem(key) {
+      if (failure === 'read') throw new Error('SecurityError');
+      return open().getItem(key);
+    },
+    setItem(key, value) {
+      if (failure === 'write') throw new Error('QuotaExceededError');
+      open().setItem(key, value);
+    },
+  });
+  const prefs = createPreferences({ root, storage, contrast: true });
+  prefs.set({ scale: 1.5, sound: false });
+  assert.equal(root.style.get('--scale'), '1.5');
+  assert.deepEqual(recall(open), {});
+  keep(open, { backing: 'soft', motion: 'reduced' });
+  failure = 'read';
+  prefs.set({ detail: 'low' });
+  assert.equal(prefs.get('detail'), 'low');
+  assert.deepEqual(recall(open), { backing: 'soft', motion: 'reduced' });
+  failure = null;
+  prefs.set({ hide: ['slab'] });
+  assert.deepEqual(recall(open), {
+    backing: 'soft', motion: 'reduced', scale: 1.5, sound: false, detail: 'low', hide: ['slab'],
+  });
+});
+
 test('a system that asks for more contrast starts with the solid plate, and a saved choice wins', () => {
   assert.equal(createPreferences({ root: page(), storage: disk().open, contrast: true }).backing, 'strong');
   assert.equal(createPreferences({ root: page(), storage: disk('{"backing":"soft"}').open, contrast: true }).backing, 'soft');

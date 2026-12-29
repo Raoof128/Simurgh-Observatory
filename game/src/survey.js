@@ -146,14 +146,16 @@ export function openSurvey({ panel, content, canvas, yaw, pitch, draw, name, cha
     zoom(-Math.sign(event.deltaY) * .2);
   }, { ...events, passive: false });
   let drag;
+  const hasPoint = event => Number.isFinite(event.clientX) && Number.isFinite(event.clientY);
   surface.addEventListener('pointerdown', event => {
-    if (drag || !event.isPrimary || event.button !== 0) return;
-    surface.setPointerCapture(event.pointerId);
+    if (drag || !event.isPrimary || event.button !== 0 || !hasPoint(event)) return;
+    try { surface.setPointerCapture(event.pointerId); } catch { return; }
     drag = { id: event.pointerId, x: event.clientX, y: event.clientY, moved: false };
   }, events);
-  surface.addEventListener('pointermove', event => {
-    if (event.pointerId !== drag?.id) return;
+  function pan(event) {
+    if (!drag || event.pointerId !== drag.id || !hasPoint(event)) return;
     const dx = event.clientX - drag.x, dy = event.clientY - drag.y;
+    if (!dx && !dy) return;
     if (!drag.moved && Math.hypot(dx, dy) < 4) return;
     drag.moved = true;
     drag.x = event.clientX;
@@ -161,9 +163,15 @@ export function openSurvey({ panel, content, canvas, yaw, pitch, draw, name, cha
     const unit = 1.4 / Math.max(1, Math.min(surface.clientHeight, surface.clientWidth));
     aim.pan(dx * unit, dy * unit);
     changed();
-  }, events);
+  }
+  surface.addEventListener('pointermove', pan, events);
   surface.addEventListener('pointerup', event => {
-    if (event.pointerId === drag?.id && !drag.moved) toggle();
+    if (!drag || event.pointerId !== drag.id) return;
+    // A quick swipe can finish beyond the last move, or deliver no move at all.
+    pan(event);
+    const tap = !drag.moved && hasPoint(event);
+    drag = null;
+    if (tap) toggle();
   }, events);
   for (const end of ['lostpointercapture', 'pointercancel']) {
     surface.addEventListener(end, event => { if (event.pointerId === drag?.id) drag = null; }, events);

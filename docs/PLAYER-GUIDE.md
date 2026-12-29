@@ -2,7 +2,9 @@
 
 [Game overview](../README.md) · [Flight](#flying-the-two-approaches) · [On foot](#on-foot) · [Settings](#settings-and-accessibility) · [Troubleshooting](#troubleshooting)
 
-Open the top-level `index.html` from the extracted folder. Choose **Fly to the Observatory** to start in the cockpit or **Arrival film** for the optional 110-second introduction. The title screen has a sound switch.
+Open the top-level `index.html` from the extracted folder. Choose **Fly to the Observatory** to start in the cockpit or **Arrival film** for the optional 110-second introduction. The film opens with moving points of light that form letters. You can skip it entirely and [read the transcript](../plan/intro/STORY.md).
+
+The title screen has separate controls for sound and motion. Use the wave beside the sound switch to reduce motion before takeoff. A straight line means reduced motion is active. The setting changes the game camera. The optional film plays as recorded.
 
 ## Choosing a language
 
@@ -67,6 +69,16 @@ The arrival film has a single mixed track controlled by the main sound toggle. F
 On the Moon, the numbered pins lead from the relay to the recorders and then the core. Follow the gold arrows to the next task. A solid line shows a completed leg, and dots show what comes later.
 
 ![The lunar chart at the Witness recorders. Gold arrows turn left and then north towards Vesper.](../game/views/lunar-chart.jpg)
+
+## Who approved the job?
+
+At the Gate, try a short AI agent security exercise. Before you check the receivers, make a prediction and keep three questions in mind.
+
+1. **Who gave the order?** Compare the request you heard with the signed order on the recorder. Who could approve a change?
+2. **What did cancellation do?** Select **Middle** and step through the two records. At event #5, look at the slot on each side. Can the next report use it?
+3. **What arrived?** Continue to **Step 5 of 5**, select **Check receivers** and visit the Receiver archive. Which part of your prediction can you prove from a receipt?
+
+After the shift, read [how OpenAI’s EIM-1 incident informed the story](../RESEARCH.md). The crew and lockdown are fictional. The two records you compared come from a separate experiment.
 
 ## Receiver drills and rover hints
 

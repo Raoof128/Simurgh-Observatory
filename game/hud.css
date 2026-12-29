@@ -10,7 +10,7 @@
 #hud button:focus-visible {outline-offset:1px; box-shadow:0 0 0 5px var(--night)}
 :root[data-backing="strong"] #hud {--plate:#020a12; --hair:#f3d9a8a8; --press:#0a2233}
 :root[data-hide~="keys"] #keys,:root[data-hide~="bearing"] #bearing,:root[data-hide~="slot"] #slot,
-:root[data-hide~="slab"] #slab,:root[data-hide~="detail"] #detail,:root:not([data-hide~="bearing"]) .range {display:none}
+:root[data-hide~="slab"] #slab,:root[data-hide~="detail"] #detail,:root:not([data-hide~="bearing"]) :is(.range,.range-separator) {display:none}
 #tools,.glass,#mission,#slot,#keys,#radio,#marker,#waypoint b {background:var(--plate); border:1px solid var(--hair); corner-shape:bevel}
 .mast {position:absolute; top:var(--safe); left:var(--inset); right:var(--inset); display:flex; justify-content:space-between; align-items:center; gap:1rem}
 .insignia svg {width:2.3rem; height:2.3rem; margin:0; border-radius:50%; background:var(--plate)}
@@ -98,6 +98,14 @@
 [data-status="spent"] .report {color:var(--gold)}
 [data-status="spent"] .report::before {background:none; box-shadow:inset 0 0 0 .1em currentColor}
 [data-status="spent"] .report[data-report="B"] {color:var(--ice)}
+
+/* Forced colours remove the dark gradient behind an empty report. Use a
+   real border so the square and circle also survive without shadows. */
+@media (forced-colors:active) {
+  [data-status="spent"] .report[data-report] {forced-color-adjust:auto; color:CanvasText}
+  [data-status="spent"] .report::before {background:Canvas; border:.1em solid currentColor; box-shadow:none}
+  [data-status="frozen"] :is(.sign,.socket)::after {inset:18% 6%; background:none; border-inline:3px double CanvasText}
+}
 
 /* Everything below the scale shares one grid. A long line or a small screen moves
    its neighbours, so nothing can land on top of them. Speech stays at the top,
@@ -230,6 +238,10 @@
   .field {top:calc(var(--safe) + 7.5rem); gap:.6rem .9rem; grid-template:"radio radio" auto "slab slab" auto ". ." 1fr "pad slot" auto "pad use" minmax(var(--key),auto) "mission mission" auto/auto minmax(0,1fr)}
   #slab {margin-top:1.4rem}
   #mission {justify-self:stretch}
+  #mission > div {min-width:0}
+  /* Cap at the same width before and after the compact layout takes over.
+     At its 42rem boundary, 3.1vh is just over the regular 1.3rem size. */
+  #goal {font-size:min(1.3rem,7vw); overflow-wrap:anywhere}
   /* Let the next caption line use the space below the speaker's name. */
   #radio {display:block}
   #radio b {margin-inline-end:.6em}
@@ -291,10 +303,11 @@
 [data-fit~="tiny"][data-fit~="tall"] {
   .mast {justify-content:center}
   .field {grid-template:"radio radio radio" auto ". . ." 1fr "slab slab slab" auto "pad pad use" minmax(var(--key),auto) "mission slot slot" auto/minmax(0,1fr) auto auto}
-  #stage,#mark {display:none}
+  #stage .stage-label,#mark {display:none}
+  #stage {font-size:min(.92rem,5vw)}
   #mission {align-self:stretch}
   #mission {padding-inline:.6rem}
-  #goal {font-size:1.05rem; line-height:1.12}
+  #goal {font-size:min(1.3rem,max(1.05rem,3.1vh),7vw); line-height:1.12}
   #slot {gap:.45rem; padding-inline:.35rem .7rem}
 }
 /* On the narrowest phones, share one column between the prompt and the slot.
@@ -312,7 +325,6 @@
   .sign .glyph {width:1.45rem; height:1.45rem}
   .sign .report {font-size:1rem}
   #mission {padding:.35rem; border-radius:.65rem .25rem}
-  #goal {font-size:min(1.05rem,6vw); overflow-wrap:anywhere}
   #slot {gap:.2rem; padding-inline:.2rem .3rem; border-radius:.25rem .6rem}
   .socket {width:min(2.3rem,13vw); height:min(2.3rem,13vw); font-size:min(.95rem,5.35vw)}
   .reading small {font-size:min(.9rem,6vw)}
@@ -321,7 +333,7 @@
 }
 [data-fit~="tiny"][data-fit~="low"] {
   #waypoint b {display:none}
-  .range {display:inline}
+  .range,.range-separator {display:inline}
   .field {top:calc(var(--safe) + 3.1rem); grid-template:"radio radio radio radio" auto "mission mission slab slab" auto ". . . ." 1fr "pad . slot use" auto/auto minmax(0,1fr) auto auto}
   #radio {justify-self:center}
   #mission {max-width:14.2rem; padding-inline:.55rem}

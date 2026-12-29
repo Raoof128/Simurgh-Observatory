@@ -43,6 +43,30 @@ WATCH = """() => {
 }"""
 
 
+def check_slot_contrast(page: Page) -> None:
+    """The letter is the only visible record of which report spent the slot."""
+    try:
+        for scheme in ("light", "dark"):
+            page.emulate_media(forced_colors="active", color_scheme=scheme)
+            result = page.locator("#slot .report").evaluate("""badge => {
+              const face = getComputedStyle(badge, '::before');
+              const text = getComputedStyle(document.querySelector('#slot strong')).color;
+              return {
+                forced: matchMedia('(forced-colors: active)').matches,
+                letter: getComputedStyle(badge).color,
+                outline: face.borderTopColor,
+                width: parseFloat(face.borderTopWidth),
+                surface: face.backgroundColor,
+                text
+              };
+            }""")
+            assert result["forced"], scheme
+            assert result["letter"] == result["outline"] == result["text"], (scheme, result)
+            assert result["width"] >= 1 and result["surface"] != result["text"], (scheme, result)
+    finally:
+        page.emulate_media(forced_colors="none", color_scheme="light")
+
+
 def exercise(page: Page, touch: bool, moon: bool, screens: Path | None) -> None:
     panel, content = page.locator("#panel"), page.locator("#content")
     slot, slab, stage = page.locator("#slot"), page.locator("#slab"), page.locator("#stage")
@@ -175,6 +199,8 @@ def exercise(page: Page, touch: bool, moon: bool, screens: Path | None) -> None:
         expect(page.locator("#hud")).to_have_css("visibility", "visible")
         shot(policy.lower())
         expect(slab).to_be_hidden()
+        if policy in ("IGNORE", "ISOLATE"):
+            check_slot_contrast(page)
         if policy != "ISOLATE":
             page.wait_for_timeout(1500)
             expect(slab).to_be_hidden()

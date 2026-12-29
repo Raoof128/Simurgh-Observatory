@@ -236,13 +236,13 @@ test('the completed lunar objective drops the previous distance even with the di
   const distance = () => get('stage').children.find(el => el.className === 'range')?.firstChild.data ?? '';
   hud.moon('core', '03   /   Vesper core');
   hud.sight(x, z, 0, 0);
-  assert.equal(distance(), ', 2 m');
+  assert.equal(distance(), '2 m');
   hud.moon(null, 'Lunar data centre');
   hud.sight(x, z + 10, 0, 0);
   assert.equal(distance(), '');
   hud.moon('core', '03   /   Vesper core');
   hud.sight(x, z, 0, 0);
-  assert.equal(distance(), ', 2 m');
+  assert.equal(distance(), '2 m');
 });
 
 test('a large hybrid display follows the last pointer while retaining narrow-screen controls', t => {

@@ -251,7 +251,7 @@ export function createHud({ panel, reduced }, doc = document) {
   const scale = createScale({ tape, waypoint, distance: {
     set data(text) {
       metres.data = text;
-      range.firstChild.data = ', ' + text;
+      range.firstChild.data = text;
     },
   } });
   const spot = new Float64Array(3).fill(NaN);
@@ -313,7 +313,12 @@ export function createHud({ panel, reduced }, doc = document) {
   }
   function stage(text, total) {
     const { step, place } = stepView(text, total);
-    $('stage').replaceChildren(...(step ? [element('b', '', step), ', '] : []), place, ...(goal ? [range] : []));
+    // A compact mission card may have space for the distance alone.
+    const label = element('span', 'stage-label');
+    if (step) label.append(element('b', '', step), ', ');
+    label.append(place);
+    if (goal) label.append(element('span', 'range-separator', ', '));
+    $('stage').replaceChildren(label, ...(goal ? [range] : []));
   }
 
   // The window, the interface scale and the pointer decide the arrangement. The
@@ -369,6 +374,7 @@ export function createHud({ panel, reduced }, doc = document) {
   root.addEventListener('click', pointer);
 
   return {
+    arrange,
     station(state, breach, found, place, text) {
       visit(stations);
       aim(place);

@@ -5,14 +5,20 @@ const assert = require('node:assert/strict');
 const THREE = require('three');
 const { surveyCamera, surveyAim, openSurvey } = require('../game/src/survey.js');
 
-test('a requested PNG survives closing the lens and a retry replaces the warning', t => {
+function lensPage(t) {
   const downloads = [];
   class Element extends EventTarget {
     children = [];
+    attributes = new Set();
     isConnected = true;
     append(item) { this.children.push(item); }
-    setAttribute() {}
-    removeAttribute() {}
+    setAttribute(name) { this.attributes.add(name); }
+    removeAttribute(name) { this.attributes.delete(name); }
+    hasAttribute(name) { return this.attributes.has(name); }
+    toggleAttribute(name, on) { on ? this.setAttribute(name) : this.removeAttribute(name); }
+    querySelector() { return this; }
+    focus() {}
+    setPointerCapture() {}
     click() {
       if (this.download) downloads.push(this.download);
       else this.dispatchEvent(new Event('click'));
@@ -24,8 +30,12 @@ test('a requested PNG survives closing the lens and a retry replaces the warning
     else delete globalThis.document;
   });
   globalThis.document = { createElement: () => new Element() };
+  return { panel: new Element(), content: new Element(), downloads };
+}
+
+test('a requested PNG survives closing the lens and a retry replaces the warning', t => {
+  const { panel, content, downloads } = lensPage(t);
   t.mock.method(globalThis, 'setTimeout', fn => { fn(); });
-  const panel = new Element(), content = new Element();
   let encoded;
   const canvas = { toBlob(callback) { encoded = callback; } };
   const lens = openSurvey({
@@ -48,6 +58,59 @@ test('a requested PNG survives closing the lens and a retry replaces the warning
   save.isConnected = false;
   encoded(new Blob());
   assert.deepEqual(downloads, ['Simurgh-Moon.png', 'Simurgh-Moon.png']);
+});
+
+test('a survey swipe includes the last displacement once even with no move event', t => {
+  const { panel, content } = lensPage(t);
+  let view, changes = 0;
+  const lens = openSurvey({
+    panel, content, yaw: 0, pitch: 0,
+    draw(value) { view = value; }, changed() { changes++; },
+  });
+  t.after(() => lens.dispose());
+  lens.render();
+  const surface = Object.assign(content.children[0], { clientWidth: 500, clientHeight: 400 });
+  const pointer = (type, x, y = 20, id = 1) => surface.dispatchEvent(Object.assign(new Event(type), {
+    clientX: x, clientY: y, pointerId: id, pointerType: 'touch', isPrimary: id === 1, button: 0,
+  }));
+  pointer('pointerdown', 10);
+  pointer('pointerup', 110);
+  assert.ok(Math.abs(view.yaw - .35) < 1e-9);
+  assert.equal(panel.hasAttribute('data-clear'), false);
+  pointer('lostpointercapture', 0);
+  pointer('pointerdown', 110);
+  pointer('pointermove', 60);
+  pointer('pointerup', 10, 40);
+  assert.ok(Math.abs(view.yaw) < 1e-9 && Math.abs(view.pitch - .07) < 1e-9);
+
+  pointer('pointerdown', 10);
+  pointer('pointerup', 100, 20, 2);
+  pointer('pointermove', 14);
+  const before = changes;
+  pointer('pointerup', 14);
+  assert.equal(changes, before);
+  assert.ok(Math.abs(view.yaw - .014) < 1e-9);
+  for (const event of ['pointercancel', 'lostpointercapture']) {
+    pointer('pointerdown', 10);
+    pointer(event, 120);
+    pointer('pointerup', 120);
+  }
+  pointer('pointerdown', 10);
+  pointer('pointermove', NaN);
+  pointer('pointerup', Infinity);
+  const capture = t.mock.method(surface, 'setPointerCapture', () => { throw new Error('Inactive pointer'); });
+  pointer('pointerdown', 10);
+  pointer('pointerup', 120);
+  capture.mock.restore();
+  assert.equal(changes, before);
+  assert.equal(panel.hasAttribute('data-clear'), false);
+  pointer('pointerdown', 10);
+  pointer('pointerup', 13);
+  assert.equal(panel.hasAttribute('data-clear'), true);
+  pointer('pointerdown', 10);
+  pointer('pointerup', 10);
+  assert.equal(panel.hasAttribute('data-clear'), false);
+  assert.equal(changes, before);
 });
 
 test('the lens moves independently, slows at high zoom and resets to the exact pilot pose', () => {
