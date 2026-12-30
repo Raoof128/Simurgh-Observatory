@@ -26,7 +26,10 @@ import { captions } from './captions.js';
 import { createCutaway } from './cutaway.js';
 import { glyph } from './glyphs.js';
 import { createHud } from './hud.js';
-import { createPreferences, renderSettings } from './settings.js';
+import { compactDisplay, detailMonitor } from './detail.js';
+import { approachHeading } from './approach-heading.js';
+import { warmApproach } from './warm.js';
+import { createPreferences, initialLowDetail, renderSettings } from './settings.js';
 import { openSurvey } from './survey.js';
 import { discovery, lead, latest, rack, settle, tile } from './rack.js';
 
@@ -36,15 +39,18 @@ const movie = $('movie'), canvas = $('world'), panel = $('panel'), content = $('
 const player = { x: 0, z: 3.35 }, found = new Set(), markerPoint = new Vector3();
 const entries = Object.entries(stations), emblem = $('place').firstElementChild;
 let world, state = model.initial(), mode = 'title', breach = '', crossed = false;
-let yaw = 0, pitch = 0, target, near, guideKey, archiveOK = false;
+let yaw = 0, pitch = 0, target, near, guideKey, archiveOK = null, memoryPlayed = false;
 const transmissions = [];
 let replay, approach, dismissBrief, moonWindow, moonbase, lunarWorld;
 let shutdownUntil = 0, wasReducedAtStop = false;
 const tasks = createLunarTasks();
 const incident = () => lunarWorld ? tasks.phase() !== 'secure' : !!breach;
 const prefs = createPreferences(__SIMURGH_DEV__ ? { storage: () => sessionStorage } : undefined);
-// Small touch devices can opt into the reflection and shadow passes in Settings.
-let qualityLow = prefs.detail ? prefs.detail === 'low' : matchMedia('(pointer:coarse)').matches && innerWidth < 900;
+const touchDisplay = matchMedia('(pointer:coarse)').matches;
+let qualityLow = initialLowDetail(prefs.detail, touchDisplay, innerWidth, innerHeight, devicePixelRatio);
+const monitor = detailMonitor();
+const adaptive = touchDisplay && compactDisplay(innerWidth, innerHeight, devicePixelRatio);
+let strain = 0;
 const motion = matchMedia('(prefers-reduced-motion: reduce)');
 // A saved Full never overrules a system that asks for less motion.
 let reduced = motion.matches || prefs.motion === 'reduced', sound = prefs.sound !== false;
@@ -166,7 +172,31 @@ showSound();
 
 // The same preference applies before launch and on deck. A temporary device
 // override never replaces the pilot's saved choice.
+function showDetail() {
+  const button = $('title-detail');
+  const state = tr('Detail') + ' · ' + tr(qualityLow ? 'Low' : 'High');
+  button.querySelector('span').textContent = state;
+  // The visible state doubles as the command name for speech controls.
+  button.dataset.on = String(!qualityLow);
+  button.setAttribute('aria-label', state);
+  button.title = state;
+}
+function changeDetail(low) {
+  qualityLow = low;
+  (lunarWorld || world)?.resize(qualityLow);
+  showDetail();
+  dirty = true;
+}
+$('title-detail').onclick = () => {
+  if (mode !== 'title') return;
+  changeDetail(!qualityLow);
+  prefs.set({ detail: qualityLow ? 'low' : 'high' });
+};
+$('title-detail').disabled = false;
+showDetail();
 function showMotion() {
+  // Launch can precede the first scenery frame. Honor Reduced while loading too.
+  $('title').classList.toggle('steady', reduced || strain > 5);
   const toggle = $('title-motion');
   const label = tr('Motion');
   const state = label + ' · ' + tr(reduced ? 'Reduced' : 'Full');
@@ -234,6 +264,13 @@ function updatePrompt() {
   }
   if (near === current) return;
   near = current;
+  // The map returns focus to the canvas. Describe the new location and action there.
+  if (near) {
+    $('near-name').textContent = lunarWorld ? '' : tr(stations[near].name);
+    canvas.setAttribute('aria-describedby', lunarWorld ? 'use' : 'near-name use');
+  } else {
+    canvas.removeAttribute('aria-describedby');
+  }
   if (!lunarWorld && near && near === target && mode === 'play') audio.arrive(guideKey);
   $('use').hidden = !near;
   $('hud').classList.toggle('in-reach', !!near);
@@ -280,6 +317,7 @@ function closePanel() {
   panel.classList.remove('pressed');
   audio.context(incident(), false);
   content.replaceChildren();
+  cutaway.clear();
   $('radio').setAttribute('aria-hidden', 'false');
   if (mode === 'paused') { mode = 'play'; audio.mode('play'); }
   canvas.focus({ preventScroll: true });
@@ -316,8 +354,8 @@ panel.addEventListener('keydown', event => {
 });
 panel.addEventListener('cancel', event => { event.preventDefault(); closePanel(); });
 
-// Watch moves focus to Pause. A held key belongs to the first button only.
-for (const section of [$('title'), $('cinema')]) {
+// An opening dialog can transfer focus while a key is held. Activate only once.
+for (const section of [$('title'), $('cinema'), panel]) {
   section.addEventListener('keydown', event => {
     if (event.repeat && (event.key === 'Enter' || event.key === ' ') && event.target.closest('button')) {
       event.preventDefault();
@@ -357,7 +395,10 @@ function showMemory(play = false, parent = content) {
   label('h3', epilogue.title, sheet);
   label('p', epilogue.body, sheet);
   button('Play the window recording', audio.memory, sheet);
-  if (play) audio.memory();
+  if (play && !memoryPlayed) {
+    memoryPlayed = true;
+    audio.memory();
+  }
 }
 
 function historyEntry({ name, text, key }) {
@@ -417,6 +458,9 @@ function journal() {
   });
   const { guidance } = shift.summary();
   if (guidance) label('p', guidance, words).className = 'hint';
+  if (breach === 'recorder' || breach === 'rover') {
+    label('p', 'One door? That key opens every gate.', words).className = 'hint';
+  }
   const last = lunarWorld && tasks.phase() === 'secure';
   if (last) button('Read the last message', endLunar, actions).className = 'prime';
   const chart = button('Open deck map', () => { closePanel(); map(); }, actions);
@@ -454,7 +498,7 @@ function guide() {
   else if (lunarWorld) return endLunar();
   if (target) {
     const spot = lunarWorld ? lunarStops[target] : stations[target];
-    yaw = Math.atan2(player.x - spot.fx, player.z - spot.fz);
+    yaw = approachHeading(player, spot);
     pitch = -.04;
     updatePrompt();
   }
@@ -484,7 +528,7 @@ function pause() {
     sound: { on: () => sound, toggle: toggleSound },
     detail: {
       low: () => qualityLow,
-      toggle() { qualityLow = !qualityLow; (lunarWorld || world).resize(qualityLow); },
+      toggle() { changeDetail(!qualityLow); },
     },
     motion: {
       requested: () => prefs.get('motion') === 'reduced',
@@ -521,8 +565,10 @@ function resetShift() {
   tasks.reset();
   shutdownUntil = 0;
   near = target = guideKey = undefined;
+  canvas.removeAttribute('aria-describedby');
   world.resize(qualityLow);
   transmissions.length = 0;
+  memoryPlayed = false;
   circuit.reset();
   shift.reset();
   practice.reset();
@@ -538,21 +584,26 @@ function resetShift() {
   unveil();
 }
 function displayMission() {
-  cutaway.describe(model.lanes(state), spentSlots(state));
-  renderMission(content, state, dispatch, archiveOK, cutaway.view(small.matches), { compact: small.matches, reduced });
+  const gate = state.scene === 'gate' || state.scene === 'trace';
+  renderMission(content, state, dispatch, archiveOK, gate ? cutaway : null, { compact: small.matches, reduced });
+  if (state.scene === 'trace') cutaway.describe(model.lanes(state), spentSlots(state));
+  else cutaway.clear();
   // Both consequences play out in the window, so their results move to the lower edge.
   panel.classList.toggle('vista', state.scene === 'solved' || (state.scene === 'outcome' && state.policy === 'IGNORE'));
   dirty = true;
   const connect = content.querySelector('[data-action="ARCHIVE"]');
   if (connect && !archiveOK) {
     connect.disabled = true;
-    label('p', 'The saved archive could not be verified. Open the complete download locally or use HTTPS.');
+    const notice = archiveOK === null ? tr('Archive') + ' · ' + tr('Pending')
+      : 'The saved archive could not be verified. Open the complete download locally or use HTTPS.';
+    label('p', notice).setAttribute('role', 'status');
   }
 }
-Promise.resolve(globalThis.SimArchive?.ready).then(result => {
+function archiveFinished(result) {
   archiveOK = result === true;
-  if (panel.open && content.querySelector('.mission-console[data-scene]')) displayMission();
-}).catch(() => { archiveOK = false; });
+  if (panel.open && content.querySelector('[data-action="ARCHIVE"]')) displayMission();
+}
+Promise.resolve(globalThis.SimArchive?.ready).then(archiveFinished, () => archiveFinished(false));
 
 function dispatch(action) {
   if (action === 'EXPLORE') {
@@ -601,7 +652,7 @@ function dispatch(action) {
   else if (state.scene === 'solved') {
     // Keep the window invitation only while its recording is still there.
     const [log] = objective(state.scene, breach, found);
-    say('end', true, !log ? 'home' : log === 'rail' ? 'solved' : log);
+    say('end', true, log || 'home');
   }
   else if (!samePanel) {
     if (action === 'USE') say('practice');
@@ -718,6 +769,7 @@ function enterDeck(lunar, start) {
       if (player.z > 5) locationCue = 'hangar';
     }
     near = undefined;
+    canvas.removeAttribute('aria-describedby');
     if (lunar) updateLunar();
     else updateMission();
     (lunarWorld || world).resetVega(player, yaw);
@@ -918,7 +970,7 @@ function draw(dt) {
 // is drawn behind it, with the wings in the same place, and the painting
 // dissolves. A computer that cannot keep up holds one still picture. It keeps
 // its own clock, so the shift starts as if nothing had been drawn.
-let scenery = false, wander = 0, shown = 0, strain = 0;
+let scenery = false, wander = 0, shown = 0;
 function unveil() {
   if (mode !== 'title' || !world?.backdrop) return;
   world.configure(state, model.lanes(state), null, false);
@@ -935,7 +987,8 @@ function backdrop(now) {
   // Half the display's rate is plenty for so slow a drift.
   if (shown && !dirty && (still || now - shown < 30)) return;
   const dt = shown ? Math.min(.08, (now - shown) / 1000) : 0;
-  strain = dt < .08 && !still ? 0 : strain + 1;
+  // Still frames are intentionally sparse and tell us nothing about GPU load.
+  if (!still) strain = dt < .08 ? 0 : strain + 1;
   if (!still) wander += dt;
   shown = now;
   dirty = false;
@@ -972,6 +1025,11 @@ function updateFrame(now) {
   // The mixer pauses on blur, even when the page is still visible. Keep the
   // final cue and the blackout together until the pilot comes back.
   if (shutdownUntil && !focused) return;
+  // Never persist a performance fallback or override a deliberate choice.
+  if (adaptive && !qualityLow && !prefs.get('detail')) {
+    const playing = focused && !document.hidden && active();
+    if (monitor(playing ? now : null)) changeDetail(true);
+  }
   if (mode === 'play' && !document.hidden && (active() || dirty || animating || shutdownUntil || now < gestureUntil)) {
     time += dt;
     draw(dt);
@@ -1036,7 +1094,7 @@ function unavailable() {
   $('title').dataset.state = 'unavailable';
   $('enter').disabled = true;
   $('watch').disabled = true;
-  $('status').textContent = tr('3D is unavailable. Try the fixed-view edition or reload with WebGL 2 enabled.');
+  $('status').textContent = tr('3D is unavailable. Fixed view starts a new case without flights or the Moon. For 3D, enable WebGL 2 and reload.');
   $('status').after($('fixed'));
   $('fixed').focus({ preventScroll: true });
 }
@@ -1057,7 +1115,7 @@ function open() {
     station.resize(qualityLow);
     moonWindow = createMoonWindow(world.camera.parent);
     approach = createFlight('station');
-    await approach.ready();
+    await warmApproach(approach, station.renderer);
     if (mine !== visit) return;
     // The deck builds whatever is missing, so a failure here can wait for it.
     world.ready(calm).then(unveil).catch(() => {});
@@ -1082,8 +1140,10 @@ async function enter() {
   try {
     await open();
     if (mode !== 'loading') return;
-    approach ??= createFlight('station');
-    await approach.ready();
+    if (!approach) {
+      approach = createFlight('station');
+      await warmApproach(approach, world.renderer);
+    }
     if (mode !== 'loading') return;
     $('title').hidden = true;
     delete $('title').dataset.state;
@@ -1166,9 +1226,13 @@ if (document.activeElement === document.body) $('enter').focus({ preventScroll: 
 canvas.addEventListener('webglcontextlost', unavailable);
 // A visible window can lose focus without a visibilitychange event. Keep
 // the attack on hold alongside the radio, also when the result panel is open.
-window.addEventListener('blur', () => { focused = false; });
+window.addEventListener('blur', () => {
+  focused = false;
+  if (mode === 'film') movie.pause();
+});
 window.addEventListener('focus', () => { focused = true; previous = performance.now(); });
 window.addEventListener('resize', () => {
+  monitor(null);
   // A docked pilot can rotate the screen after the lunar camera is prepared.
   (lunarWorld || moonbase || world)?.resize(qualityLow);
   replay?.resize();

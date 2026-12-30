@@ -9,3 +9,11 @@ export async function built(renderer, alive = () => true) {
     await new Promise(resolve => setTimeout(resolve, 4));
   }
 }
+
+// Replay.start can draw on demand if the cockpit precompile failed. Only
+// defer that preparation error while the renderer still has a live context.
+export function warmApproach(approach, renderer) {
+  return approach.ready().catch(error => {
+    if (renderer.getContext()?.isContextLost() !== false) throw error;
+  });
+}

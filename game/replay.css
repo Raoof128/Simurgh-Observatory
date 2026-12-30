@@ -212,6 +212,7 @@
   }
 }
 @container flight (width < 24rem) {
+  .on-runway .flight-brake:lang(fr) {padding-inline:.1em; gap:.1em}
   .flight-dial {font-size:4.8vw}
   .flight-speed {padding-right:2.3rem; padding-left:max(.6rem,env(safe-area-inset-left))}
   .flight-range {padding-left:2.3rem; padding-right:max(.6rem,env(safe-area-inset-right))}
@@ -228,6 +229,23 @@
 @container flight (width < 18rem) {
   .flight-seal {display:none}
   .flight-message {grid-column:1/-1}
+}
+/* Long launch instructions can put both commands below the fold. Keep the
+   scroll cue in the side padding so it cannot cover a word or catch a tap. */
+#replay[data-phase=ready] .flight-message {overflow-wrap:anywhere}
+@container flight (width < 24rem) {
+  #replay[data-phase=ready] .flight-panel {
+    container:launch / scroll-state;
+    scrollbar-color:var(--gold) var(--night)
+  }
+  #replay[data-phase=ready] .flight-message {position:relative}
+}
+@container launch scroll-state(scrollable: bottom) {
+  .flight-message::after {
+    content:""; position:absolute; pointer-events:none; top:2.5rem; inset-inline-end:-.65rem;
+    width:.4rem; height:.4rem; box-sizing:border-box; transform:rotate(45deg);
+    border:solid var(--gold); border-width:0 2px 2px 0
+  }
 }
 @container flight (height <= 500px) and (width >= 33rem) {
   .flight-meter {grid-template-columns:13rem auto 13rem}

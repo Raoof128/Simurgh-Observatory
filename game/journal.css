@@ -249,7 +249,7 @@ button.clears {border-color:var(--copper); color:#ffd3bd}
   .lead-words {flex-basis:12rem}
   .lead h3 {font-size:1.5rem}
   .lead-actions {flex:1 1 100%}
-  .lead-actions button {flex:1}
+  .lead-actions button {flex:1 1 auto}
   .rack {--in-row:2; --cell:var(--shelf)/2}
   .rack-row {row-gap:1.1rem}
   .entry-name {min-height:4.7rem}

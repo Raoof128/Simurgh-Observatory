@@ -53,18 +53,24 @@ Brace against the sill. A blue eye watches from the foot of the [stairs](../art/
 
 The guide [folds its fins](../art/28-perch.png). Your finger presses the [wake key](../art/29-wake.png). The preview clears. Both trays start empty. Hands lower. You have control.
 
-## After the film · A decision at the dais
+## After the film
 
-First rehearse two tests. Send approved reports A and B, then test C, the unassigned job. In a fresh run, choose whether to withdraw A before or after release.
+### First-person game
 
-**Open the last slot** switches to [three saved comparisons](../evidence/last-slot.json). Both hosts stop A in the middle case. Follow the reservation markers. File the receiver record and the decision explaining the empty tray.
+The film hands you the flight controls. Choose **Flight assist** for automatic docking. Once inside the station, open **Map** and choose **Main console**. Press **E** or tap the prompt. Run the training copies and timing trial, then choose **Connect to lab**. Follow Vega through the lockdown and [compare the records at the Gate](../../docs/PLAYER-GUIDE.md#who-approved-the-job).
+
+### Fixed-view edition
+
+The film takes you straight to the console. Send approved reports A and B, then test C, the unassigned job. In a fresh run, choose whether to withdraw A before or after release.
+
+Choose **Open the last slot** to inspect [three saved comparisons](../evidence/last-slot.json). Both hosts stop A in the middle case. Follow the reservation markers. File the receiver record and the decision explaining the empty tray.
 
 Back in the fictional incident, cancelled A still holds the only slot. Trust the credential, halt all deliveries, or isolate C and recheck B. Your choice leaves the archived study of cancellation timing intact.
 
 <details>
-<summary>Post-solve spoiler · The final transmission</summary>
+<summary>Fixed-view ending spoiler · The final transmission</summary>
 
-The [closing call](Coda.mp3) unlocks only when you isolate C, free A’s slot and recheck B. At the rail, Control recalls the archived comparison.
+Once you isolate C, free A’s slot and recheck B, select **Hear debrief** on the **Case closed** screen. In the [closing call](Coda.mp3), Control recalls the archived comparison.
 
 > There it is, pilot. Both gates stopped A. On the left, A kept the only slot. On the right, the slot was freed. Check the receiver. B made it through. Welcome home.
 

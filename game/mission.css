@@ -90,6 +90,7 @@
 .mission-option::before {content:""; position:absolute; left:1em; top:1em; width:1.1em; height:1.1em; border:2px solid var(--steel); border-radius:50%}
 .mission-option[aria-pressed="true"]::before {border-color:#fff; background:radial-gradient(circle,#fff 38%,transparent 44%)}
 .mission-options {grid-template-columns:repeat(3,minmax(0,1fr))}
+.mission-quantity {white-space:nowrap}
 .mission-receipts .mission-option {grid-template-columns:1fr 1fr; align-items:center; font-weight:520}
 .mission-receipts .mission-option span + span {padding-inline-start:.8em; border-inline-start:1px solid #7fa9b880}
 .mission-receipts .mission-option::before {top:calc(50% - .55em)}

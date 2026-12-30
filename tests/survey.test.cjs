@@ -17,7 +17,7 @@ function lensPage(t) {
     hasAttribute(name) { return this.attributes.has(name); }
     toggleAttribute(name, on) { on ? this.setAttribute(name) : this.removeAttribute(name); }
     querySelector() { return this; }
-    focus() {}
+    focus() { document.activeElement = this; }
     setPointerCapture() {}
     click() {
       if (this.download) downloads.push(this.download);
@@ -58,6 +58,34 @@ test('a requested PNG survives closing the lens and a retry replaces the warning
   save.isConnected = false;
   encoded(new Blob());
   assert.deepEqual(downloads, ['Simurgh-Moon.png', 'Simurgh-Moon.png']);
+});
+
+test('the lens keeps keyboard focus when Save or a zoom limit disables a control', t => {
+  const { panel, content } = lensPage(t);
+  let encoded;
+  const lens = openSurvey({
+    panel, content, canvas: { toBlob(done) { encoded = done; } },
+    yaw: 0, pitch: 0, name: 'Simurgh-Moon', draw() {}, changed() {}, close() {},
+  });
+  const [minus, reset, plus, , save] = content.children[1].children[1].children;
+  save.focus();
+  save.click();
+  assert.equal(save.disabled, true);
+  assert.equal(document.activeElement, panel);
+  reset.focus();
+  encoded(null);
+  assert.equal(document.activeElement, reset, 'a late encoder callback must not steal focus');
+  plus.focus();
+  for (let i = 0; i < 5; i++) plus.click();
+  assert.equal(document.activeElement, plus);
+  plus.click();
+  assert.equal(plus.disabled, true);
+  assert.equal(document.activeElement, panel);
+  minus.focus();
+  for (let i = 0; i < 6; i++) minus.click();
+  assert.equal(minus.disabled, true);
+  assert.equal(document.activeElement, panel);
+  lens.dispose();
 });
 
 test('a survey swipe includes the last displacement once even with no move event', t => {

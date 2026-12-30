@@ -50,7 +50,6 @@ export function surveyAim(yaw, pitch) {
 // The drawing buffer is discarded after presentation. Redraw on the click
 // and read it in this task. No permanent buffer, HUD capture or network IO.
 function saveView(canvas, draw, name, save, hint, guidance) {
-  save.disabled = true;
   hint.textContent = guidance;
   const failed = () => {
     if (!save.isConnected) return;
@@ -100,16 +99,27 @@ export function openSurvey({ panel, content, canvas, yaw, pitch, draw, name, cha
     button.addEventListener('click', act, events);
     return button;
   };
+  // Browsers move focus to the page when a focused button becomes disabled.
+  // Keep the next arrow, zoom or close command inside this dialog.
+  function disable(button, value) {
+    if (value && document.activeElement === button) {
+      panel.querySelector('#heading').focus({ preventScroll: true });
+    }
+    button.disabled = value;
+  }
   const render = () => draw(view);
   const minus = command('−', 'Zoom out', () => zoom(-.5));
   const reset = command('', 'Reset view', () => { aim.reset(); refresh(); });
   const plus = command('+', 'Zoom in', () => zoom(.5));
   const figure = command('Vega', 'Show Vega', () => { view.vega = !view.vega; refresh(); });
-  const save = command(tr('Save PNG'), 'Save PNG', () => saveView(canvas, render, name, save, hint, guidance));
+  const save = command(tr('Save PNG'), 'Save PNG', () => {
+    disable(save, true);
+    saveView(canvas, render, name, save, hint, guidance);
+  });
   save.className = 'prime';
   function refresh() {
-    minus.disabled = view.zoom === 1;
-    plus.disabled = view.zoom === 4;
+    disable(minus, view.zoom === 1);
+    disable(plus, view.zoom === 4);
     reset.textContent = view.zoom.toFixed(1) + '×';
     reset.setAttribute('aria-label', tr('Reset view, zoom {0}', reset.textContent));
     figure.setAttribute('aria-pressed', String(view.vega));

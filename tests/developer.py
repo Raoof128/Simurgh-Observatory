@@ -12,7 +12,7 @@ from playwright.sync_api import Browser, Locator, Page, Route, expect, sync_play
 
 from audio import LISTEN
 from campaign import LANGUAGES, campaign_text
-from route import ENTRY, TIMEOUT_MS
+from route import ENTRY, TIMEOUT_MS, free_cursor
 
 
 def exercise(page: Page, touch: bool, lang: str) -> None:
@@ -150,6 +150,10 @@ def exercise(page: Page, touch: bool, lang: str) -> None:
     activate(menu.locator("#dev-start"))
     expect(panel).to_be_hidden()
     expect(page.locator("#use")).to_be_visible()
+    if not touch:
+        # The nearby checkpoint enters mouse look. Free the pointer before
+        # clicking the HUD, just as a pilot does on either deck.
+        free_cursor(page)
     activate(page.locator("#use"))
     expect(content.locator('[data-lunar-task="witness"]')).to_be_visible()
     expect(lunar("relay", "relay", "L_LOCAL")).to_have_attribute("aria-pressed", "false")

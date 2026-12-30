@@ -485,7 +485,7 @@
   "This battery can power the lab in an emergency.": "紧急情况下，这块电池可以给实验室供电。",
   "Next stop /": "下一站 /",
   "unavailable": "unavailable",
-  "3D is unavailable. Try the fixed-view edition or reload with WebGL 2 enabled.": "无法启用 3D。请试试固定视角版，或启用 WebGL 2 后重新加载。",
+  "3D is unavailable. Fixed view starts a new case without flights or the Moon. For 3D, enable WebGL 2 and reload.": "无法启用 3D。固定视角版会从头开始调查，不含飞行和月球任务。要以 3D 模式游玩，请启用 WebGL 2 后重新加载。",
   "Bringing the observatory online…": "正在启动天文台…",
   "Playback unavailable. Choose Begin approach to fly to the station.": "无法回放。选择开始接近，飞往空间站。",
   "A cancelled": "A 已取消",

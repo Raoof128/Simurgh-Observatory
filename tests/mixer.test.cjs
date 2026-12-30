@@ -422,3 +422,104 @@ test('flight fades advance during continuous steering and restore the engine aft
   assert.ok(!active().includes(room));
   assert.ok(Math.abs(players.get(motor).volume - .804) < 1e-6);
 });
+
+const trainingQueue = ['USE', 'PAIR', 'EXTRA', 'QUEUE'];
+const gateStart = [...trainingQueue, 'WITHDRAW', 'ARCHIVE', 'UNSURE'];
+
+function gateHarness(t, pending = '', setup = gateStart) {
+  const { readFileSync } = require('node:fs');
+  const { runInNewContext } = require('node:vm');
+  const game = require('../plan/prototype/model.js');
+  const mix = harness(t, pending);
+  const context = { SimGame: game };
+  runInNewContext(readFileSync(require.resolve('../plan/prototype/sound.js'), 'utf8'), context);
+  mix.page.SimSound = context.SimSound;
+  mix.audio.context(false, true);
+  let state = setup.reduce(game.step, game.initial());
+  function act(...actions) {
+    for (const name of actions) {
+      const next = game.step(state, name);
+      mix.audio.transition(state, name, next);
+      state = next;
+    }
+    return game.lanes(state);
+  }
+  return { ...mix, act };
+}
+
+test('training stops the pending A/B receipt before the C denial', t => {
+  const receipt = 'plan/audio/receive.mp3';
+  const { act, players, audio, active } = gateHarness(t, receipt, ['USE']);
+  act('PAIR');
+  assert.equal(players.get(receipt).paused, false);
+  audio.cue('detent');
+  act('EXTRA');
+  assert.deepEqual(active(), [music, room, 'game/assets/detent.mp3', 'plan/audio/deny.mp3'].sort());
+});
+
+test('training stops dispatch on retry or panel close, preserving a reused player', t => {
+  const dispatch = 'plan/audio/send.mp3';
+  const { act, players, audio } = gateHarness(t, dispatch, trainingQueue);
+  act('RELEASE');
+  const clip = players.get(dispatch);
+  assert.equal(clip.paused, false);
+  act('RETRY');
+  assert.equal(clip.paused, true);
+  assert.equal(players.get('plan/audio/press.mp3').paused, false);
+  act('RELEASE');
+  assert.equal(clip.paused, false);
+  audio.context(false, false);
+  assert.equal(clip.paused, true);
+  audio.context(false, true);
+  act('RETRY', 'RELEASE');
+  audio.cue('send');
+  act('RETRY');
+  assert.equal(clip.paused, false);
+});
+
+test('the Gate cancels an outstanding delivery on rewind and timing change', async t => {
+  const receipt = 'game/assets/receive-right.mp3';
+  const { act, players, active, audio } = gateHarness(t, receipt);
+  act('STEP', 'STEP', 'STEP', 'STEP', 'STEP');
+  const clip = players.get(receipt);
+  assert.equal(clip.paused, false);
+  const rejectOldRequest = clip.reject;
+  assert.equal(act('BACK')[1].receipt, 'Pending');
+  assert.equal(clip.paused, true);
+  act('STEP');
+  rejectOldRequest(new Error('Earlier play was interrupted'));
+  await Promise.resolve();
+  assert.equal(clip.paused, false);
+  act('EARLY');
+  assert.equal(clip.paused, true);
+  assert.deepEqual(active(), [music, room]);
+  audio.say('welcome');
+  act('STEP');
+  audio.context(false, false);
+  assert.deepEqual(active(), [music, room, welcome].sort());
+});
+
+test('the Gate preserves same-step effects and protects unrelated cues on exit', t => {
+  const { act, audio, players } = gateHarness(t);
+  const paused = key => players.get((key === 'receive-right' ? 'game/assets/' : 'plan/audio/') + key + '.mp3').paused;
+  act('STEP');
+  assert.ok(!paused('deny') && !paused('free'));
+  act('STEP');
+  assert.ok(!paused('deny') && paused('free'));
+  act('STEP', 'STEP', 'STEP');
+  assert.ok(paused('send') && !paused('receive-right'));
+  act('CHECK');
+  assert.ok(paused('receive-right') && !paused('shutter'));
+  audio.context(false, false);
+  assert.ok(!paused('shutter'));
+});
+
+test('both symmetric Gate timings keep their single shared receipt centred', t => {
+  const { act, plays, active } = gateHarness(t);
+  act('EARLY', 'STEP', 'STEP', 'STEP', 'STEP');
+  act('LATE', 'STEP', 'STEP');
+  assert.deepEqual(plays.filter(src => src.includes('receive')), [
+    'plan/audio/receive.mp3', 'plan/audio/receive.mp3',
+  ]);
+  assert.deepEqual(active(), [music, room, 'plan/audio/deny.mp3', 'plan/audio/receive.mp3'].sort());
+});

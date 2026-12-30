@@ -14,6 +14,8 @@ A first-person mystery aboard an orbital observatory. Control cancelled a report
 
 Both editions in this folder offer English, Spanish, Simplified Chinese, Hindi, Arabic, Brazilian Portuguese, French, German, Japanese, Korean and Russian. Voices are in English with translated captions.
 
+On a phone, choose **HD** for sharper detail or **SD** for lighter rendering. You can change this on the title screen or under **Pause → Picture** on foot.
+
 Use **WASD** to walk, **E** to interact and **M** for the map. Press **V** to face your next objective. The [player guide](docs/PLAYER-GUIDE.md) covers both flights, mouse and touch controls, accessibility settings and a separate spoiler walkthrough.
 
 Press **P** on foot or select **Pause → Survey lens**. Try looking back at the receiving dish from the lunar landing pad. Drag to frame the mountains behind it and choose **Save PNG** to keep a local still.
@@ -40,7 +42,7 @@ Open [dev.html](dev.html) for the separate developer build. Choose one of 28 sta
 
 Follow Vega through two lockdowns. Repair the rover’s power circuit, compare what the two receivers recorded and decide which orders the station should obey. Boarding the aircraft gives you one of four flight logs. Find the other three before departure to hear the extra recording.
 
-On the [second approach](game/views/lunar-approach.jpg), follow the runway lights between the gantries. After landing, watch its lights go out in three stages as you shut down Vesper. See [how the lunar deck was built](plan/lunar/GRAPHICS.md).
+On the [second approach](game/views/lunar-approach.jpg), follow the runway lights between the gantries. On foot, trace the power lines from the landing pad to the heart of Vesper. See [how the lunar deck was built](plan/lunar/GRAPHICS.md).
 
 The lab uses three [recorded comparisons](plan/evidence/last-slot.json) from Project Simurgh. The characters and their decisions are scripted. The [research notes](RESEARCH.md) explain what the records establish and where the fiction begins.
 

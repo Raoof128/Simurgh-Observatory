@@ -67,13 +67,20 @@ def exercise(page: Page, touch: bool, voiced: bool, lang: str = "en") -> None:
 
     def first_lockdown() -> None:
         radio = page.locator("#radio")
+        # A busy browser can deliver click() to Python after a short line is
+        # already gone. Check the first painted caption, never just a later one.
+        page.wait_for_function("() => window.firstLockdown !== undefined")
+        first = page.evaluate("window.firstLockdown")
+        expected = ["Vesper", text["I’ve sealed the lab. Lend me your key, pilot. Just for one door."]]
+        if first != expected:
+            raise AssertionError(f"First lockdown caption {first!r} differs from {expected!r}")
+        if not voiced:
+            silent()
+            return
         expect(radio.locator("b")).to_have_text("Vesper")
         expect(radio.locator("span")).to_have_text(
             text["I’ve sealed the lab. Lend me your key, pilot. Just for one door."]
         )
-        if not voiced:
-            silent()
-            return
         verify_voice("station-lock")
         # An interrupted clip also disappears from the active set. Require a
         # natural end before Vega's first playback event, without a fixed delay.
@@ -177,11 +184,21 @@ def exercise(page: Page, touch: bool, voiced: bool, lang: str = "en") -> None:
         assert still.suggested_filename == f"Simurgh-{name}.png"
         with still.path().open("rb") as picture:
             assert picture.read(8) == b"\x89PNG\r\n\x1a\n"
-        activate(panel.locator(".viewfinder"))
-        expect(strip).to_be_hidden()
-        page.keyboard.press("Tab")
-        expect(strip).to_be_visible()
-        page.keyboard.press("Escape" if touch else "p")
+        if touch:
+            activate(panel.locator(".viewfinder"))
+            expect(strip).to_be_hidden()
+            activate(panel.locator(".viewfinder"))
+            expect(strip).to_be_visible()
+            activate(panel.locator("#close"))
+        else:
+            # Save briefly disables itself. The next key must still reach the lens.
+            page.keyboard.press("Home")
+            expect(strip.locator("button").nth(1)).to_have_text("1.0×")
+            page.keyboard.press("h")
+            expect(strip).to_be_hidden()
+            page.keyboard.press("Tab")
+            expect(strip).to_be_visible()
+            page.keyboard.press("p")
         expect(panel).to_be_hidden()
         expect(page.locator("#hud")).to_be_visible()
         print(f"Survey lens and local PNG passed on {name}", flush=True)
@@ -268,7 +285,22 @@ def exercise(page: Page, touch: bool, voiced: bool, lang: str = "en") -> None:
     verify_voice("station-bargain")
     act("USE", "PAIR", "EXTRA")
     verify_voice("station-extra")
-    act("QUEUE", "WITHDRAW", "ARCHIVE")
+    act("QUEUE", "WITHDRAW")
+    page.evaluate("""() => {
+        document.querySelector('#content [data-action="ARCHIVE"]').addEventListener('click', () => {
+            const radio = document.querySelector('#radio');
+            const deadline = performance.now() + 10000;
+            function sample() {
+                if (radio.getAttribute('aria-hidden') === 'false' && radio.getClientRects().length &&
+                    radio.querySelector('b') && radio.querySelector('span')) {
+                    window.firstLockdown = [radio.querySelector('b').textContent,
+                                            radio.querySelector('span').textContent];
+                } else if (performance.now() < deadline) requestAnimationFrame(sample);
+            }
+            requestAnimationFrame(sample);
+        }, {capture: true, once: true});
+    }""")
+    act("ARCHIVE")
     first_lockdown()
     visit("recorder")
     verify_voice("station-recorder")
@@ -298,6 +330,22 @@ def exercise(page: Page, touch: bool, voiced: bool, lang: str = "en") -> None:
     )
     if overflow:
         raise AssertionError(f"Receiver labels overflow in {lang}: {overflow}")
+    # Test actual glyph order in the rendered answer, not just the DOM string.
+    quantities = content.locator(".mission-receipts .mission-quantity")
+    expect(quantities).to_have_count(4)
+    if not quantities.evaluate_all("""items => items.every(item => {
+        const node = item.lastChild;
+        const x = char => {
+            const range = document.createRange();
+            const offset = node.textContent.indexOf(char);
+            range.setStart(node, offset);
+            range.setEnd(node, offset + 1);
+            return range.getBoundingClientRect().left;
+        };
+        const stamp = item.querySelector('.report').getBoundingClientRect();
+        return stamp.width > 0 && stamp.left < x('×') && x('×') < x('1');
+    })"""):
+        raise AssertionError(f"Wrong receipt order in {lang}")
     verify_voice("station-deceive")
     act("BRIGHT", "DENIED", "FILE")
     verify_voice("station-trade")

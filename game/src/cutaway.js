@@ -9,18 +9,25 @@ export function createCutaway() {
   const words = document.createElement('p');
   const lines = [document.createElement('span'), document.createElement('span')];
   const context = canvas.getContext('2d', { alpha: false });
-  // If the browser cannot supply a canvas, collapse the picture's column but
-  // keep its live reading outside the hidden subtree.
-  const picture = context ? figure : canvas;
-  picture.className = 'mission-cutaway';
-  picture.hidden = true;
-  if (!context) figure.className = 'mission-words';
+  figure.className = 'mission-cutaway';
+  figure.hidden = true;
   canvas.setAttribute('aria-hidden', 'true');
+  figure.append(canvas);
   words.className = 'mission-words';
   words.setAttribute('role', 'status');
+  // Each span is a complete reading. A finished wing should stay quiet as its neighbour advances.
+  words.setAttribute('aria-atomic', 'false');
   words.append(lines[0], document.createElement('br'), lines[1]);
-  figure.append(canvas, words);
 
+  // Mount the empty status with the prediction. Replacing only the console keeps
+  // both readings connected across steps, rewinds and changes of screen size.
+  function mount(container, previous, panel) {
+    if (previous && words.parentNode === container) previous.replaceWith(panel);
+    else container.replaceChildren(panel, words);
+  }
+  function clear() {
+    for (const line of lines) if (line.textContent) line.textContent = '';
+  }
   function describe(lanes, spent) {
     lanes.forEach((lane, side) => {
       const text = reading(lane, side, spent[side]);
@@ -45,19 +52,21 @@ export function createCutaway() {
     const crop = world.inspect(time, dt, still, w / h);
     context.drawImage(source, crop.x, crop.y, crop.width, crop.height, 0, 0, w, h);
   }
-  // A small screen has no room for the picture. A step is still read aloud there.
-  function view(small) {
-    if (small) return words;
-    if (!figure.contains?.(words)) figure.append(words);
-    return figure;
-  }
-  return { figure, view, describe, draw, get mounted() { return !!context && figure.isConnected; } };
+  return {
+    figure: context ? figure : null, mount, clear, describe, draw,
+    get mounted() { return !!context && figure.isConnected; },
+  };
 }
 
 export function reading(lane, side, spent = false) {
   const slot = lane.slot === 'Free' ? tr('Slot free')
     : tr(spent ? 'Slot spent on {0}' : 'Slot kept by {0}', lane.slot);
-  return tr('{0} #{1}  {2}. {3}.', tr(side ? 'Right' : 'Left'), lane.seq, tr(lane.label), slot);
+  const host = tr('{0} #{1}  {2}. {3}.', tr(side ? 'Right' : 'Left'), lane.seq, tr(lane.label), slot);
+  // Late observes A one step before the inbox is revealed. Only the receipt proves the count.
+  const receipt = lane.receipt === 'A' ? tr('Arrival recorded. A ×1.')
+    : lane.receipt === 'B' ? tr('Arrival recorded. B ×1.')
+    : tr('Receiver ·') + ' ' + tr(lane.receipt === 'Empty' ? 'Empty' : 'Pending');
+  return host + ' ' + receipt;
 }
 
 // Give each receiver 2.5% clearance from the brass frame, including when the

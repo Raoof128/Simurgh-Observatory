@@ -181,7 +181,7 @@ test('mixer plays packaged voice, ambient and effect assets and captions each ch
   audio.mode('play');
   assert.deepEqual(played, ['plan/audio/music.mp3', 'plan/audio/room.mp3']);
   const effects = {
-    'game/assets': ['foot1', 'foot2', 'lockdown', 'unlock', 'vesper', 'brake', 'dock', 'buckle', 'detent'],
+    'game/assets': ['foot1', 'foot2', 'lockdown', 'unlock', 'vesper', 'brake', 'dock', 'buckle', 'detent', 'receive-right'],
     'plan/audio': ['press', 'step', 'deny', 'free', 'reserve', 'send', 'receive', 'seal',
       'error', 'success', 'guide', 'shutter'],
   };

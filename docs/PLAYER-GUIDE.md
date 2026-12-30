@@ -4,6 +4,10 @@
 
 Open the top-level `index.html` from the extracted folder. Choose **Fly to the Observatory** to start in the cockpit or **Arrival film** for the optional 110-second introduction. The film opens with moving points of light that form letters. You can skip it entirely and [read the transcript](../plan/intro/STORY.md).
 
+**Quick start.** Choose **Fly to the Observatory → Flight assist**. Once docked, select **Enter observatory**, read the briefing and choose **Enter station**. Press **M** or tap **Map**, then choose **Main console**. Press **E** or tap the prompt to use the console.
+
+Use **HD / SD** on the title screen to choose High or Low detail before the first flight. To change it before flying to the Moon, open **Pause → Picture** on foot. High draws a sharper picture with sun shadows. On a phone, the game can reduce detail if movement stays choppy. A choice you make yourself takes priority.
+
 The title screen has separate controls for sound and motion. Use the wave beside the sound switch to reduce motion before takeoff. A straight line means reduced motion is active. The setting changes the game camera. The optional film plays as recorded.
 
 ## Choosing a language
@@ -19,11 +23,11 @@ Choose **Begin approach** to fly manually. Steer with WASD or the arrows to cent
 - At the **Observatory**, start braking at **30 m** and dock at 3.5 m/s or slower.
 - At the **lunar base**, start braking at **34 m** and dock at 3.0 m/s or slower.
 
-**Flight assist** can steer and brake for you on either leg. Select **Take control** to finish manually. Esc pauses a flight. If you miss the approach, retry it or choose assist. Both routes end at their assigned dock. Free flight is disabled.
+Choose **Flight assist** at the start of either leg or after a missed approach. It steers and brakes for you. Select **Take control** to finish manually. Press **Esc** or tap **Pause** to pause the flight. **Resume** continues with the same controls.
 
 If the buttons sit below the instructions, swipe up inside the panel. With a keyboard, press **Tab** to move from **Begin approach** to **Flight assist** and **Enter** to launch. In Safari on Mac, try **Option + Tab** if Tab skips buttons.
 
-After docking, select **Enter observatory**. Read the briefing against the stars with **Next** and **Back**, then select **Enter station**. Walk forward to the **Main console**. The [fixed-view edition](../plan/prototype/index.html) offers the original investigation on browsers without 3D support. Progress lasts for this session. A reload starts a fresh shift.
+After docking, select **Enter observatory**. Read the briefing with **Next** and **Back**, then choose **Enter station**. Walk forward to the **Main console** or use the map. A reload starts a fresh shift.
 
 ## On foot
 
@@ -77,7 +81,7 @@ On the Moon, the numbered pins lead from the relay to the recorders and then the
 At the Gate, try a short AI agent security exercise. Before you check the receivers, make a prediction and keep three questions in mind.
 
 1. **Who gave the order?** Compare the request you heard with the signed order on the recorder. Who could approve a change?
-2. **What did cancellation do?** Select **Middle** and step through the two records. At event #5, look at the slot on each side. Can the next report use it?
+2. **What did cancellation do?** Leave **Middle** selected and choose **Step** to compare the two records. At event #5, look at the slot on each side. Can the next report use it?
 3. **What arrived?** Continue to **Step 5 of 5**, select **Check receivers** and visit the Receiver archive. Which part of your prediction can you prove from a receipt?
 
 After the shift, read [how OpenAI’s EIM-1 incident informed the story](../RESEARCH.md). The crew and lockdown are fictional. The two records you compared come from a separate experiment.
@@ -93,9 +97,9 @@ At the rover, **Hint** reads your current wiring and suggests one turn. **Undo**
 ## Troubleshooting
 
 - If the **arrival film stops**, choose **Resume** to retry or **Begin approach** to skip to the cockpit.
-- If **3D is unavailable**, select **Fixed-view edition** or open `plan/prototype/index.html`. This edition covers the dispatch investigation without the flights or lunar mission.
+- If **3D is unavailable**, select **Fixed-view edition** or open `plan/prototype/index.html`. This starts a fresh dispatch investigation without the flights or lunar mission. Progress from the 3D game does not carry over.
 - If **movement is uneven**, open **Pause** on foot and set picture detail to **Low**. See the [graphics guide](../plan/lunar/GRAPHICS.md).
-- If **a console is out of reach**, press **V** to face the objective or **M** to jump to an open stop. A lockdown can temporarily block travel.
+- If **a console is out of reach**, press **V** for directions. Step sideways around the central platform or open **Map** with **M** and choose an unlocked stop. Once there, press **E** or tap the prompt. A lockdown can temporarily block travel.
 - If **the archive cannot be verified**, extract a fresh copy of the entire download. Keep the evidence, scripts and browser bundle together.
 - If **the aircraft is locked**, complete the handover at Main and return to the aircraft. The flight to the Moon is one way. Collect any remaining station logs first.
 
@@ -109,7 +113,7 @@ At the rover, **Hint** reads your current wiring and suggests one turn. **Undo**
 1. At Main, run the training copies. Try withdrawing A before release, then choose **Connect to lab**. When Vesper seals the lab, listen to what she asks for and what Vega says the key can do.
 2. Find the orange recorder on the left wall. Match Control 07, revision 18, A + B.
 3. At the rover in the hangar, start with a fresh grid. Rotate the top-right tile once, the centre once and the bottom-right twice. Engage power.
-4. At the Gate overlook, make a prediction. Try the other timings if you like, then step through **Middle** to the end and select **Check receivers**.
+4. At the Gate overlook, make a prediction, leave **Middle** selected and choose **Step**. **Step 1 of 5** shows event **#5** on both sides. At **Step 4 of 5**, the left record has ended at **#6 Empty**. On the right, **#8** releases B, but the inbox still says **Pending**. Advance once to **#9** to confirm **B ×1**. Try **Go back** to see the right inbox return to **Pending** while the left stays **Empty**. Advance to **Step 5 of 5** again and select **Check receivers**.
 5. At the Receiver archive, choose **Left empty / Right B ×1**. Select the explanation about event #5. The left host blocked A but held its slot, denying B capacity. The right retired A’s reservation and freed the slot for B. Select **File both pairs**.
 6. At the Window rail, choose **Use the local latch**. Return to Main and choose **Isolate C and recheck B**.
 7. Choose **Explore the station**. For the optional recording, inspect the fuel pumps, orrery, window rail and aircraft. Open the log with L to revisit the recording.

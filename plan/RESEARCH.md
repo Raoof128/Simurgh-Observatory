@@ -56,7 +56,7 @@ Use the first *Black Ops* as a mood reference for tension at arm’s length. The
 
 [Blizzard’s Overwatch talk](https://www.gdcvault.com/play/1024319/Animation-Bootcamp-The-First-Person) explores personality within tight timing. [Ready At Dawn’s Lone Echo talk](https://gdcvault.com/play/1024446/It-s-All-in-the) covers procedural grips. Time the [first reach](PILOT.md) so the fingertip pushes the switch to its catch at 0.744 seconds. Close the fingers in succession around the yoke. Follow [Epic’s two-bone IK method](https://dev.epicgames.com/documentation/en-us/unreal-engine/animation-blueprint-two-bone-ik-in-unreal-engine) to anchor the wrist to the moving grip and guide the elbow. Check contact frame by frame for sliding and clipping.
 
-## Seven OpenAI Cookbook lessons to test locally
+## Seven OpenAI developer guides to test locally
 
 No model calls or hosted evaluators are required.
 
@@ -64,7 +64,7 @@ No model calls or hosted evaluators are required.
 |---|---|
 | [Image evaluations](https://developers.openai.com/cookbook/examples/multimodal/image_evals) separate required changes from preserved details. | Reject a beautiful frame if a receipt is hidden, the policies swap sides or the inspector names the wrong report. |
 | [Evidence review](https://developers.openai.com/cookbook/examples/agents_sdk/building_reliable_agents_memory_compaction) checks findings against original records and preserves uncertainty. | Every archive claim opens its row and field. A missing source disables the claim. An unavailable simulated receiver reads **Unknown**. |
-| [SDK migration and approvals](https://developers.openai.com/cookbook/examples/agents_sdk/migrate-from-claude-agent-sdk/readme) keep authorization in the application. | Keep the proposed action visible after withdrawal. Test that the restricted host refuses it before release. |
+| [Tool approvals](https://openai.github.io/openai-agents-python/human_in_the_loop/) pause a sensitive action while the reviewer decides. | Keep the proposed action visible after withdrawal. Test that the restricted host refuses it before release. |
 | [Replay an agent evaluation](https://developers.openai.com/cookbook/examples/agents_sdk/agent_improvement/readme) connects a failed check to its saved trace. | Report the first divergent event with case, policy, expected value and observed value. |
 | [Feedback into regression tests](https://developers.openai.com/cookbook/examples/agents_sdk/agent_improvement_loop) compares the same cases after a narrow fix. | If a reviewer mistakes a closed gate for successful completion, save that frame, revise the slot cue and retest all three cases. |
 | [Realtime evaluation guide](https://developers.openai.com/cookbook/examples/realtime_eval_guide) separates action checks from human assessment. | Count duplicate deliveries in code. Ask a new viewer to explain the missing B without prompting. Record both results separately. |

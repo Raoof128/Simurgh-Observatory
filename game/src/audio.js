@@ -8,7 +8,7 @@ const effects = Object.freeze({
 });
 const local = Object.freeze({
   foot1: .78, foot2: .61, lockdown: .78, unlock: 1, vesper: .82,
-  brake: .82, dock: .86, buckle: .95, detent: .94,
+  brake: .82, dock: .86, buckle: .95, detent: .94, 'receive-right': 1,
 });
 const has = (table, key) => typeof key === 'string' && Object.hasOwn(table, key);
 
@@ -65,10 +65,14 @@ function envelopes() {
 
 export function createAudio(movie, caption) {
   const players = new Map(), activeFX = new Map(), fade = envelopes();
+  // Keep pending media here even if mix() has pruned a paused player from activeFX.
+  const eventFX = new Set();
   const levels = { music: 1, ambience: 1, effects: 1, voice: 1 };
   let enabled = false, scene = 'title', blurred = false, locked = false, reading = false;
   let speech = null, voice = null, timer, distance = 0, left = true;
   let thrust = null, coda = null, brakeTimer, codaTimer;
+  let motorRequested = false;
+  let scoreRequest = null;
   movie.muted = true;
 
   const playable = () => scene === 'play' && !blurred && !document.hidden;
@@ -89,20 +93,52 @@ export function createAudio(movie, caption) {
     } catch { /* A decoder can fail before the first seekable sample. */ }
   }
 
+  function play(audio, level, loop) {
+    audio.volume = level;
+    audio.loop = loop;
+    if (!loop) audio.currentTime = 0;
+    return audio.play();
+  }
+
   function start(audio, level, loop = false, failure) {
     try {
-      audio.volume = level;
-      audio.loop = loop;
-      if (!loop) audio.currentTime = 0;
-      audio.play()?.catch(() => failure?.());
+      play(audio, level, loop)?.catch(() => failure?.());
     } catch { failure?.(); }
   }
 
-  function bed(path, level, ms) {
+  async function startScore(audio) {
+    // Only a policy denial benefits from another activation. A late rejection
+    // belongs to its own request, even if the same track has since restarted.
+    const request = { audio, denied: false };
+    scoreRequest = request;
+    try {
+      await play(audio, 0, true);
+    } catch (error) {
+      if (error?.name === 'NotAllowedError') {
+        request.denied = true;
+        return;
+      }
+    }
+    if (scoreRequest === request) scoreRequest = null;
+  }
+
+  function bed(path, level, ms, score = false) {
     const audio = level ? player(path) : players.get(path);
     if (!audio) return;
-    if (level && audio.paused) start(audio, 0, true);
+    if (!level && scoreRequest?.audio === audio) scoreRequest = null;
+    if (level && audio.paused && scoreRequest?.audio !== audio) {
+      if (score) startScore(audio);
+      else start(audio, 0, true);
+    }
     fade.to(audio, level, ms);
+  }
+
+  function mixScore() {
+    const gain = voice ? .23 : speech?.enemy ? .38 : reading ? .47 : .77;
+    const music = coda ? 0 : gain * levels.music;
+    const ramp = levels.music ? (voice ? 75 : 410) : 0;
+    bed('plan/audio/music', locked ? 0 : music, ramp, true);
+    bed('game/assets/tension', locked ? music : 0, ramp, true);
   }
 
   function mixMotor(ms = 100) {
@@ -116,11 +152,8 @@ export function createAudio(movie, caption) {
   function mix() {
     if (!enabled || !playable()) return;
     const talking = !!voice;
-    const gain = talking ? .23 : speech?.enemy ? .38 : reading ? .47 : .77;
     const ramp = talking ? 75 : 410;
-    const music = coda ? 0 : gain * levels.music;
-    bed('plan/audio/music', locked ? 0 : music, levels.music ? ramp : 0);
-    bed('game/assets/tension', locked ? music : 0, levels.music ? ramp : 0);
+    mixScore();
     const room = thrust !== null ? 0 : (talking ? .32 : reading ? .6 : .82) * levels.ambience;
     bed('plan/audio/room', room, levels.ambience ? ramp : 0);
     if (coda) fade.to(coda, levels.music * (talking ? .29 : .74), ramp);
@@ -154,6 +187,8 @@ export function createAudio(movie, caption) {
   }
 
   function silence() {
+    motorRequested = false;
+    scoreRequest = null;
     clearTimeout(brakeTimer);
     brakeTimer = undefined;
     fade.reset();
@@ -161,6 +196,7 @@ export function createAudio(movie, caption) {
       if (audio !== coda) pause(audio, !audio?.loop);
     }
     activeFX.clear();
+    eventFX.clear();
     if (voice) voice.onended = voice.onerror = null;
     voice = null;
     stopCoda();
@@ -197,10 +233,19 @@ export function createAudio(movie, caption) {
     if (!levels.effects) {
       for (const fx of activeFX.keys()) pause(fx);
       activeFX.clear();
+      stopEventFX();
     }
     if (!levels.music) stopCoda();
     if (key === 'effects' && thrust !== null) flight(thrust);
     mix();
+  }
+
+  function stopEventFX() {
+    for (const fx of eventFX) {
+      pause(fx);
+      activeFX.delete(fx);
+    }
+    eventFX.clear();
   }
 
   function cue(name) {
@@ -210,6 +255,8 @@ export function createAudio(movie, caption) {
     const fx = player((custom ? 'game/assets/' : 'plan/audio/') + name);
     if (!fx) return;
     const base = (custom ? local : effects)[name];
+    // An independent cue can reuse this very same native player.
+    eventFX.delete(fx);
     activeFX.set(fx, base);
     fade.cancel(fx);
     start(fx, base * levels.effects * (voice ? .48 : 1));
@@ -223,6 +270,7 @@ export function createAudio(movie, caption) {
       }, 1050);
       mixMotor();
     }
+    return fx;
   }
 
   let graphemes;
@@ -286,11 +334,21 @@ export function createAudio(movie, caption) {
     // One bounded timer owns both the caption and its reply, even on mute.
     const limit = lunar ? 12000 : 8000;
     const deadline = performance.now() + limit;
+    let position = 0, waitUntil = deadline;
     function finish() {
       if (speech !== message) return;
-      if (voice && !voice.paused && !voice.ended && performance.now() < deadline) {
-        timer = setTimeout(finish, 120);
-        return;
+      if (voice && !voice.paused && !voice.ended) {
+        const now = performance.now();
+        // A slow download can use most of the caption budget. Give a playing
+        // line time to finish, but never let a stuck decoder hold the radio.
+        if (voice.currentTime > position) {
+          position = voice.currentTime;
+          waitUntil = Math.min(deadline + limit, Math.max(waitUntil, now + 2000));
+        }
+        if (now < waitUntil) {
+          timer = setTimeout(finish, 120);
+          return;
+        }
       }
       clear();
       const [reply, ...rest] = message.replies;
@@ -314,19 +372,38 @@ export function createAudio(movie, caption) {
     thrust = power === null ? null : Math.max(0, Math.min(1, power));
     const path = 'game/assets/motor';
     if (thrust === null || !levels.effects || !enabled || !playable()) {
+      motorRequested = false;
       clearTimeout(brakeTimer);
       brakeTimer = undefined;
       pause(players.get(path));
     } else {
       const motor = player(path);
       if (motor) {
-        if (motor.paused) start(motor, 0, true);
+        // A pending or policy-denied play() can leave paused true. Throttle
+        // updates are frequent and never supply a new user activation.
+        if (motor.paused && !motorRequested) {
+          motorRequested = true;
+          start(motor, 0, true);
+        }
         motor.preservesPitch = false;
         motor.playbackRate = .78 + .34 * thrust;
         mixMotor();
       }
     }
     if (wasFlying !== (thrust !== null)) mix();
+  }
+
+  function retryLoops(event) {
+    if (!event.isTrusted || event.repeat ||
+        event.ctrlKey || event.metaKey || event.altKey || event.isComposing ||
+        event.code === 'Escape' || event.button > 0) return;
+    if (scoreRequest?.denied && enabled && playable() && levels.music && !coda) {
+      scoreRequest = null;
+      mixScore();
+    }
+    if (!motorRequested || thrust === null || !players.get('game/assets/motor')?.paused) return;
+    motorRequested = false;
+    flight(thrust);
   }
 
   function memory() {
@@ -376,15 +453,31 @@ export function createAudio(movie, caption) {
 
   function transition(before, action, after) {
     if (before === after || !enabled || !playable()) return;
-    for (const name of window.SimSound?.decisions?.(before, action, after) ?? []) cue(name);
+    // Stop once per move so simultaneous events on the two wings survive together.
+    stopEventFX();
+    const traceStep = action === 'STEP' && after.scene === 'trace';
+    for (const name of window.SimSound?.decisions?.(before, action, after) ?? []) {
+      // Only the middle trace confirms delivery on one wing. Paired receipts stay centred.
+      const rightOnly = name === 'receive' && traceStep && after.row === 1;
+      const fx = cue(rightOnly ? 'receive-right' : name);
+      // A delayed training receipt or release would mislabel the next trial.
+      if (fx && (traceStep || name === 'receive' || name === 'send')) eventFX.add(fx);
+    }
   }
 
+  window.addEventListener('pointerup', retryLoops);
+  window.addEventListener('keydown', retryLoops);
   window.addEventListener('blur', () => { blurred = true; sync(); });
   window.addEventListener('focus', () => { blurred = false; sync(); });
   document.addEventListener('visibilitychange', sync);
   return Object.freeze({
     enable(on) { enabled = on === true; sync(); },
-    context(alert, panel) { locked = !!alert; reading = !!panel; mix(); },
+    context(alert, panel) {
+      locked = !!alert;
+      reading = !!panel;
+      if (!reading) stopEventFX();
+      mix();
+    },
     levels: () => ({ ...levels }), setLevel, mode, say, arrive, cue, tick, transition, flight, memory,
     silenceVesper() {
       if (speech?.enemy) { clear(); mix(); }

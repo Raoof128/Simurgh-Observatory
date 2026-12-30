@@ -144,3 +144,41 @@ test('an oversized translation cannot hold a station or lunar reply indefinitely
     assert.equal(events.at(-1).key, 'hint');
   }
 });
+
+test('a late voice can finish its sentence while playback advances, with a bounded wait', t => {
+  let now = 0;
+  const { audio, events, players, tick } = radio(t, 'en', { performance: { now: () => now } });
+  audio.enable(true);
+  audio.say('lock', true, 'one-door');
+  const clip = players.get('game/assets/station-lock.mp3');
+  clip.currentTime = 4.1;
+  now = 8050;
+  tick(now);
+  assert.equal(events.at(-1).key, 'lock');
+  clip.currentTime = 5.5;
+  now = 9520;
+  tick(1470);
+  assert.equal(events.at(-1).key, 'lock');
+  clip.end();
+  tick(120);
+  assert.equal(events.at(-1).key, 'one-door');
+  audio.say('lock', true, 'one-door');
+  now += 8100;
+  clip.currentTime = 1;
+  tick(8100);
+  assert.equal(events.at(-1).key, 'lock');
+  now += 2100;
+  tick(2100);
+  assert.equal(events.at(-1).key, 'one-door');
+  assert.equal(clip.paused, true);
+});
+
+test('a stalled decoder with no playback progress cannot hold the reply', t => {
+  let now = 0;
+  const { audio, events, tick } = radio(t, 'en', { performance: { now: () => now } });
+  audio.enable(true);
+  audio.say('lock', true, 'one-door');
+  now = 8100;
+  tick(now);
+  assert.equal(events.at(-1).key, 'one-door');
+});

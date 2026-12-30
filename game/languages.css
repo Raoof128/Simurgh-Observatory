@@ -1,6 +1,6 @@
 /* Native picker, with a globe so the menu stays recognizable in any script. */
 #title .title-tools #language-picker {
-  position:relative; margin-inline-end:auto; gap:.52em; cursor:pointer;
+  position:relative; flex-shrink:0; margin-inline-end:auto; gap:.52em; cursor:pointer;
   color:var(--paper); min-height:44px; min-width:44px; justify-content:center
 }
 #language-picker svg {color:var(--gold); flex:none}
@@ -32,15 +32,29 @@ html[dir="rtl"] #title .title-tools {direction:ltr}
 html[dir="rtl"] #title .title-tools > * {direction:rtl}
 html[dir="rtl"] #title #language-picker {margin-inline:0 auto}
 html[dir="rtl"] #title #watch small {unicode-bidi:isolate; direction:ltr}
+/* Leave space for long language names even at the largest interface scale. */
+@media (min-width:761px) and (max-width:1260px) {
+  #title .title-tools {gap:min(1.12rem,1.32vw)}
+}
 @media (max-width:760px) {
-  #title .title-tools #language-picker {gap:.45em; margin-inline-end:0}
+  #title .title-tools #language-picker {padding:0; gap:5px; margin-inline-end:0; flex:0 0 44px}
+  #language-picker::after {width:6px; height:6px; margin-inline-end:0}
   #language-picker span {display:none}
-  #title .title-tools {gap:clamp(.4rem,2vw,1.2rem)}
+  #title .title-tools {flex-wrap:wrap; gap:clamp(.4rem,2vw,1.2rem)}
+  #title .title-tools #fixed {flex:1 1 0; justify-content:flex-end}
+  /* Below this width a sixth control can reduce the link to a single
+     letter per line. Keep all tools reachable and the link legible. */
+  @container launch-tools (width < 19.8rem) {
+    #title .title-tools #fixed {flex:1 0 100%; justify-content:center; text-align:center}
+  }
   #title .title-tools > :is(a,button) {line-height:1.24; white-space:normal; min-width:0}
   #title .title-tools button::before {flex-shrink:0}
   #title .title-tools > :is(a,button) {font-size:clamp(.9rem,4vw,1rem)}
   #title .title-tools a {text-align:end}
   html:not(:lang(en)) .subtitle {font-size:min(8vw,2.4rem)}
+}
+@media (max-width:340px) {
+  #title .title-tools {gap:4px}
 }
 @media (max-height:500px) and (orientation:landscape) {
   html:not(:lang(en)) .subtitle {font-size:1.65rem}

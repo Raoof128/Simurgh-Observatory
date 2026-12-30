@@ -2,7 +2,18 @@
 
 [Play and build instructions](README.md) · [Research sources](RESEARCH.md) · [Artwork comparison](Art-review.html)
 
-## Unreleased
+## Sharper phone graphics · 30 December 2026
+
+- **Picture.** On compact high-density touchscreens, the observatory and the Moon start in High detail. Use the HD or SD button before takeoff or choose Picture in Pause. The game can lower detail after sustained slow frames on foot. It respects a manual choice.
+- **Approach.** The cockpit keeps small overshoots visible at the docking limit. Steering cues account for the angle of the lunar approach. Sprinting towards Vega leaves room for the camera.
+- **Sound.** Dispatch and receipt have distinct cues. The sound on the right follows the recorded arrival of B. The inbox also confirms delivery with sound off.
+- **Controls.** The fixed view keeps the archive locked while its check runs. The briefing and the Gate distinguish a previous step from walking backwards. Reduced motion applies while the station loads.
+
+## Earlier web build · 30 December 2026
+
+[Play The Last Slot](https://lastslot.raoufabedini.dev/) · [Source at 22cb8de](https://github.com/Raoof128/Simurgh-Observatory/tree/22cb8de64dc239db88b1f65db4038e78bc0907aa) · [Player guide](docs/PLAYER-GUIDE.md)
+
+This release used build `1a29fe7619c8c5e3`. The changes below follow the [v1.0.0 checkpoint](https://github.com/Raoof128/Simurgh-Observatory/tree/v1.0.0). The [credits](THIRD_PARTY.md) now identify the Earth imagery, flight recordings and lighting data.
 
 - **AI agent security.** [The exercise at the Gate](docs/PLAYER-GUIDE.md#who-approved-the-job) separates approval, cancellation and delivery. The [research notes](RESEARCH.md) explain how OpenAI’s EIM-1 incident informed the story and identify the independent source of the game’s records.
 - **Before takeoff.** Choose reduced motion on the title screen. The film keeps its original maximum picture size in both editions. Playback errors have a separate status message, and the [transcript](plan/intro/STORY.md) covers the whole introduction.

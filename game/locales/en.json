@@ -485,7 +485,7 @@
   "This battery can power the lab in an emergency.",
   "Next stop /",
   "unavailable",
-  "3D is unavailable. Try the fixed-view edition or reload with WebGL 2 enabled.",
+  "3D is unavailable. Fixed view starts a new case without flights or the Moon. For 3D, enable WebGL 2 and reload.",
   "Bringing the observatory online…",
   "Playback unavailable. Choose Begin approach to fly to the station.",
   "A cancelled",

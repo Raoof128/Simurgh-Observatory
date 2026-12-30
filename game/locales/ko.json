@@ -485,7 +485,7 @@
   "This battery can power the lab in an emergency.": "비상시에는 이 배터리로 연구실에 전원을 공급할 수 있어요.",
   "Next stop /": "다음 목적지 /",
   "unavailable": "사용 불가",
-  "3D is unavailable. Try the fixed-view edition or reload with WebGL 2 enabled.": "3D를 사용할 수 없어요. 고정 시점 버전을 이용하거나 WebGL 2를 켜고 새로고침하세요.",
+  "3D is unavailable. Fixed view starts a new case without flights or the Moon. For 3D, enable WebGL 2 and reload.": "3D를 사용할 수 없어요. 고정 시점 버전에서는 비행과 달 임무 없이 조사를 처음부터 시작해요. 3D로 플레이하려면 WebGL 2를 켜고 새로고침하세요.",
   "Bringing the observatory online…": "관측소 가동 중…",
   "Playback unavailable. Choose Begin approach to fly to the station.": "재생할 수 없어요. 접근 시작을 선택해 정거장으로 비행하세요.",
   "A cancelled": "A 취소",

@@ -11,6 +11,13 @@ import { releaseScene } from './world.js';
 
 const { clamp, damp } = THREE.MathUtils;
 const DISTANCE = 139;
+// Subtracting thousands of steps from 139 m accumulates more roundoff than
+// speed or normalized alignment. Only snap at an actual decision boundary.
+const RANGE_ROUNDOFF = 4e-11;
+function snapBoundary(value, boundary, tolerance = 1e-12) {
+  return Math.abs(value - boundary) <= tolerance ? boundary : value;
+}
+
 const routes = {
   station: {
     name: 'Observatory', cruise: 7.8, brakeAt: 30,
@@ -45,13 +52,16 @@ export function initialFlight(destination = 'station', assisted = false) {
 export function flightFix(f) {
   const route = routes[f.destination];
   const x = f.x / route.width, y = f.y / route.height;
-  const aligned = Math.hypot(x, y) <= 1;
-  const safe = f.speed <= route.limit;
+  const aligned = snapBoundary(Math.hypot(x, y), 1) <= 1;
+  const speed = snapBoundary(f.speed, route.limit);
+  const safe = speed <= route.limit;
   const steer = Math.abs(x) >= Math.abs(y)
     ? (x > 0 ? 'Steer left' : 'Steer right')
     : (y > 0 ? 'Steer down' : 'Steer up');
   return {
     x, y, aligned, safe,
+    // Round actual overspeed up while keeping an exact limit on the notch.
+    speedTenths: Math.ceil(speed * 10),
     course: aligned ? 'Aligned' : steer,
     docked: f.range === 0 && aligned && safe,
   };
@@ -80,7 +90,9 @@ export function advanceFlight(f, seconds, side = 0, lift = 0, brake = false) {
     let speed = clamp(f.speed + (f.braking ? -route.deceleration : .85) * step, route.crawl, route.cruise);
     const distance = (f.speed + speed) * .5 * step;
     let dt = step;
-    if (distance > f.range) {
+    const remaining = f.range - distance;
+    const contact = remaining <= RANGE_ROUNDOFF;
+    if (contact) {
       // Stop every axis at contact. A full final step would let the pilot
       // brake or steer across a clearance boundary after crossing the pad.
       const acceleration = (speed - f.speed) / step;
@@ -95,7 +107,7 @@ export function advanceFlight(f, seconds, side = 0, lift = 0, brake = false) {
     f.y = clamp(f.y + ty * dt + (f.vy - vy) / 6, -1.9, 1.9);
     f.vx = vx;
     f.vy = vy;
-    f.range = Math.max(0, f.range - distance);
+    f.range = contact ? 0 : snapBoundary(remaining, route.brakeAt, RANGE_ROUNDOFF);
     f.speed = speed;
   }
 }
@@ -340,11 +352,18 @@ export function createReplay(renderer, environment, audio, onDock, still, destin
   function pause() {
     if (phase !== 'flying') return;
     panel('paused', 'Approach paused', flight.assisted ?
-      tr('Flight assist is holding your course. Resume to continue the approach.') : instructions());
+      tr('Flight assist is holding your course. Resume to continue the approach.') : instructions('paused'));
     audio.stop();
   }
-  function instructions() {
+  function instructions(view) {
     const touch = matchMedia('(any-pointer: coarse), (max-width: 760px)').matches;
+    // Assist is only offered at launch and retry. Reuse complete translated
+    // guidance and control labels instead of cutting up a translated paragraph.
+    if (view === 'paused') {
+      return tr('Centre the wings and hold the brake from {0} m.', route.brakeAt) + ' ' +
+        tr('Limit {0} m/s', route.limit) + ' · ' + tr(touch ? 'the arrows' : 'WASD or arrows') +
+        ' · ' + tr('Hold') + ' ' + tr(touch ? 'Brake' : 'Space');
+    }
     const prompt = touch ?
       'Use the arrows to centre the wings in the ring. At {0} m, hold Brake to slow to {1} m/s or less. Flight assist can fly this leg for you.' :
       'Use WASD or arrows to centre the wings in the ring. At {0} m, hold Space to slow to {1} m/s or less. Flight assist can fly this leg for you.';
@@ -407,8 +426,7 @@ export function createReplay(renderer, environment, audio, onDock, still, destin
     const steer = fix.aligned ? '' : fix.course.slice(6);
     if (ui.meter.dataset.steer !== steer) ui.meter.dataset.steer = steer;
     setText(ui.range.figure, String(Math.ceil(f.range)));
-    // Round up so a speed just above clearance never reads as safe.
-    setText(ui.speed.figure, (Math.ceil(f.speed * 10) / 10).toFixed(1));
+    setText(ui.speed.figure, (fix.speedTenths / 10).toFixed(1));
     setText(ui.speed.call, !fix.safe ? tr('Limit {0} m/s', route.limit) :
       tr(fix.aligned ? 'Safe to dock' : 'Speed safe'));
     setText(ui.course, tr(fix.course));
@@ -538,10 +556,10 @@ export function createReplay(renderer, environment, audio, onDock, still, destin
     // The lunar cockpit warms up during launch. If precompilation fails,
     // let the renderer build on demand instead of hiding the ready view.
     ready().catch(() => { if (session) drawable = true; });
-    panel('ready', lunar ? 'Vesper lunar base' : 'Observatory approach', instructions());
+    panel('ready', lunar ? 'Vesper lunar base' : 'Observatory approach', instructions('ready'));
   }
   function resize() {
-    if (phase === 'ready' || (phase === 'paused' && !flight.assisted)) setText(ui.body, instructions());
+    if (phase === 'ready' || (phase === 'paused' && !flight.assisted)) setText(ui.body, instructions(phase));
     camera.aspect = Math.max(1, window.innerWidth) / Math.max(1, window.innerHeight);
     camera.fov = flightFov(camera.aspect);
     camera.updateProjectionMatrix();

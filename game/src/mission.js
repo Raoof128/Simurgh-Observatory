@@ -87,7 +87,7 @@ function renderLane(state, lane, side, { filed = false, folded = false, previous
   const pose = detentPose(lane, events);
   const spent = released(events);
   const name = side ? "right" : "left";
-  const heading = side ? "Right" : "Left";
+  const heading = side ? "RIGHT" : "LEFT";
   const eventsLabel = tr(side ? "Right events" : "Left events");
   // The recap of a filed record can share a page with the live one.
   const id = (filed ? "filed-" : "") + name;
@@ -146,7 +146,7 @@ function sources(state) {
   const lines = lanes.flatMap((lane, side) => {
     if (lane.receipt === "Pending") return [];
     const source = evidence.cases[state.row][policies[side]];
-    return node("code", "raw", tr(side ? "Right" : "Left") + "   received " + JSON.stringify(source.received) +
+    return node("code", "raw", tr(side ? "RIGHT" : "LEFT") + "   received " + JSON.stringify(source.received) +
       "   arrivals " + JSON.stringify(source.arrivals));
   });
   return lines.length ? [node("details", "history mission-sources", summary("sources", "Receiver fields"), ...lines)] : [];
@@ -200,7 +200,7 @@ function restoreFocus(panel, held) {
 
 // Each record shows its own slot as a seat and its inbox as a tray. Wide screens
 // add the station's live instrument between them. Small ones fold the events.
-export function renderMission(container, state, dispatch, archiveOK, figure, { compact = false, reduced = false } = {}) {
+export function renderMission(container, state, dispatch, archiveOK, cutaway, { compact = false, reduced = false } = {}) {
   const { scene, index, choice, prediction, feedback, reason, pick, policy } = state;
   const previous = container.querySelector(".mission-console");
   const held = focusIn(previous);
@@ -273,7 +273,7 @@ export function renderMission(container, state, dispatch, archiveOK, figure, { c
       node("p", "policy", node("span", "", version), " ", node("span", "", build)), button(action, name)));
     add(stamp("saved", "Saved record", "Phase 21", "Your prediction"), title("Which inbox will get B?"),
       speak("One slot per wing. A had reserved it when Control called a stop. It hadn’t left yet. What’s your hunch? We’ll check together."),
-      box("pair mission-wings", wing("Left", "phase20", "atomic", "LEFT"), wing("Right", "phase21", "capacity-v1", "RIGHT")),
+      box("pair mission-wings", wing("LEFT", "phase20", "atomic", "LEFT"), wing("RIGHT", "phase21", "capacity-v1", "RIGHT")),
       row(button("UNSURE", "Unsure")));
   } else if (scene === "trace") {
     const end = globalThis.SimGame.last(state.row);
@@ -283,8 +283,8 @@ export function renderMission(container, state, dispatch, archiveOK, figure, { c
     Object.assign(panel.dataset, { row: state.row, index });
     add(stamp("saved", "Saved record", "Phase 21", state.row, timings[state.row][2]),
       box("timings", ...timings.map(([action, name], i) => button(action, name, "button", state.row === i))),
-      records(state, { figure: compact ? null : figure, folded: compact, previous, animated }),
-      box("steps", button("BACK", "Back", "button", undefined, index === 0),
+      records(state, { figure: compact ? null : cutaway?.figure, folded: compact, previous, animated }),
+      box("steps", button("BACK", "Go back", "button", undefined, index === 0),
         label("Step {0} of {1}", index, end),
         finished ? button("STEP", "Step", "button", undefined, true) : go("STEP", "Step"),
         finished && state.row === 1 ? go("CHECK", "Check receivers") :
@@ -293,7 +293,7 @@ export function renderMission(container, state, dispatch, archiveOK, figure, { c
         finished ? "Choose Check receivers here, then visit the archive." :
           "Pending means the final inbox record is still hidden."),
         prediction && !compact ? " " + tr("Your prediction was {0}.", tr(prediction)) : ""),
-      ...(compact && figure ? [figure] : []), ...sources(state));
+      ...sources(state));
   } else if (scene === "proof") {
     // Point to the one answer the hint discusses, only after a filing attempt.
     const disputed = feedback && (pick === "BRIGHT" ? reason : pick);
@@ -305,8 +305,18 @@ export function renderMission(container, state, dispatch, archiveOK, figure, { c
       }
       return control;
     };
-    const receipts = (action, left, right) => option(action, node("span", "", tr("Left"), " ", ...marked(tr(left))), " ",
-      node("span", "", tr("Right"), " ", ...marked(tr(right))));
+    // Keep the letter and its multiplier together even inside an RTL side label.
+    function receipt(side, result) {
+      const line = node("span", "", tr(side), " ");
+      if (result === "empty") line.append(tr(result));
+      else {
+        const count = node("bdi", "quantity", ...marked(result));
+        count.dir = "ltr";
+        line.append(count);
+      }
+      return line;
+    }
+    const receipts = (action, left, right) => option(action, receipt("LEFT", left), " ", receipt("RIGHT", right));
     const cause = (action, left, right) => option(action, node("span", "", tr(left)), " ", node("span", "", tr(right)));
     add(stamp("saved", "Saved record", "Phase 21", "Row 1", "Middle"), records(state), ...sources(state),
       title("Which receipts are on file?", "01"),
@@ -368,6 +378,7 @@ export function renderMission(container, state, dispatch, archiveOK, figure, { c
   const fields = panel.querySelector(".mission-sources");
   if (fields) fields.open = !!previous?.querySelector(".mission-sources[open]");
   add(log);
-  container.replaceChildren(panel);
+  if (cutaway) cutaway.mount(container, previous, panel);
+  else container.replaceChildren(panel);
   if (held) restoreFocus(panel, held);
 }

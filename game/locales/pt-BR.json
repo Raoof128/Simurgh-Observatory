@@ -485,7 +485,7 @@
   "This battery can power the lab in an emergency.": "Esta bateria pode alimentar o laboratório em uma emergência.",
   "Next stop /": "Próxima parada /",
   "unavailable": "indisponível",
-  "3D is unavailable. Try the fixed-view edition or reload with WebGL 2 enabled.": "O modo 3D não está disponível. Tente a versão com câmera fixa ou recarregue com o WebGL 2 ativado.",
+  "3D is unavailable. Fixed view starts a new case without flights or the Moon. For 3D, enable WebGL 2 and reload.": "O modo 3D está indisponível. Com a câmera fixa, você inicia um novo caso sem voos nem missão lunar. Para jogar em 3D, ative o WebGL 2 e recarregue a página.",
   "Bringing the observatory online…": "Ativando o observatório…",
   "Playback unavailable. Choose Begin approach to fly to the station.": "Reprodução indisponível. Selecione Iniciar aproximação para voar até a estação.",
   "A cancelled": "A cancelado",

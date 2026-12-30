@@ -18,10 +18,17 @@
   };
   // One offline payload is checked against the saved study and the visible
   // projection. The rehearsal must remain usable when those checks fail.
-  let archiveOK = false;
-  Promise.resolve(globalThis.SimArchive?.ready).then(value => {
+  const archivePending = document.createTextNode(tr("Archive") + " · " + tr("Pending"));
+  const archiveFailure = tr("Record unavailable. Restore the full project and reload. Training is still available.");
+  let archiveOK = null;
+  function finishArchive(value) {
     archiveOK = value === true;
-  }).catch(() => { archiveOK = false; });
+    // A retry or a later notice may have displaced the wait message.
+    if (archivePending.parentNode !== get("notice")) return;
+    get("notice").textContent = archiveOK ? "" : archiveFailure;
+    if (archiveOK) get("update").textContent = tr("Archive") + " · " + tr("Verified");
+  }
+  Promise.resolve(globalThis.SimArchive?.ready).then(finishArchive, () => finishArchive(false));
 
   function syncMode() {
     const unavailable = document.hidden || blurred || modal.open;
@@ -153,7 +160,7 @@
 
   function dispatch(action) {
     if (["ARCHIVE", "CHECK", "FILE"].includes(action) && !archiveOK) {
-      get("notice").textContent = tr("Record unavailable. Restore the full project and reload. Training is still available.");
+      get("notice").replaceChildren(archiveOK === null ? archivePending : archiveFailure);
       return;
     }
     const next = game.step(state, action);

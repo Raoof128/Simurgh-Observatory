@@ -2,7 +2,7 @@
 
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
-const { clean, cover, createPreferences, dress, keep, parts, recall, scales } = require('../game/src/settings.js');
+const { clean, cover, createPreferences, dress, initialLowDetail, keep, parts, recall, scales } = require('../game/src/settings.js');
 
 function page() {
   const style = new Map();
@@ -24,6 +24,35 @@ test('saved settings are read back only when every value is one the game offers'
   }), {});
   assert.deepEqual(clean({ hide: ['goal', 'keys', 'keys', '__proto__', null] }).hide, ['keys']);
   assert.equal(clean(JSON.parse('{"__proto__":{"scale":1.5}}')).scale, undefined);
+});
+
+test('automatic detail uses the shorter side of the current touch viewport in either orientation', () => {
+  for (const [width, height, low] of [
+    [430, 932, true], [375, 659, true], [1024, 1366, false],
+    [1366, 630, true], [899, 1200, true], [900, 1200, false],
+  ]) {
+    assert.equal(initialLowDetail(undefined, true, width, height), low);
+    assert.equal(initialLowDetail(undefined, true, height, width), low);
+    assert.equal(initialLowDetail(undefined, false, width, height), false);
+  }
+  // A missing or temporarily collapsed touch viewport cannot justify High.
+  for (const height of [0, NaN, Infinity, undefined, '920']) {
+    assert.equal(initialLowDetail(undefined, true, 1024, height), true);
+  }
+});
+
+test('only explicit detail choices persist and they override the automatic choice', () => {
+  const { open } = disk();
+  const load = () => createPreferences({ root: page(), storage: open, contrast: false });
+  const prefs = load();
+  assert.equal(initialLowDetail(prefs.detail, true, 932, 430), true);
+  prefs.set({ sound: false });
+  assert.deepEqual(recall(open), { sound: false });
+  prefs.set({ detail: 'high' });
+  assert.equal(initialLowDetail(load().detail, true, 932, 430), false);
+  prefs.set({ detail: 'low' });
+  assert.equal(initialLowDetail(load().detail, false, 1920, 1080), true);
+  assert.equal(initialLowDetail('unrecognised', true, 932, 430), true);
 });
 
 test('nothing about the shift can reach storage', () => {
@@ -114,6 +143,30 @@ test('unavailable storage retains local edits and retries them without overwriti
   assert.deepEqual(recall(open), {
     backing: 'soft', motion: 'reduced', scale: 1.5, sound: false, detail: 'low', hide: ['slab'],
   });
+});
+
+test('retrying a failed save respects a newer choice in another tab', () => {
+  const { open } = disk();
+  let blocked = true;
+  const storage = () => ({
+    getItem: key => open().getItem(key),
+    setItem(key, value) {
+      if (blocked) throw new Error('QuotaExceededError');
+      open().setItem(key, value);
+    },
+  });
+  const here = createPreferences({ root: page(), storage, contrast: false });
+  here.set({ detail: 'low', scale: 1.3, hide: ['keys'] });
+  keep(open, { detail: 'high', hide: ['slab'] });
+  here.set({ backing: 'strong' });
+  blocked = false;
+  here.set({ sound: false });
+  assert.deepEqual(recall(open), {
+    detail: 'high', scale: 1.3, hide: ['slab'], backing: 'strong', sound: false,
+  });
+  assert.equal(here.get('detail'), 'low'); // Never resize a running shift behind the pilot's back.
+  here.set({ detail: 'low' });
+  assert.equal(recall(open).detail, 'low');
 });
 
 test('a system that asks for more contrast starts with the solid plate, and a saved choice wins', () => {

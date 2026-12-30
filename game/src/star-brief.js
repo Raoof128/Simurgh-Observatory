@@ -177,7 +177,7 @@ export function showStarBrief(host, motion, reduced, finish, behind) {
   const order = add(script, 'p', 'brief-order');
   const controls = add(host, 'nav', 'brief-controls');
   controls.setAttribute('aria-label', tr('Briefing controls'));
-  const back = add(controls, 'button', 'brief-back', tr('Back'));
+  const back = add(controls, 'button', 'brief-back', tr('Go back'));
   const next = add(controls, 'button', 'brief-next prime', tr('Next'));
   next.setAttribute('aria-describedby', script.id);
   const enter = add(controls, 'button', 'brief-enter', tr('Enter station'));

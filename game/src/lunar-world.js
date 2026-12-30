@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { drawingRatio } from './detail.js';
 import { applyFootprint, castHabitat } from './lunar-footprint.js';
 import { setDeckVisibility } from './lunar-relief.js';
 import { baseFootprint } from './lunar-bake.js';
@@ -34,9 +35,8 @@ export function createLunarWorld(renderer, environment, low = false, lendGloves)
     // Match the station's pixel budget even after a phone rotates in flight.
     const width = Math.max(1, window.innerWidth);
     const height = Math.max(1, window.innerHeight);
-    const pixelLimit = low ? 640000 : 2160000;
-    const ratio = Math.min(Math.max(window.devicePixelRatio || 1, low ? 1 : 1.18),
-      low ? 1 : 1.65, Math.sqrt(pixelLimit / (width * height)));
+    const ratio = drawingRatio(width, height, window.devicePixelRatio, low,
+      window.matchMedia?.('(pointer:coarse)').matches === true);
     renderer.setDrawingBufferSize(width, height, ratio);
     // Match the rounded drawing buffer and viewport after rotating on Low.
     if (!renderer.getRenderTarget?.()) renderer.setRenderTarget?.(null);

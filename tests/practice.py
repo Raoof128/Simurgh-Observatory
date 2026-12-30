@@ -91,12 +91,15 @@ def exercise(page: Page, touch: bool) -> None:
     expect(sound).to_have_attribute("aria-pressed", "false")
     dock_at_observatory(page, touch=touch)
     if touch:
-        # The first frame on a small touch viewport must use Low already.
+        # This touch viewport uses a 1x display. Higher densities start on High.
         # Switching later cannot undo an expensive initial renderer allocation.
         width, height = page.locator("#world").evaluate("c => [c.width, c.height]")
         assert 0 < width * height <= 640_000, (width, height)
         page.keyboard.press("Escape")
-        expect(panel.get_by_role("button", name="Detail · Low", exact=True)).to_be_visible()
+        detail = panel.get_by_role("button", name="Detail · Low", exact=True)
+        expect(detail).to_be_visible()
+        expect(detail).to_have_attribute("data-on", "false")
+        expect(detail).to_have_text("Detail · Low")
         activate(panel.get_by_role("button", name="Resume", exact=True))
         expect(panel).to_be_hidden()
         print(f"Touch startup on Low, buffer {width} × {height}", flush=True)

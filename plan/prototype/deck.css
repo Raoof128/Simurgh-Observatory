@@ -158,6 +158,22 @@ html[dir="rtl"] .wordmark b {border:0; padding-inline:0}
 /* Keep evidence aligned with the fixed tray artwork and time moving left to right. */
 html[dir="rtl"] :is(#data > .row, .timings, .tracking #actions, #trays, kbd) {direction:ltr}
 html[dir="rtl"] :is(#data .lane, .timings button, .tracking #actions button) {direction:rtl}
+@media (forced-colors:active) {
+  /* Reserve the same space before and after selection, including in RTL.
+     Draw the check with borders so it survives palette changes without
+     adding a character to the button's accessible name. */
+  #data .timings button[aria-pressed] {
+    position:relative; max-width:100%; overflow-wrap:anywhere;
+    padding-inline-start:1.65em; border-width:3px
+  }
+  .timings button[aria-pressed=true] {border-style:double}
+  .timings button[aria-pressed=true]::before {
+    content:""; position:absolute; inset-inline-start:.4em; top:50%;
+    box-sizing:border-box; width:.75em; height:.42em;
+    border:solid currentColor; border-width:0 0 .16em .16em;
+    transform:translateY(-70%) rotate(-45deg)
+  }
+}
 @media (max-width:900px) {
   #language-picker span {display:none}
   nav:has(#language-picker:not([hidden])) {flex-wrap:wrap}

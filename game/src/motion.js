@@ -214,8 +214,42 @@ function aroundPilot(p, target, player, separation, bend) {
   return separation < 2 * radius + maxSpeed * maxStepTime ? p : target;
 }
 
+// A safe route around the pilot's latest position can still intersect a
+// moving pilot. Look one maximum frame ahead in their shared moving frame.
+function yieldToPilot(p, player, walkX, walkZ, dt, delta) {
+  const x = p.x - player.x + walkX, z = p.z - player.z + walkZ;
+  const vx = delta.x - walkX, vz = delta.z - walkZ;
+  const t = Math.min(maxStepTime / dt, -(x * vx + z * vz) / (vx * vx + vz * vz || 1));
+  const clearance = .70;
+  if (t <= 0 || Math.hypot(x + t * vx, z + t * vz) >= clearance) return;
+
+  // Use the tangent on Vega's side of the pilot's travel. Matching the
+  // pilot's stride along its normal keeps both feet outside the safety disc.
+  const length2 = x * x + z * z;
+  if (length2 < gap * gap) return;
+  const reach = Math.min(clearance, Math.sqrt(length2));
+  const side = x * walkZ > z * walkX ? -1 : 1;
+  const offset = side * Math.sqrt(Math.max(0, length2 - clearance * clearance));
+  const nx = (x * reach - z * offset) / length2, nz = (z * reach + x * offset) / length2;
+  const limit = maxSpeed * dt;
+  const outward = Math.max(-limit, Math.min(limit, nx * walkX + nz * walkZ));
+  const room = Math.sqrt(Math.max(0, limit * limit - outward * outward));
+  const slide = Math.max(-room, Math.min(room, nx * delta.z - nz * delta.x));
+  // Prefer the closest legal stride. At a wall try either end of the
+  // tangent, and retain the original deck-safe step if both are blocked.
+  for (let i = 0; i < 3; i++) {
+    const along = i === 0 ? slide : i === 1 ? room : -room;
+    const dx = nx * outward - nz * along, dz = nz * outward + nx * along;
+    if (sweep(p.x, p.z, dx, dz) < 1) continue;
+    delta.x = dx;
+    delta.z = dz;
+    return;
+  }
+}
+
 export function createFollower(root) {
   const p = root.position, goal = { x: 0, z: 0 }, candidate = { x: 0, z: 0, turn: 0 };
+  const delta = { x: 0, z: 0 };
   const pilot = (root.userData ??= {}).pilot = { x: 0, y: 1.6, z: 0, looking: false };
   let lastX, lastZ, bearing, side = 1, waypoint, refresh = 0, lastGraph;
   let walking = 0, turnedAway = 0;
@@ -225,7 +259,8 @@ export function createFollower(root) {
         !Number.isFinite(player?.x) || !Number.isFinite(player.z)) return 0;
     dt = Math.min(dt, maxStepTime);
     escapeLock(p);
-    const stride = lastX == null ? 0 : Math.hypot(player.x - lastX, player.z - lastZ);
+    const walkX = player.x - (lastX ?? player.x), walkZ = player.z - (lastZ ?? player.z);
+    const stride = Math.hypot(walkX, walkZ);
     lastX = pilot.x = player.x;
     lastZ = pilot.z = player.z;
     const moving = stride > dt * .1;
@@ -298,19 +333,23 @@ export function createFollower(root) {
     }
     const step = waypoint && aroundPilot(p, waypoint, player, separation, candidate);
     const d = step ? distance(p, step) : 0;
-    const dx = step ? step.x - p.x : 0, dz = step ? step.z - p.z : 0;
     const stop = waypoint === goal && visible ? (best === Infinity ? .75 : moving ? .001 : .035) : 0;
-    let speed = 0;
+    delta.x = delta.z = 0;
     if (d > stop && clear(p, step)) {
       // Include the engineer's pace. Pure easing lags by half a metre at a run.
       const pace = moving && stride < .55 ? stride / dt : 0;
-      speed = Math.min(maxSpeed, (d - (best === Infinity && stop ? stop : 0)) / dt,
+      const speed = Math.min(maxSpeed, (d - (best === Infinity && stop ? stop : 0)) / dt,
         waypoint === goal ? d * 8 + pace : maxSpeed);
-      p.x += dx * (speed * dt / d);
-      p.z += dz * (speed * dt / d);
+      delta.x = (step.x - p.x) * (speed * dt / d);
+      delta.z = (step.z - p.z) * (speed * dt / d);
     }
+    // Map jumps and lock ejections are discontinuities, not walking strides.
+    if (moving && stride <= maxSpeed * dt + gap) yieldToPilot(p, player, walkX, walkZ, dt, delta);
+    p.x += delta.x;
+    p.z += delta.z;
+    const speed = Math.min(maxSpeed, Math.hypot(delta.x, delta.z) / dt);
     const toPilot = Math.atan2(player.x - p.x, player.z - p.z);
-    let face = speed > .75 ? Math.atan2(dx, dz) : toPilot;
+    let face = speed > .75 ? Math.atan2(delta.x, delta.z) : toPilot;
     if (pilot.looking) {
       const delta = angleDelta(toPilot - face);
       face = toPilot - Math.max(-1.18, Math.min(1.18, delta));

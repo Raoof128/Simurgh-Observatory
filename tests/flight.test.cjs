@@ -3,6 +3,7 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const { initialFlight, advanceFlight, flightFix, createReplay } = require('../game/src/replay.js');
+const { warmApproach } = require('../game/src/warm.js');
 
 const legs = [
   { destination: 'station', capture: 30, limit: 3.5, radius: 1.2 },
@@ -10,7 +11,7 @@ const legs = [
 ];
 
 // Run actual replay events and readouts. Only the browser and drawing surfaces are stubbed.
-function flightDisplay(t, destination, compile = () => {}) {
+function flightDisplay(t, destination, compile = () => {}, start = true) {
   const pen = new Proxy(() => {}, { get: () => pen, apply: () => pen });
   const nodes = [];
   class Element extends EventTarget {
@@ -50,7 +51,7 @@ function flightDisplay(t, destination, compile = () => {}) {
   const audio = { flight() {}, mode() {}, stop() {}, cue() {} };
   const replay = createReplay(renderer, null, audio, () => {}, () => false, destination);
   t.after(() => replay.dispose());
-  replay.start();
+  if (start) replay.start();
   const click = name => nodes.find(n => n.dataset.flight === name).dispatchEvent(new Event('click'));
   const speed = nodes.find(n => n.className === 'flight-gauge flight-speed');
   const call = speed.children.find(n => n.className === 'flight-call');
@@ -59,7 +60,8 @@ function flightDisplay(t, destination, compile = () => {}) {
   const body = nodes.find(n => n.id === 'flight-instructions');
   const brake = nodes.find(n => n.className === 'flight-gauge flight-range')
     .children.find(n => n.className === 'flight-call');
-  return { root, draws, replay, click, call, course, pad, body, brake };
+  const assist = nodes.find(n => n.dataset.flight === 'assist');
+  return { root, draws, replay, click, call, course, pad, body, brake, assist, renderer };
 }
 
 function keydown(code, options = {}, target = window) {
@@ -72,6 +74,28 @@ test('lunar approach can still draw if shader preparation fails', async t => {
   replay.frame(0, 0);
   assert.equal(root.dataset.phase, 'ready');
   assert.equal(draws.length, 1);
+});
+
+test('station can draw after failed preloading and still surfaces a fatal render error', async t => {
+  const compile = () => { throw new Error('compile interrupted'); };
+  const { replay, renderer, root, draws } = flightDisplay(t, 'station', compile, false);
+  renderer.getContext = () => ({ isContextLost: () => false });
+  await warmApproach(replay, renderer);
+  replay.start();
+  await new Promise(resolve => setImmediate(resolve));
+  replay.frame(0, 0);
+  assert.equal(root.dataset.phase, 'ready');
+  assert.equal(draws.length, 1);
+  renderer.render = () => { throw new Error('draw interrupted'); };
+  assert.throws(() => replay.frame(.1, .1), /draw interrupted/);
+});
+
+test('station warm-up keeps context loss fatal, including loss during preparation', async () => {
+  const error = new Error('compile interrupted');
+  const failed = { ready: async () => { throw error; } };
+  const renderer = { getContext: () => ({ isContextLost: () => true }) };
+  await assert.rejects(warmApproach(failed, renderer), e => e === error);
+  await assert.rejects(warmApproach(failed, { getContext: () => null }), e => e === error);
 });
 
 for (const { destination } of legs) {
@@ -293,26 +317,37 @@ for (const { destination, capture, limit, radius } of legs) {
   });
 
   test(destination + ' refreshes manual guidance and preserves an immediate pause', t => {
-    const { replay, root, body, brake, draws, click } = flightDisplay(t, destination);
+    const { replay, root, body, brake, draws, click, assist } = flightDisplay(t, destination);
     const initial = initialFlight(destination);
     global.matchMedia = query => ({ matches: query.includes('760px') && window.innerWidth <= 760 });
     assert.match(body.textContent, /hold Space/);
     window.innerWidth = 640;
     replay.resize();
     assert.match(body.textContent, /hold Brake/);
+    assert.match(body.textContent, /Flight assist/);
+    assert.equal(assist.hidden, false);
     click('start');
     window.dispatchEvent(new Event('blur'));
+    assert.equal(assist.hidden, true);
+    assert.match(body.textContent, /Hold Brake/);
+    assert.doesNotMatch(body.textContent, /Flight assist/);
+    assert.ok(body.textContent.includes(capture + ' m'));
+    assert.ok(body.textContent.includes(limit + ' m/s'));
     window.innerWidth = 1280;
     replay.resize();
     replay.frame(0, .01);
-    assert.match(body.textContent, /hold Space/);
+    assert.match(body.textContent, /WASD or arrows/);
+    assert.match(body.textContent, /Hold Space/);
+    assert.doesNotMatch(body.textContent, /Flight assist/);
     assert.deepEqual(draws.at(-1).position, [initial.x, .5 + initial.y, 9 + initial.range]);
     click('resume');
     for (let i = 1; i <= 300 && root.dataset.phase === 'flying'; i++) replay.frame(i / 10, .1);
     assert.equal(root.dataset.phase, 'missed');
+    assert.equal(assist.hidden, false);
     click('assist');
     click('pause');
     const hold = body.textContent;
+    assert.match(hold, /Flight assist is holding your course/);
     window.innerWidth = 640;
     replay.resize();
     replay.frame(30, .01);

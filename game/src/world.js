@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { drawingRatio } from './detail.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { createOptics } from './optics.js';
 import { createDock } from './dock.js';
@@ -103,7 +104,7 @@ function* assemble(canvas, lowQuality) {
   const camera = new THREE.PerspectiveCamera(69, 1, .035, 48);
   camera.position.set(0, 1.6, 3.35);
   scene.add(camera);
-  let environment, light, shadows, optics, frame, hands, disposed = false;
+  let environment, light, shadows, optics, frame, hands, preparation, disposed = false;
 
   function dispose() {
     if (disposed) return;
@@ -121,9 +122,8 @@ function* assemble(canvas, lowQuality) {
     const width = Math.max(1, window.innerWidth);
     const height = Math.max(1, window.innerHeight);
     // Bound fragment cost on Retina displays and software WebGL.
-    const pixels = low ? 640000 : 2160000;
-    const ratio = Math.min(Math.max(window.devicePixelRatio || 1, low ? 1 : 1.18), low ? 1 : 1.65,
-      Math.sqrt(pixels / (width * height)));
+    const ratio = drawingRatio(width, height, window.devicePixelRatio, low,
+      window.matchMedia?.('(pointer:coarse)').matches === true);
     renderer.setDrawingBufferSize(width, height, ratio);
     // The canvas size is rounded down but its viewport up. Binding it again
     // makes them agree, so no quality change can stretch the view by a pixel.
@@ -135,10 +135,7 @@ function* assemble(canvas, lowQuality) {
     // The number of shadowed lights selects each material's program. Changing
     // only the renderer's flag would leave the last shadow frozen on the deck.
     if (light) light.sun.castShadow = !low;
-    if (low) {
-      shadows?.free();
-      optics?.release();
-    } else optics?.resize();
+    preparation?.resize(low);
   }
 
   try {
@@ -370,43 +367,20 @@ function* assemble(canvas, lowQuality) {
       }
     }
 
-    // Everything a first frame would otherwise build one piece at a time with
-    // the page frozen. Low and High need different shaders.
-    let prepared = null, preparing = null, rehearsal = 0;
-    function cancelPreparation() { rehearsal++; }
+    preparation = createStationPreparation({
+      renderer, scene, camera, shadows, optics, lowQuality,
+      disposed: () => disposed,
+      advance: () => advance(0, 0, mood.update(0, state.scene, locked, false), false),
+    });
+    const { ready, cancelPreparation } = preparation;
     // The crossing is one-way. Keep the room and renderer for Restart,
     // but return the station's full-size buffers before building the Moon.
     function standby() {
       if (disposed) return;
       cancelPreparation();
-      prepared = null;
       shadows.free();
       optics?.release();
     }
-    async function prepareAll(calm) {
-      const ticket = rehearsal, low = lowQuality;
-      const current = () => !disposed && rehearsal === ticket && low === lowQuality;
-      const pause = time => new Promise(resolve => setTimeout(resolve, time));
-      if (!optics || prepared === low) return;
-      advance(0, 0, mood.update(0, state.scene, locked, false), false);
-      if (!low) shadows.compile();
-      optics.compile(camera, low);
-      await built(renderer, current);
-      if (!current()) return;
-      const meshes = [];
-      scene.traverse(object => {
-        if (object.isMesh && !object.isReflector && object.layers.mask !== 1 << MIRROR) meshes.push(object);
-      });
-      while (meshes.length) {
-        await pause(4);
-        // Never take time from a flight. A panel or the title can spare it.
-        while (current() && !calm()) await pause(120);
-        if (!current()) return;
-        optics.rehearse(camera, low, meshes.splice(-2));
-      }
-      prepared = low;
-    }
-    const ready = (calm = () => true) => preparing ??= prepareAll(calm).finally(() => { preparing = null; });
 
     const settled = () => mood.settled(state.scene, locked) && instrument.settled() && flock.settled() && horizon.settled();
     return {
@@ -419,6 +393,61 @@ function* assemble(canvas, lowQuality) {
     dispose();
     throw error;
   }
+}
+
+// Low releases High's render targets. Even a switch back to High between
+// shader polls therefore needs a new compile before the next rehearsal.
+export function createStationPreparation({ renderer, scene, camera, shadows, optics, lowQuality, disposed, advance }) {
+  let selection = { low: lowQuality }, prepared = null, preparing = null, rehearsal = 0;
+  const pause = time => new Promise(resolve => setTimeout(resolve, time));
+  function resize(low) {
+    if (low !== selection.low) selection = { low };
+    if (low) {
+      shadows.free();
+      optics?.release();
+    } else optics?.resize();
+  }
+  function cancelPreparation() {
+    rehearsal++;
+    prepared = null;
+  }
+  async function prepareSelection(low, current, calm) {
+    advance();
+    if (!low) shadows.compile();
+    optics.compile(camera, low);
+    await built(renderer, current);
+    if (!current()) return;
+    const meshes = [];
+    scene.traverse(object => {
+      if (object.isMesh && !object.isReflector && object.layers.mask !== 1 << MIRROR) meshes.push(object);
+    });
+    while (meshes.length) {
+      await pause(4);
+      // Never take time from a flight. A panel or the title can spare it.
+      while (current() && !calm()) await pause(120);
+      if (!current()) return;
+      optics.rehearse(camera, low, meshes.splice(-2));
+    }
+  }
+  async function prepareAll(calm) {
+    if (!optics) return;
+    const ticket = rehearsal;
+    const active = () => !disposed() && rehearsal === ticket;
+    while (active() && prepared !== selection) {
+      const attempt = selection;
+      const current = () => active() && attempt === selection;
+      await prepareSelection(attempt.low, current, calm);
+      if (current()) {
+        prepared = attempt;
+        return;
+      }
+      // The player can launch while a quality change is pending. Wait for
+      // docking before retrying, and never restart after explicit cancellation.
+      while (active() && !calm()) await pause(120);
+    }
+  }
+  const ready = (calm = () => true) => preparing ??= prepareAll(calm).finally(() => { preparing = null; });
+  return { ready, resize, cancelPreparation };
 }
 
 export function createWorld(canvas, lowQuality = false) {

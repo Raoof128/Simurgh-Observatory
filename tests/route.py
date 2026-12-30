@@ -101,6 +101,7 @@ def exercise(page: Page, snapshot: Callable[[str], None], *, low: bool = False) 
         expect(detail).to_be_visible()
         if detail.text_content() == "Detail · High":
             detail.click()
+        expect(detail).to_have_attribute("data-on", "false")
         expect(detail).to_have_text("Detail · Low")
         panel.get_by_role("button", name="Resume", exact=True).click()
         expect(panel).to_be_hidden()

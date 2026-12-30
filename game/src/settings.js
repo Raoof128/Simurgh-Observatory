@@ -1,3 +1,4 @@
+import { compactDisplay } from './detail.js';
 import { createMixer, channels } from './mixer.js';
 import { lead, part } from './rack.js';
 import { tr } from './locale.js';
@@ -17,6 +18,14 @@ export const parts = Object.freeze({
 });
 
 const own = (table, key) => Object.hasOwn(table, key);
+
+// A phone in landscape and a split-screen tablet can both report a wide window.
+// Use the available viewport once at startup, leaving the stored preference alone.
+export function initialLowDetail(detail, coarse, width, height, density) {
+  if (detail === 'low' || detail === 'high') return detail === 'low';
+  if (coarse !== true || compactDisplay(width, height, density)) return false;
+  return !Number.isFinite(width) || !Number.isFinite(height) || Math.min(width, height) < 900;
+}
 
 // Storage can hold anything: an older version, another page, a hand edit.
 export function clean(saved) {
@@ -46,12 +55,16 @@ function savedChoices(store) {
 export function recall(storage) {
   try { return savedChoices(storage()); } catch { return {}; }
 }
-export function keep(storage, prefs) {
+function updateChoices(storage, edit) {
   try {
     const store = storage();
-    store.setItem(place, JSON.stringify({ ...savedChoices(store), ...clean(prefs) }));
+    const saved = savedChoices(store);
+    store.setItem(place, JSON.stringify({ ...saved, ...clean(edit(saved)) }));
     return true;
   } catch { return false; }
+}
+export function keep(storage, prefs) {
+  return updateChoices(storage, () => prefs);
 }
 
 // The whole contract with the stylesheets: one size, one backing, one list. The
@@ -70,7 +83,8 @@ export function createPreferences({
   contrast = globalThis.matchMedia?.('(prefers-contrast: more)').matches,
 } = {}) {
   // Saving sound or size must not turn a device contrast default into a permanent override.
-  const prefs = { scale: 1, backing: contrast ? 'strong' : 'soft', hide: [], ...recall(storage) };
+  let baseline = recall(storage);
+  const prefs = { scale: 1, backing: contrast ? 'strong' : 'soft', hide: [], ...baseline };
   let pending = {};
   dress(root, prefs);
   return {
@@ -83,7 +97,21 @@ export function createPreferences({
       Object.assign(prefs, edits);
       dress(root, prefs);
       Object.assign(pending, edits);
-      if (keep(storage, pending)) pending = {};
+      const saved = updateChoices(storage, latest => {
+        // Another tab may have edited the same setting while writes failed.
+        // Only an explicit new action here can take precedence over that edit.
+        for (const key of Object.keys(pending)) {
+          if (!own(edits, key) && JSON.stringify(latest[key]) !== JSON.stringify(baseline[key])) {
+            delete pending[key];
+          }
+        }
+        baseline = latest;
+        return pending;
+      });
+      if (saved) {
+        baseline = { ...baseline, ...pending };
+        pending = {};
+      }
     },
   };
 }
@@ -242,7 +270,7 @@ export function renderSettings(content, { prefs, audio, sound, resume, restart, 
   // It stands with the title, so it is in view at every size without a scroll.
   part('p', 'fine', tr('Fictional incident. Vega and Vesper use scripted dialogue and synthetic voices. Replay their messages in the Log under Radio history.'), words);
   press(actions, 'prime', resume, 'Resume');
-  if (survey) press(actions, '', survey, 'Survey lens').setAttribute('aria-keyshortcuts', 'P');
+  if (survey) press(actions, '', survey, 'Survey lens');
   press(actions, '', restart, 'Restart…');
 
   const board = part('div', 'board', '', screen);

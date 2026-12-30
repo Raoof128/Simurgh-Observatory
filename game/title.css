@@ -83,6 +83,7 @@ h1 {
 
 /* Small tools stay at the edge. The bars repeat what the word says. */
 .title-tools {
+  container:launch-tools / inline-size;
   position:relative; z-index:3; flex:none; margin:var(--safe) var(--edge) 0;
   display:flex; justify-content:flex-end; align-items:center; gap:1.6rem
 }
@@ -92,16 +93,19 @@ h1 {
 }
 .title-tools > :hover {background:none; color:var(--gold)}
 .title-tools a {text-decoration:underline; text-decoration-color:#d9b67c99}
-#title-motion svg,#title-sound svg {flex:none; color:var(--gold)}
+#title-detail svg,#title-motion svg,#title-sound svg {flex:none; color:var(--gold)}
+#title-detail[data-on=true] .low,
+#title-detail[data-on=false] .high,
 #title-motion[aria-pressed=true] path:last-child,
 #title-motion[aria-pressed=false] path:first-child,
 #title-sound:not([aria-pressed=false]) .muted,
 #title-sound[aria-pressed=false] .audible,
 #title-sound::before {display:none}
 #title-motion:disabled {opacity:1; color:var(--steel)}
-@media (max-width:960px) {
-  #title-motion {flex:0 0 44px; justify-content:center}
-  #title-motion span {display:none}
+/* Match the space left by the player's text size and the guide link. */
+@container launch-tools (width < 51rem) {
+  #title-detail,#title-motion {flex:0 0 44px; justify-content:center}
+  #title-detail span,#title-motion span {display:none}
 }
 @media (max-width:540px) {
   #title-sound {flex:0 0 44px; justify-content:center}
@@ -162,6 +166,8 @@ h1 {
 }
 [data-backing=strong] #status {background:var(--night)}
 @media(max-width:760px) and (orientation:portrait) {
+  /* A short dissolve avoids a second set of wings over the moving deck. */
+  .title-art {transition-duration:.55s,0s; transition-delay:0s,.55s}
   #title {--span:96vw; --crown:13svh; --letter:calc((100vw - 2*var(--edge))/5.18); --settle:1; --rise:0}
   #title::before {background:linear-gradient(#030b1499,transparent 12%),linear-gradient(transparent 48%,#030b148c 56%,#030b14b8 66%,#030b14eb 78%)}
   .title-body {grid-template-columns:minmax(0,1fr); padding:20svh var(--edge) max(1.6svh,10px,env(safe-area-inset-bottom))}
